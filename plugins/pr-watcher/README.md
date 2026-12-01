@@ -4,7 +4,7 @@ An opt-in [Paseo](https://paseo.sh) plugin that watches a GitHub PR and sends it
 
 ## Setup
 
-1. Run Paseo 0.16.0 beta 1 or newer within the 0.16 series, or 0.17.0-beta.1, on the daemon and app.
+1. Run Paseo 0.16.0-beta.1 or newer on the daemon and app.
 2. Install and authenticate `gh` on the daemon machine. The authenticated account needs read access to the PRs you watch.
 3. Enable plugins on the target daemon in **Settings → Plugins → Enable plugins**. Plugins are trusted code that can access the daemon machine.
 4. Install with `paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher`. The daemon needs Node and npm on its command path; the manifest installs the locked SDK and validation dependencies with lifecycle scripts disabled.
@@ -13,6 +13,8 @@ An opt-in [Paseo](https://paseo.sh) plugin that watches a GitHub PR and sends it
 7. The control changes to **Watching #123**. Open it to see the recipient, last check, follow-up count, errors, and **Stop watching**. Paused or uncertain watches have their own labels and recovery actions. **Watched pull requests** in Command Center still lists every watch on this host.
 
 The `/watch-pr https://github.com/owner/repo/pull/123` and `/watch-pr owner/repo#123` shortcuts remain available in agent chat.
+
+When Action Inbox is installed on the same host, its **Pull requests** tab uses this plugin to discover PRs, check status, and manage watches. **Fix this PR** sends one request to the selected workspace agent. PR Watcher rechecks the current PR status and workspace branch before sending.
 
 The plugin does not merge PRs. It sends the agent a request to inspect and address actionable events. It treats the state at enrollment as a baseline, so existing failures do not trigger an immediate follow-up. It polls every two minutes, waits ten minutes between follow-ups, and pauses after five sends per watch. Remove and re-add a watch to begin a new cycle.
 
