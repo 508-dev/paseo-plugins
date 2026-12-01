@@ -1,6 +1,6 @@
 # Variable management browser checks
 
-These captures use synthetic variables on an isolated Paseo 0.15.3 daemon. The browser preview renders the plugin's React Native components through React Native Web and forwards requests to real plugin RPCs. Native iOS and Android rendering and the full desktop shell are outside this browser check.
+The scope, search, and inline editing captures use synthetic variables on an isolated Paseo 0.15.3 daemon. The browser preview renders the plugin's React Native components through React Native Web and forwards requests to real plugin RPCs. Native iOS and Android rendering and the full desktop shell are outside this browser check.
 
 ## Project defaults and workspace overrides
 
@@ -18,3 +18,7 @@ Earlier browser checks covered replacing a value inside its card, saving and can
 - [Compact removal confirmation, desktop dark](remove-desktop.png)
 - [Inline replacement, compact light](replacement-mobile.png)
 - [Cross-project search, desktop dark](search-desktop.png)
+
+## IronProxy protection
+
+The [endpoint setup](ironproxy-protect.png) and [request review](ironproxy-requests.png) captures render the plugin’s protection components through React Native Web in an isolated browser preview. The preview supplies stand-ins for Paseo’s dialog and form primitives and uses synthetic request data.
