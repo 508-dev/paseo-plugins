@@ -1,10 +1,18 @@
+import { messages } from "./messages";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { type PluginWorkspacePanelProps, useRpc, useWorkspace } from "@getpaseo/plugin/client";
-import { ScrollView } from "@getpaseo/plugin/client/ui";
+import {
+  useTranslation,
+  type PluginWorkspacePanelProps,
+  useRpc,
+  useWorkspace,
+} from "@getpaseo/plugin/client";
+import { ScrollView, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import {
+  type AllowedRequest,
+  proxyRoute,
   listVariables,
   saveVariable,
   removeVariable,
@@ -13,6 +21,7 @@ import {
 import { VariableCard } from "./variable-card";
 import { ActionButton } from "./action-button";
 import { BulkEditor } from "./bulk-editor";
+import { ProxyRouteField } from "./proxy-route-field";
 import { Field } from "./field";
 import { EnvironmentEditor } from "./editor";
 
@@ -49,9 +58,13 @@ function ScopedEnvironment({
   showProject,
   showWorkspace,
 }: ScopedEnvironmentProps) {
+  const { t } = useTranslation(messages);
   const project = useWorkspace(workspaceId, (workspace) => workspace.projectDisplayName);
   const workspaceName = useWorkspace(workspaceId, (workspace) => workspace.name);
   const isProject = scope === "project";
+  const [useProxy, setUseProxy] = useState(false);
+  const [url, setUrl] = useState("");
+  const [method, setMethod] = useState<AllowedRequest["method"]>("GET");
   const list = useRpc(listVariables);
   const save = useRpc(saveVariable);
   const remove = useRpc(removeVariable);
@@ -60,31 +73,30 @@ function ScopedEnvironment({
     queryKey: ["project-environment", host.id, workspaceId],
     queryFn: () => list({ workspaceId }),
   });
-  const [notice, setNotice] = useState("");
-  const invalidate = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["project-environment"] }),
-      queryClient.invalidateQueries({ queryKey: ["project-environment-catalogue"] }),
-    ]);
-  }, [queryClient]);
+  const [notice, setNotice] = useState<
+    { name: string } | { added: number; updated: number } | null
+  >(null);
+  const invalidate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["project-environment-catalogue", host.id] });
+    return queryClient.invalidateQueries({ queryKey: ["project-environment", host.id] });
+  }, [queryClient, host.id]);
   const [bulk, setBulk] = useState(false);
   const openBulk = useCallback(() => {
-    setNotice("");
+    setNotice(null);
     setBulk(true);
   }, []);
   const closeBulk = useCallback(() => setBulk(false), []);
   const completeBulk = useCallback(
     (added: number, updated: number) => {
       setBulk(false);
-      const changes = [added ? `${added} added` : "", updated ? `${updated} updated` : ""];
-      setNotice(`Variables saved. ${changes.filter(Boolean).join(", ")}.`);
+      setNotice({ added, updated });
       void invalidate();
     },
     [invalidate],
   );
   const saveExisting = useCallback(
     async (variable: z.infer<typeof variableInput>) => {
-      setNotice("");
+      setNotice(null);
       await save({ workspaceId, scope, variable });
       await invalidate();
     },
@@ -92,9 +104,9 @@ function ScopedEnvironment({
   );
   const removeExisting = useCallback(
     async (name: string) => {
-      setNotice("");
+      setNotice(null);
       await remove({ workspaceId, scope, name });
-      setNotice(`${name} removed.`);
+      setNotice({ name });
       await invalidate();
     },
     [remove, workspaceId, scope, invalidate],
@@ -146,8 +158,8 @@ function ScopedEnvironment({
   }, [data, isProject, workspaceId]);
   const submit = useCallback(() => {
     const existingNames = savedVariables?.map((variable) => variable.name) ?? [];
-    void editor.save(existingNames);
-  }, [editor, savedVariables]);
+    void editor.save(existingNames, useProxy ? url : undefined, method);
+  }, [editor, savedVariables, useProxy, url, method]);
   let messageStyle = styles.detail;
   if (form.status === "error") messageStyle = styles.error;
   if (form.status === "saved") messageStyle = styles.success;
@@ -158,17 +170,17 @@ function ScopedEnvironment({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.heading}>
-        <Text style={styles.title}>Environment</Text>
+        <Text style={styles.title}>{t("environment")}</Text>
         <View style={styles.actions}>
           <ActionButton
-            label="Project defaults"
+            label={t("projectDefaults")}
             theme={theme}
             onPress={showProject}
             variant={isProject ? "primary" : "outline"}
             selected={isProject}
           />
           <ActionButton
-            label="Workspace variables"
+            label={t("workspaceVariables")}
             theme={theme}
             onPress={showWorkspace}
             variant={isProject ? "outline" : "primary"}
@@ -177,29 +189,36 @@ function ScopedEnvironment({
         </View>
         <Text style={styles.detail}>
           {isProject
-            ? `Shared across workspaces in ${project ?? "this project"}.`
-            : `Saved for ${workspaceName ?? "this workspace"} only. Add a name from Project defaults to override it here. Removing the override restores the project value.`}
+            ? t("projectScope", { project: project ?? t("thisProject") })
+            : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
       <View style={styles.section}>
-        <Text style={styles.subtitle}>Saved variables</Text>
+        <Text style={styles.subtitle}>{t("savedVariables")}</Text>
         {notice ? (
           <Text accessibilityRole="alert" style={styles.success}>
-            {notice}
+            {"name" in notice ? t("removed", { name: notice.name }) : t("bulkSaved", notice)}
           </Text>
         ) : null}
-        {variables.isPending ? <Text style={styles.detail}>Loading…</Text> : null}
+        {variables.isPending ? <Text style={styles.detail}>{t("loading")}</Text> : null}
         {variables.isError ? (
           <>
-            <Text style={styles.error}>Could not load variables.</Text>
-            <ActionButton label="Retry" onPress={retry} theme={theme} />
+            <Text style={styles.error}>{t("loadError")}</Text>
+            <ActionButton label={t("retry")} onPress={retry} theme={theme} />
           </>
         ) : null}
-        {savedVariables?.length === 0 ? <Text style={styles.detail}>No variables yet.</Text> : null}
+        {savedVariables?.length === 0 ? (
+          <Text style={styles.detail}>{t("noVariables")}</Text>
+        ) : null}
         {target &&
           savedVariables?.map((variable) => (
             <VariableCard
-              key={variable.name}
+              key={JSON.stringify([variable.name, variable.proxyUrl])}
+              workspaceId={workspaceId}
+              scope={scope}
+              requests={variable.requests}
+              proxyUrl={variable.proxyUrl}
+              proxyMethod={variable.proxyMethod}
               target={target}
               hostId={host.id}
               name={variable.name}
@@ -211,7 +230,7 @@ function ScopedEnvironment({
           ))}
       </View>
       <View style={styles.form}>
-        <Text style={styles.subtitle}>{bulk ? "Paste variables" : "Add variable"}</Text>
+        <Text style={styles.subtitle}>{t(bulk ? "pasteVariables" : "addVariable")}</Text>
         {bulk ? (
           <BulkEditor
             workspaceId={workspaceId}
@@ -225,7 +244,7 @@ function ScopedEnvironment({
         ) : (
           <>
             <Field
-              label="Variable name"
+              label={t("variableName")}
               value={form.name}
               placeholder="STRIPE_API_KEY"
               onChangeText={setName}
@@ -233,31 +252,52 @@ function ScopedEnvironment({
               disabled={pending}
             />
             <Field
-              label="Description"
+              label={t("description")}
               value={form.description}
-              placeholder="What this variable is used for"
+              placeholder={t("purpose")}
               onChangeText={setDescription}
               theme={theme}
               disabled={pending}
             />
             <Field
-              label="Value"
+              label={t("value")}
               value={form.value}
               secure
               onChangeText={setValue}
               theme={theme}
               disabled={pending}
             />
+            <SettingsSwitch
+              label="Protected"
+              hint="Agents can use this credential only for the requests you allow."
+              value={useProxy}
+              onValueChange={setUseProxy}
+              disabled={pending}
+            />
+            {useProxy && (
+              <ProxyRouteField
+                method={method}
+                setMethod={setMethod}
+                theme={theme}
+                value={url}
+                onChangeText={setUrl}
+                disabled={pending}
+              />
+            )}
             <View style={styles.actions}>
               <ActionButton
-                label={pending ? "Adding…" : "Add variable"}
+                label={pending ? t("adding") : t("addVariable")}
                 onPress={submit}
                 theme={theme}
                 variant="primary"
-                disabled={pending || !variables.isSuccess}
+                disabled={
+                  pending ||
+                  !variables.isSuccess ||
+                  (useProxy && !proxyRoute.safeParse(url).success)
+                }
               />
               <ActionButton
-                label="Paste variables"
+                label={t("pasteVariables")}
                 onPress={openBulk}
                 theme={theme}
                 disabled={pending || !variables.isSuccess}
@@ -265,16 +305,15 @@ function ScopedEnvironment({
             </View>
             {form.message ? (
               <Text accessibilityRole="alert" style={messageStyle}>
-                {form.message}
+                {typeof form.message === "string"
+                  ? t(form.message)
+                  : t("added", { name: form.message.name })}
               </Text>
             ) : null}
           </>
         )}
       </View>
-      <Text style={styles.detail}>
-        Values stay hidden until you choose Reveal or Copy. Commands using a variable can access it
-        and call APIs with it.
-      </Text>
+      <Text style={styles.detail}>{t("environmentPrivacy")}</Text>
     </ScrollView>
   );
 }

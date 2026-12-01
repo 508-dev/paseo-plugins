@@ -2,6 +2,10 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { homedir } from "node:os";
 import path from "node:path";
 import {
+  configureProxy,
+  proposedRequests,
+  watchProposals,
+  proxyStatus,
   listVariables,
   saveVariable,
   addVariables,
@@ -12,6 +16,7 @@ import {
   copyVariable,
   type VariableTarget,
 } from "./shared/environment";
+import { ProxySetupError, verifyProxy } from "./server/ironproxy";
 import { parseBulkVariables } from "./shared/bulk-paste";
 import { EnvironmentBroker, toolInstructions } from "./server/broker";
 import { buildVariableCatalogue, readWorkspaceDirectory } from "./server/catalogue";
@@ -87,12 +92,13 @@ export default function contribute(server: PluginServerContext) {
       destinations: [
         ...projects.projects.map((project) => ({
           target: { kind: "project" as const, projectId: project.projectId },
-          label: `${project.projectDisplayName} · Project defaults`,
+          label: project.projectDisplayName,
           directory: project.projectRootPath,
         })),
         ...workspaces.map((workspace) => ({
           target: { kind: "workspace" as const, workspaceId: workspace.id },
-          label: `${workspace.projectDisplayName} · ${workspace.name} · Workspace variables`,
+          label: workspace.name,
+          projectName: workspace.projectDisplayName,
           directory: workspace.workspaceDirectory,
         })),
       ].toSorted(
@@ -100,18 +106,23 @@ export default function contribute(server: PluginServerContext) {
       ),
     };
   });
-  server.handle(copyVariable, async ({ source, destination, name }, { paseo }) => {
+  server.handle(copyVariable, async ({ source, destination, name, overwrite }, { paseo }) => {
     await start();
     const from = await resolveSource(paseo, source);
     if (destination.kind === "workspace") {
       const workspace = await workspaceScope(await resolveProject(paseo, destination.workspaceId));
-      return { status: await broker.store.copy(from, workspace, name) };
+      return { status: await broker.store.copy(from, workspace, name, overwrite) };
     }
     const { projects } = await paseo.projects.list();
     const project = projects.find(({ projectId }) => projectId === destination.projectId);
     if (!project) throw new Error("Destination project is unavailable");
     return {
-      status: await broker.store.copy(from, await projectScope(project.projectRootPath), name),
+      status: await broker.store.copy(
+        from,
+        await projectScope(project.projectRootPath),
+        name,
+        overwrite,
+      ),
     };
   });
   server.handle(listVariables, async ({ workspaceId }, { paseo }) => {
@@ -123,16 +134,72 @@ export default function contribute(server: PluginServerContext) {
     ]);
     return {
       scopeId: project.id,
-      variables: variables.map(({ name, description }) => ({ name, description })),
-      workspaceVariables: workspaceVariables.map(({ name, description }) => ({
+      variables: variables.map(({ name, description, proxyUrl, proxyMethod, requests }) => ({
         name,
         description,
+        proxyUrl,
+        proxyMethod,
+        requests,
       })),
+      workspaceVariables: workspaceVariables.map(
+        ({ name, description, proxyUrl, proxyMethod, requests }) => ({
+          name,
+          description,
+          proxyUrl,
+          proxyMethod,
+          requests,
+        }),
+      ),
     };
   });
+  server.handle(proxyStatus, async () => {
+    try {
+      await verifyProxy();
+      return { ready: true } as const;
+    } catch (error) {
+      if (!(error instanceof ProxySetupError)) throw error;
+      return { ready: false, detail: error.message } as const;
+    }
+  });
+  server.handle(proposedRequests, async ({ workspaceId, scope, name }, { paseo }) => {
+    const project = await resolveProject(paseo, workspaceId);
+    return {
+      requests: broker.proposals(
+        scope === "workspace" ? (await workspaceScope(project)).id : project.id,
+        scope,
+        name,
+      ),
+    };
+  });
+  server.handle(watchProposals, async ({ target, name, revision }, { paseo }) => {
+    const source = await resolveSource(paseo, target);
+    return broker.watchProposals(source.id, target.kind, name, revision);
+  });
+  server.handle(
+    configureProxy,
+    async (
+      { target, name, expected, url, previousRequests, requests, previousMethod, method },
+      { paseo },
+    ) => {
+      await start();
+      if (url) await verifyProxy();
+      await broker.store.configureProxy(
+        await resolveSource(paseo, target),
+        name,
+        expected,
+        url,
+        previousRequests,
+        requests,
+        previousMethod,
+        method,
+      );
+      return {};
+    },
+  );
   server.handle(saveVariable, async ({ workspaceId, scope, variable }, { paseo }) => {
     await start();
     const project = await resolveProject(paseo, workspaceId);
+    if (variable.proxyUrl) await verifyProxy();
     await broker.store.save(
       scope === "workspace" ? await workspaceScope(project) : project,
       variable,
