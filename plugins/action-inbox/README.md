@@ -4,6 +4,24 @@ See agent requests and completed work across your connected Paseo hosts in one s
 
 The sidebar shows the unread count across online hosts. Reading an item keeps it in the inbox until its underlying request or attention state is resolved.
 
+## Screenshots
+
+### Agents
+
+Each row leads with the workspace name, with the agent name and latest progress below it. These desktop and compact previews use example data.
+
+<img src="docs/screenshots/workspace-first-desktop.png" alt="Desktop Action Inbox showing workspace names, agent names, and short progress excerpts" width="850">
+
+<img src="docs/screenshots/workspace-first-compact.png" alt="Compact Action Inbox with Show failures on and the unread failure count visible" width="390">
+
+### Pull requests
+
+The desktop preview shows all three example PRs. The compact preview filters to the two that need attention.
+
+<img src="docs/screenshots/pull-requests-desktop.png" alt="Desktop Pull requests tab with a watched PR failing checks, a PR with requested changes, and a PR ready to merge" width="850">
+
+<img src="docs/screenshots/pull-requests-compact.png" alt="Compact Needs attention view with Fix this PR and watch controls for two pull requests" width="390">
+
 ## Requirements
 
 - Paseo daemon and app **0.16.0-beta.1 or newer**. The plugin uses the beta cross-host client API and typed permission responses.
