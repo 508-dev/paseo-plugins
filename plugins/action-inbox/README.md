@@ -9,10 +9,10 @@ The sidebar shows the unread count across online hosts. Reading an item keeps it
 - Paseo daemon and app **0.16.0-beta.1 or newer**. The plugin uses the beta cross-host client API and typed permission responses.
 - The plugin installed on at least one host connected to the app. It reads other online hosts through the app's existing Paseo connections; it does not require installation on every host.
 
-Install from source on a daemon host:
+Install from the Paseo registry on the daemon host.
 
 ```sh
-paseo plugin install git:508-dev/paseo-plugins:plugins/action-inbox
+paseo plugin install 508-dev/action-inbox
 ```
 
 The daemon needs Node and npm on its command path. The manifest installs the locked SDK and validation dependencies, including development dependencies required by the current type-import validator, with lifecycle scripts disabled.
