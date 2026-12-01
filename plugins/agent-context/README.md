@@ -7,7 +7,7 @@ A [Paseo](https://paseo.sh) plugin by [508.dev](https://508.dev) that attaches a
 Requires Paseo 0.13.0 or newer with plugins enabled. Plugins are trusted, unsandboxed code: review this repository and its updates before installing.
 
 ```sh
-paseo plugin add git:508-dev/paseo-plugins:plugins/agent-context
+paseo plugin install 508-dev/agent-context
 ```
 
 The source appears under the composer's `+` attachment menu. Paseo clients that support the New Agent shortcut also show **Attach agent transcript** next to **Import Session**. Opening the picker shows up to five recent agents; type to search by title, workspace, project, directory, provider, or ID. Select a result to attach its snapshot as a removable pill. The draft keeps the selected text after the source changes or disconnects.

@@ -11,10 +11,16 @@ Requires Paseo 0.13.2 or later and a macOS or Linux daemon.
 Enable plugins under **Settings → Plugins** on the host where your agents run, then install:
 
 ```sh
-paseo plugin install git:508-dev/paseo-plugins:plugins/project-environment
+paseo plugin install 508-dev/project-environment
 ```
 
-You can also paste that Git source into **Settings → Plugins → Plugin source** in Paseo. The plugin and its variables live on the selected host.
+You can also paste `508-dev/project-environment` into **Settings → Plugins → Plugin source** in Paseo. The plugin and its variables live on the selected host.
+
+The registry currently pins a release from before IronProxy support. For a new installation with IronProxy, use the collection’s main branch.
+
+```sh
+paseo plugin install git:508-dev/paseo-plugins:plugins/project-environment --ref main
+```
 
 ## Add your first variable
 
@@ -28,7 +34,9 @@ You can also paste that Git source into **Settings → Plugins → Plugin source
 
 Git worktrees of the same repository inherit the same project defaults. To override a default, add a variable with the same name under **Workspace variables**. A workspace can also define its own names. Removing a workspace override restores the project default on the next command. Existing saved variables are project defaults.
 
-See the [project defaults](docs/qa/project-defaults-desktop.png) and [workspace override](docs/qa/workspace-override-compact.png) screenshots.
+<img src="docs/qa/project-defaults-desktop.png" alt="Project defaults in the desktop Variables panel" width="850">
+
+<img src="docs/qa/workspace-override-compact.png" alt="A saved workspace override in the compact Variables panel" width="390">
 
 ## Paste variables in bulk
 
@@ -46,6 +54,8 @@ Blank lines and lines beginning with `#` are skipped. Everything after the first
 Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Search by name or description to find matching variables across projects and workspaces on the selected host. Values are excluded from the search response and are never used for matching.
 
 Results show project defaults and variables saved in individual active workspaces. Choose **Open variables** beside a workspace to manage both scopes. Project defaults remain listed when there is no active workspace. Older entries whose project cannot be identified appear under **Unidentified project**. Use **Refresh** to reload the list after changes elsewhere.
+
+![Search results showing a project default and a workspace override](docs/qa/scoped-search-desktop.png)
 
 ## Reveal or copy a value
 
@@ -105,8 +115,6 @@ paseo plugin install "$PWD"
 The behavior tests include an API request with an injected key, replacing that key through the same MCP connection, and continuing to use the connection after a broker restart. Dependencies use a committed lockfile. The local npm configuration enables legacy peer resolution because npm 10 crashes when resolving the SDK's optional peer graph.
 
 See [browser QA captures](docs/qa/README.md) for the scope, search, and inline editing checks.
-
-Registry publication requires interface screenshots and a separate registry submission. This repository currently supports installation from Git.
 
 ### Use through IronProxy
 

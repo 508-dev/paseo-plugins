@@ -10,10 +10,10 @@ Selecting an issue on New workspace switches to a worktree, proposes an `issue-<
 - A Git project in Paseo whose `origin` points to `github.com`. HTTPS and SSH remotes are supported.
 - Optional: set `GITHUB_TOKEN` in the daemon environment to access private repositories and raise GitHub API limits. Public repositories can work without a token.
 
-During review, install the PR branch on the daemon host:
+Install from the Paseo registry on the daemon host.
 
 ```sh
-paseo plugin install git:508-dev/paseo-plugins:plugins/issue-workflow
+paseo plugin install 508-dev/issue-workflow
 ```
 
 The daemon needs Node and npm on its command path. The manifest installs the locked SDK and validation dependencies, including development dependencies required by the current type-import validator, with lifecycle scripts disabled.

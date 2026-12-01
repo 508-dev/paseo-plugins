@@ -1,6 +1,6 @@
 # 508-dev Paseo plugins
 
-Paseo plugins maintained by [508.dev](https://508.dev). Each plugin is installed separately from its directory under `plugins/`.
+Paseo plugins maintained by [508.dev](https://508.dev). Install each plugin separately on the Paseo host where you want to use it.
 
 | Plugin                                             | What it does                                                      | Paseo requirement |
 | -------------------------------------------------- | ----------------------------------------------------------------- | ----------------- |
@@ -25,17 +25,23 @@ Each row leads with the workspace name, with the agent name and latest progress 
 
 ## Install
 
-Enable plugins in Paseo Settings on the target host, then choose a plugin:
+Enable plugins in Paseo Settings on the target host. Use the command for the plugin you want from the Paseo registry.
 
 ```sh
-paseo plugin add git:508-dev/paseo-plugins:plugins/project-environment
-paseo plugin add git:508-dev/paseo-plugins:plugins/agent-context
-paseo plugin add git:508-dev/paseo-plugins:plugins/pr-watcher
-paseo plugin add git:508-dev/paseo-plugins:plugins/issue-workflow
-paseo plugin add git:508-dev/paseo-plugins:plugins/action-inbox
-paseo plugin add git:508-dev/paseo-plugins:plugins/remote-browser
-paseo plugin add git:508-dev/paseo-plugins:plugins/replies
-paseo plugin add git:508-dev/paseo-plugins:plugins/worktreeinclude
+paseo plugin install 508-dev/project-environment
+paseo plugin install 508-dev/agent-context
+paseo plugin install 508-dev/issue-workflow
+paseo plugin install 508-dev/action-inbox
+```
+
+For the other plugins in this collection, install the 508-dev version directly from Git.
+
+```sh
+paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
+paseo plugin install git:508-dev/paseo-plugins:plugins/remote-browser
+paseo plugin install git:508-dev/paseo-plugins:plugins/replies
+paseo plugin install git:508-dev/paseo-plugins:plugins/worktreeinclude
+paseo plugin install git:508-dev/paseo-plugins:plugins/latest-turn-changes
 ```
 
 Read the selected plugin's README for setup, platform support, and data access. Some require beta SDK features on both the host and app. A collection checkout does not install every plugin.
