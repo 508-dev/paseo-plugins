@@ -11,7 +11,7 @@ Paseo plugins maintained by [508.dev](https://508.dev). Each plugin is installed
 | [Action inbox](plugins/action-inbox)               | Find agent requests and review-ready work across hosts            | >=0.16.0-beta.1   |
 | [Remote browser](plugins/remote-browser)           | Control a host browser or forward a local dev site                | >=0.16.0-beta.1   |
 | [Suggested replies](plugins/replies)               | Suggest replies you can edit before sending                       | >=0.16.0-beta.2   |
-| [Worktree include](plugins/worktreeinclude)        | Copy or symlink gitignored files into new worktrees               | >=0.8.0          |
+| [Worktree include](plugins/worktreeinclude)        | Copy or symlink gitignored files into new worktrees               | >=0.8.0           |
 
 [Latest turn changes](plugins/latest-turn-changes) is an installable preview for Paseo 0.17.0-beta.1 and later.
 
