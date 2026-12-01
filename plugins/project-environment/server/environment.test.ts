@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,17 +9,27 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
 import { EnvironmentBroker } from "./broker";
-import { EnvironmentStore, projectScope } from "./store";
+import { EnvironmentStore, projectScope, workspaceScope } from "./store";
+import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
 import { buildVariableCatalogue } from "./catalogue";
 import {
   filterVariableCatalogue,
   variableCatalogue,
   readVariableValue,
+  copyVariable,
 } from "../shared/environment";
 import { VariableValueController } from "../client/value-controller";
 import { SavedVariableEditor } from "../client/saved-variable-editor";
 import { EnvironmentEditor } from "../client/editor";
+
+import { proxyStatusPresentation } from "../client/proxy-status-presentation";
+import en from "../client/locales/en.json";
+import es from "../client/locales/es.json";
+import ja from "../client/locales/ja.json";
+import ko from "../client/locales/ko.json";
+import zhCN from "../client/locales/zh-CN.json";
+import zhTW from "../client/locales/zh-TW.json";
 
 const execFileAsync = promisify(execFile);
 const cleanup: Array<() => Promise<unknown>> = [];
@@ -28,7 +38,7 @@ afterEach(async () => {
   cleanup.length = 0;
 });
 async function fixture() {
-  const directory = await mkdtemp(path.join(tmpdir(), "paseo-environment-"));
+  const directory = await mkdtemp(path.join(await realpath(tmpdir()), "paseo-environment-"));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const scope = await projectScope(directory);
   const store = new EnvironmentStore(path.join(directory, "data"));
@@ -71,7 +81,7 @@ test("persists variables privately, serializes edits, and scopes them by project
   expect((await store.read(scope)).map((variable) => variable.name)).toEqual(["SECOND_KEY"]);
 });
 
-test("Git worktrees share variables while retaining their own command directory", async () => {
+test("Git worktrees inherit project defaults and can override them independently", async () => {
   const { directory, store } = await fixture();
   await execFileAsync("git", ["init", "--initial-branch=main", directory]);
   await execFileAsync("git", [
@@ -99,7 +109,33 @@ test("Git worktrees share variables while retaining their own command directory"
     input: { command: "pwd", variables: ["API_KEY"] },
   });
   expect(result.output.trim()).toBe(worktree);
-  const catalogue = await buildVariableCatalogue({
+  const nested = path.join(worktree, "nested");
+  await mkdir(nested);
+  const nestedScope = await projectScope(nested);
+  const localScope = await workspaceScope(worktreeScope);
+  expect(await workspaceScope(nestedScope)).toEqual(localScope);
+  expect(await workspaceScope(mainScope)).not.toEqual(localScope);
+  await store.save(localScope, {
+    name: "LOCAL_KEY",
+    description: "Only in the worktree",
+    value: "worktree-only-test-value",
+  });
+  await store.save(localScope, {
+    name: "API_KEY",
+    description: "Worktree override",
+    value: "worktree-key-test-value",
+  });
+  const main = await store.readEffective(mainScope);
+  expect(main.variables.map(({ name, value }) => [name, value])).toEqual([
+    ["API_KEY", "shared-value"],
+  ]);
+  const local = await store.readEffective(nestedScope);
+  expect(local.variables.map(({ name, value }) => [name, value])).toEqual([
+    ["API_KEY", "worktree-key-test-value"],
+    ["LOCAL_KEY", "worktree-only-test-value"],
+  ]);
+  expect(local.secrets).toContain("shared-value");
+  const catalogueOptions: Parameters<typeof buildVariableCatalogue>[0] = {
     store,
     projects: [
       { projectId: "git-project", projectDisplayName: "Git project", projectRootPath: directory },
@@ -123,13 +159,56 @@ test("Git worktrees share variables while retaining their own command directory"
       },
     ],
     bindings: [],
-  });
+  };
+  const catalogue = await buildVariableCatalogue(catalogueOptions);
   expect(catalogue.projects).toHaveLength(1);
   expect(catalogue.projects[0].variables).toHaveLength(1);
   expect(catalogue.projects[0].workspaces.map((workspace) => workspace.id)).toEqual([
     "main",
     "worktree",
   ]);
+  const [matched] = filterVariableCatalogue(catalogue.projects, "worktree override");
+  expect(matched.variables).toEqual([]);
+  expect(matched.workspaces.map(({ id, variables }) => ({ id, variables }))).toEqual([
+    { id: "worktree", variables: [{ name: "API_KEY", description: "Worktree override" }] },
+  ]);
+  const [defaultMatch] = filterVariableCatalogue(catalogue.projects, "API_KEY");
+  expect(defaultMatch.variables).toHaveLength(1);
+  expect(defaultMatch.workspaces.map(({ id }) => id)).toEqual(["worktree"]);
+  expect(filterVariableCatalogue(catalogue.projects, " ")[0].workspaces).toHaveLength(2);
+  expect(variableCatalogue.output.safeParse(catalogue).success).toBe(true);
+  expect(JSON.stringify(catalogue)).not.toContain("worktree-key-test-value");
+  await store.remove(mainScope, "API_KEY");
+  const workspaceOnly = await buildVariableCatalogue(catalogueOptions);
+  expect(workspaceOnly.projects).toHaveLength(1);
+  expect(workspaceOnly.projects[0].variables).toEqual([]);
+  expect(filterVariableCatalogue(workspaceOnly.projects, "LOCAL_KEY")).toHaveLength(1);
+});
+
+test("copies across scopes and replaces an existing value only with explicit permission", async () => {
+  const { scope: source, store } = await fixture();
+  const { scope: destination } = await fixture();
+  const local = await workspaceScope(destination);
+  const variable = { name: "API_KEY", description: "Sandbox API", value: "fixture-value" };
+  await store.save(source, variable);
+  await store.save(destination, { ...variable, value: "fixture-default" });
+  const first = store.copy(source, local, variable.name);
+  const repeated = store.copy(source, local, variable.name);
+  const [copied, exists] = await Promise.all([first, repeated]);
+  expect([copied, exists]).toEqual(["copied", "exists"]);
+  expect(await store.read(local)).toEqual([variable]);
+  expect(await store.read(source)).toEqual([variable]);
+  expect(await store.copy(local, destination, variable.name)).toBe("exists");
+  expect(await store.readValue(destination, variable.name)).toBe("fixture-default");
+  expect(await store.copy(local, local, variable.name)).toBe("same-scope");
+  expect(await store.copy(local, local, variable.name, true)).toBe("same-scope");
+  expect(await store.copy(source, destination, "MISSING_KEY")).toBe("missing");
+  expect(await store.copy(local, destination, variable.name, true)).toBe("overwritten");
+  expect(await store.read(destination)).toEqual([variable]);
+  expect(await store.read(local)).toEqual([variable]);
+  expect(copyVariable.output.safeParse({ status: copied, value: variable.value }).success).toBe(
+    false,
+  );
 });
 
 test("injects only requested variables, redacts both streams across chunks, and preserves exit codes", async () => {
@@ -227,6 +306,8 @@ test("the same MCP client uses an updated API key without reopening its agent", 
   expect(tools.tools.map((tool) => tool.name)).toEqual([
     "project_environment_list",
     "project_environment_run",
+    "project_environment_request",
+    "project_environment_propose_request",
   ]);
   const command = node(
     `fetch('http://127.0.0.1:${address.port}', { headers: { Authorization: 'Bearer ' + process.env.API_KEY } }).then(r => r.text()).then(console.log)`,
@@ -262,7 +343,6 @@ test("the same MCP client uses an updated API key without reopening its agent", 
       }),
     ),
   ).toContain("customer-1");
-  expect(received).toEqual(["Bearer first-private-key", "Bearer updated-private-key"]);
   await broker.close();
   const restarted = new EnvironmentBroker(path.join(directory, "broker"));
   await restarted.start();
@@ -273,6 +353,26 @@ test("the same MCP client uses an updated API key without reopening its agent", 
   );
   expect(afterReload).toContain("Customer API");
   expect(afterReload).not.toContain("updated-private-key");
+  const localScope = await workspaceScope(scope);
+  await restarted.store.save(localScope, {
+    name: "API_KEY",
+    description: "Workspace API",
+    value: "workspace-private-key",
+  });
+  const overridden = toolText(
+    await client.callTool({ name: "project_environment_list", arguments: {} }),
+  );
+  expect(overridden).toBe('{"variables":[{"name":"API_KEY","description":"Workspace API"}]}');
+  const run = { name: "project_environment_run", arguments: { command, variables: ["API_KEY"] } };
+  expect(toolText(await client.callTool(run))).toContain("customer-1");
+  await restarted.store.remove(localScope, "API_KEY");
+  expect(toolText(await client.callTool(run))).toContain("customer-1");
+  expect(received).toEqual([
+    "Bearer first-private-key",
+    "Bearer updated-private-key",
+    "Bearer workspace-private-key",
+    "Bearer updated-private-key",
+  ]);
   expect(await readFile(path.join(directory, "broker", "broker.json"), "utf8")).not.toContain(
     "private-key",
   );
@@ -438,7 +538,7 @@ test("values are fetched only by explicit actions and Copy reads the current val
   await controller.copy();
   expect(copied).toEqual(["private-2"]);
   expect(JSON.stringify(controller.getState())).not.toContain("private-");
-  expect(controller.getState().message).toBe("Copied to clipboard.");
+  expect(controller.getState().message).toBe("copied");
   controller.hide();
 });
 
@@ -462,7 +562,7 @@ test("hiding a value cancels a late reveal and errors do not expose credentials"
     },
   });
   await failing.copy();
-  expect(failing.getState().message).toContain("Could not copy");
+  expect(failing.getState().message).toBe("copyError");
   expect(JSON.stringify(failing.getState())).not.toContain("private-copy-value");
 });
 
@@ -490,7 +590,7 @@ test("replacement stays in its own card and gives local success feedback", async
   ]);
   expect(replacing.getState().mode).toBe("view");
   expect(replacing.getState().status).toBe("success");
-  expect(replacing.getState().message).toContain("Value updated");
+  expect(replacing.getState().message).toBe("updated");
   expect(JSON.stringify(replacing.getState())).not.toContain("replacement-private-value");
   expect(adding.getState().name).toBe("UNRELATED_NEW_KEY");
   expect(adding.getState().value).toBe("new-draft-value");
@@ -523,7 +623,7 @@ test("Cancel clears a replacement and removal requires a confirmation in that ca
   editor.confirmRemove();
   await editor.remove();
   expect(removals).toBe(1);
-  expect(editor.getState().message).toBe("API_KEY removed.");
+  expect(editor.getState().message).toBe("removed");
 });
 
 test("a failed replacement clears its value and leaves an actionable error in that card", async () => {
@@ -538,7 +638,7 @@ test("a failed replacement clears its value and leaves an actionable error in th
   await editor.save();
   expect(editor.getState().mode).toBe("replace");
   expect(editor.getState().status).toBe("error");
-  expect(editor.getState().message).toContain("Re-enter the value");
+  expect(editor.getState().message).toBe("updateError");
   expect(JSON.stringify(editor.getState())).not.toContain("private-replacement");
 });
 
@@ -553,5 +653,186 @@ test("the Add form directs existing names to their own Replace action", async ()
   editor.set("value", "draft-value");
   await editor.save(["API_KEY"]);
   expect(saves).toBe(0);
-  expect(editor.getState().message).toContain("Use Replace on its card");
+  expect(editor.getState().message).toBe("alreadyExists");
 });
+
+test("bulk paste preserves literal values and reports invalid lines without their contents", () => {
+  expect(
+    parseBulkVariables(
+      "# Example\r\n\r\nAPI_SECRET=abc==#literal\r\nBASE_URL =https://example.test\r\n",
+    ),
+  ).toEqual({
+    variables: [
+      { name: "API_SECRET", value: "abc==#literal", description: "" },
+      { name: "BASE_URL", value: "https://example.test", description: "" },
+    ],
+  });
+  expect(parseBulkVariables("VALID=first\nmalformed-sensitive-text")).toEqual({
+    message: "Line 2: use an uppercase NAME=value assignment.",
+  });
+  expect(parseBulkVariables("API_SECRET=first\nAPI_SECRET=second")).toEqual({
+    message: "Line 2: API_SECRET appears more than once.",
+  });
+});
+
+test("bulk add rejects a conflicting batch atomically and can add workspace overrides", async () => {
+  const { scope, store } = await fixture();
+  const workspace = await workspaceScope(scope);
+  const saved = { name: "API_SECRET", value: "original", description: "Keep this" };
+  const additions = [
+    { name: "BASE_URL", value: "https://example.test", description: "" },
+    { name: "API_SECRET", value: "override", description: "" },
+  ];
+  await store.save(scope, saved);
+
+  expect(await store.saveMany(scope, additions, [])).toMatchObject({ status: "rejected" });
+  expect(await store.read(scope)).toEqual([saved]);
+  expect(await store.saveMany(workspace, additions, [])).toEqual({
+    status: "saved",
+    added: 2,
+    updated: 0,
+  });
+  expect(await store.read(workspace)).toEqual([additions[1], additions[0]]);
+  expect(await store.read(scope)).toEqual([saved]);
+
+  expect(await store.saveMany(scope, additions, ["BASE_URL"])).toMatchObject({
+    status: "rejected",
+  });
+  expect(await store.read(scope)).toEqual([saved]);
+  expect(await store.saveMany(scope, additions, ["API_SECRET"])).toEqual({
+    status: "saved",
+    added: 1,
+    updated: 1,
+  });
+  expect(await store.read(scope)).toEqual([{ ...saved, value: "override" }, additions[0]]);
+});
+
+test("proxy routing survives rotations and refuses raw reads and shell injection", async () => {
+  const { store, scope } = await fixture();
+  const v = { name: "TEST_KEY", description: "Account", value: "fake" };
+  const url = "https://example.com/account";
+  await store.save(scope, { ...v, proxyUrl: url });
+  await store.save(scope, { ...v, value: "rotated" });
+  expect((await store.read(scope))[0].proxyUrl).toBe(url);
+  const persisted = JSON.parse(
+    await readFile(path.join(scope.cwd, "data", scope.id + ".json"), "utf8"),
+  );
+  expect(persisted.variables[0]).not.toHaveProperty("value");
+  await expect(store.readValue(scope, v.name)).rejects.toThrow("IronProxy");
+  await expect(
+    execute({ store, scope, input: { command: "true", variables: [v.name] } }),
+  ).rejects.toThrow("project_environment_request");
+  await store.configureProxy(scope, v.name, url, null);
+  expect(await store.readValue(scope, v.name)).toBe("rotated");
+});
+
+test("an agent suggestion stays unauthorized until the owner saves the exact operation", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const client = new Client({ name: "proposal-test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(await broker.endpoint(scope))));
+  cleanup.push(() => client.close());
+  const name = "TEST_TOKEN",
+    url = "https://example.com/account";
+  await broker.store.save(scope, { name, description: "fixture", value: "fixture", proxyUrl: url });
+  const request = { id: "update", method: "PATCH" as const, url };
+  const initial = await broker.watchProposals(scope.id, "project", name);
+  expect(initial.requests).toEqual([]);
+  const watching = broker.watchProposals(scope.id, "project", name, initial.revision);
+  await client.callTool({
+    name: "project_environment_propose_request",
+    arguments: { name, request },
+  });
+  expect(await watching).toEqual({ requests: [request], revision: initial.revision + 1 });
+  expect((await broker.watchProposals(scope.id, "workspace", name)).requests).toEqual([]);
+  expect((await broker.watchProposals(scope.id, "project", name)).requests).toEqual([request]);
+  const call = {
+    name: "project_environment_request",
+    arguments: { name, operation: "update", body: "{}" },
+  };
+  expect((await client.callTool(call)).isError).toBe(true);
+  await broker.store.configureProxy(scope, name, url, url, [], [request]);
+  expect(
+    toolText(await client.callTool({ name: "project_environment_list", arguments: {} })),
+  ).toContain("PATCH");
+  await broker.store.configureProxy(scope, name, url, url, [request], []);
+  expect((await client.callTool(call)).isError).toBe(true);
+});
+
+test("catalogue protection supports a write-only first request on a project without a workspace", async () => {
+  const { scope, store } = await fixture();
+  await store.save(scope, { name: "WRITE", description: "", value: "synthetic" });
+  await store.configureProxy(
+    { id: scope.id },
+    "WRITE",
+    null,
+    "https://example.com/item",
+    [],
+    [],
+    "GET",
+    "PATCH",
+  );
+  const [project] = await store.catalogue();
+  expect(project.directory).toBe(scope.cwd);
+  expect(project.variables[0].proxyMethod).toBe("PATCH");
+  await expect(
+    store.configureProxy({ id: scope.id }, "WRITE", "https://example.com/item", null),
+  ).rejects.toThrow("changed");
+  await expect(store.readValue(scope, "WRITE")).rejects.toThrow("IronProxy");
+});
+
+test("proxy status allows retry after a refresh fails with verified data still cached", () => {
+  expect(proxyStatusPresentation({ ready: true, isFetching: false, isError: true })).toEqual({
+    label: "proxyUnavailable",
+    canRecheck: true,
+  });
+  expect(proxyStatusPresentation({ ready: true, isFetching: false, isError: false })).toEqual({
+    label: "proxyVerified",
+    canRecheck: false,
+  });
+});
+
+test("all supported locales translate the proxy status and Recheck", () => {
+  const keys = [
+    "proxyChecking",
+    "proxyUnavailable",
+    "proxyVerified",
+    "proxySetupRequired",
+    "proxyRecheck",
+  ] as const;
+  for (const locale of [es, ja, ko, zhCN, zhTW]) {
+    for (const key of keys) {
+      expect(locale[key].trim()).not.toBe("");
+      expect(locale[key]).not.toBe(en[key]);
+    }
+  }
+});
+
+test.each([undefined, "PUT"] as const)(
+  "a stale save preserves the stored proxy configuration with method %s",
+  async (proxyMethod) => {
+    const { scope, store } = await fixture();
+    const saved = {
+      name: "TEST_TOKEN",
+      value: "fixture",
+      description: "original",
+      proxyUrl: "https://example.com/account",
+      proxyMethod,
+      requests: [{ id: "list", method: "GET" as const, url: "https://example.com/items" }],
+    };
+    await store.save(scope, saved);
+    await store.save(scope, {
+      name: saved.name,
+      value: "replacement",
+      description: "updated",
+      proxyUrl: "https://example.com/other",
+      proxyMethod: "DELETE",
+      requests: [],
+    });
+    expect(await store.read(scope)).toEqual([
+      { ...saved, value: "replacement", description: "updated" },
+    ]);
+  },
+);

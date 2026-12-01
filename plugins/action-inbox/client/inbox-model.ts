@@ -1,4 +1,5 @@
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
+import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 
 export type InboxKind = "question" | "approval" | "attention" | "failed" | "review";
 export type Permission = PaseoAgent["pendingPermissions"][number];
@@ -9,25 +10,35 @@ export interface InboxCard {
   hostLabel: string;
   agentId: string;
   workspaceId: string | null;
+  workspaceName: string | null;
   projectName: string;
   projectKey: string;
   agentTitle: string;
+  isSubagent: boolean;
   kind: InboxKind;
   updatedAt: string;
+  agentUpdatedAt: string;
+  activeTurnId: string | undefined;
   error: string | null;
   permission: Permission | null;
 }
 
 export interface PermissionAction {
   id: string;
-  label: string;
+  label?: string;
   behavior: "allow" | "deny";
   variant?: "primary" | "secondary" | "danger";
 }
 
 export function cardsForAgent(
   agent: PaseoAgent,
-  location: { hostId: string; hostLabel: string; projectName: string; projectKey: string },
+  location: {
+    hostId: string;
+    hostLabel: string;
+    projectName: string;
+    projectKey: string;
+    workspaceName?: string | null;
+  },
 ): InboxCard[] {
   if (agent.archivedAt || agent.background) return [];
   const base = {
@@ -35,10 +46,14 @@ export function cardsForAgent(
     hostLabel: location.hostLabel,
     agentId: agent.id,
     workspaceId: agent.workspaceId ?? null,
+    workspaceName: location.workspaceName?.trim() || null,
     projectName: location.projectName,
     projectKey: JSON.stringify([location.hostId, location.projectKey]),
     agentTitle: agent.title || agent.provider,
+    isSubagent: isDelegatedAgent(agent),
     updatedAt: agent.attentionTimestamp ?? agent.updatedAt,
+    agentUpdatedAt: agent.updatedAt,
+    activeTurnId: agent.activeTurn?.turnId,
     error: agent.lastError ?? null,
   };
   if (agent.pendingPermissions.length > 0) {
@@ -99,9 +114,11 @@ export function markRead(read: ReadTokens, cards: InboxCard[]): ReadTokens {
 }
 
 export interface InboxFilters {
-  hostId: string | null;
-  projectKey: string | null;
-  unreadOnly: boolean;
+  hostId?: string | null;
+  projectKey?: string | null;
+  unreadOnly?: boolean;
+  showFailures?: boolean;
+  showSubagents?: boolean;
 }
 
 export function filterCards(
@@ -111,6 +128,8 @@ export function filterCards(
 ): InboxCard[] {
   return cards.filter(
     (card) =>
+      (filters.showFailures || card.kind !== "failed") &&
+      (filters.showSubagents || !card.isSubagent) &&
       (!filters.hostId || card.hostId === filters.hostId) &&
       (!filters.projectKey || card.projectKey === filters.projectKey) &&
       (!filters.unreadOnly || isUnread(card, read)),
@@ -170,11 +189,11 @@ export function questionPreview(permission: Permission): QuestionPreview[] {
   return result;
 }
 
-export function permissionSummary(permission: Permission): string {
+export function permissionSummary(permission: Permission): string | null {
   if (permission.detail?.type === "shell") return permission.detail.command;
   if (permission.description) return permission.description;
   if (typeof permission.input?.command === "string") return permission.input.command;
-  return permission.title || "Open the agent to review this request";
+  return permission.title || null;
 }
 
 export function permissionDetails(permission: Permission): string {
@@ -205,9 +224,18 @@ export function directActions(permission: Permission): PermissionAction[] {
     }));
   }
   return [
-    { id: "reject", label: "Deny", behavior: "deny", variant: "danger" },
-    { id: "accept", label: "Allow", behavior: "allow", variant: "primary" },
+    { id: "reject", behavior: "deny", variant: "danger" },
+    { id: "accept", behavior: "allow", variant: "primary" },
   ];
+}
+
+export class InboxResponseError extends Error {
+  constructor(
+    readonly key: "missingRequest" | "resolvedRequest" | "changedRequest" | "reviewRequired",
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 /** Re-read the permission before a mutation so a stale inbox card cannot answer a newer request. */
@@ -216,20 +244,29 @@ export async function respondToCard(
   action: PermissionAction,
   getAgent: () => Pick<PaseoAgentHandle, "refresh" | "respondToPermission">,
 ): Promise<void> {
-  if (!card.permission) throw new Error("This card has no permission request");
+  if (!card.permission)
+    throw new InboxResponseError("missingRequest", "This card has no permission request");
   const agent = getAgent();
   const current = await agent.refresh();
   const request = current?.agent.pendingPermissions.find(
     (entry) => entry.id === card.permission?.id,
   );
-  if (!request) throw new Error("This request is no longer pending");
+  if (!request)
+    throw new InboxResponseError("resolvedRequest", "This request is no longer pending");
   if (permissionDetails(request) !== permissionDetails(card.permission)) {
-    throw new Error("This request changed. Refresh the inbox and review it again.");
+    throw new InboxResponseError(
+      "changedRequest",
+      "This request changed. Refresh the inbox and review it again.",
+    );
   }
   const allowed = directActions(request).find(
     (candidate) => candidate.id === action.id && candidate.behavior === action.behavior,
   );
-  if (!allowed) throw new Error("This request now needs review in the agent view");
+  if (!allowed)
+    throw new InboxResponseError(
+      "reviewRequired",
+      "This request now needs review in the agent view",
+    );
   await agent.respondToPermission({
     requestId: request.id,
     response:

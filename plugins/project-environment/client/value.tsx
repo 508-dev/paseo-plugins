@@ -1,3 +1,4 @@
+import { messages } from "./messages";
 import {
   useCallback,
   useEffect,
@@ -8,26 +9,42 @@ import {
 } from "react";
 import { AppState, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useTranslation, useRpc } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
-import { readVariableValue, type VariableTarget } from "../shared/environment";
+import { VariableMenu, type VariableAction } from "./variable-menu";
+import { ProtectControl } from "./protect-control";
+import { readVariableValue, type AllowedRequest, type VariableTarget } from "../shared/environment";
 import { ActionButton } from "./action-button";
+import { CopyDestination } from "./copy-destination";
 import { VariableValueController } from "./value-controller";
 
 interface ValueControlsProps {
   target: VariableTarget;
+  hostId: string;
+  proxyUrl?: string;
+  proxyMethod?: AllowedRequest["method"];
+  requests?: AllowedRequest[];
   name: string;
+  description: string;
   theme: PluginTheme;
-  disabled?: boolean;
   children?: ReactNode;
+  compact?: boolean;
 }
 export function ValueControls({
   target,
+  hostId,
+  proxyUrl,
+  proxyMethod,
+  requests,
   name,
+  description,
   theme,
-  disabled = false,
   children,
+  compact = false,
 }: ValueControlsProps) {
+  const { t } = useTranslation(messages);
+  const [action, setAction] = useState<VariableAction | null>(null);
+  const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
   const [controller] = useState(
     () =>
@@ -49,9 +66,6 @@ export function ValueControls({
       controller.hide();
     };
   }, [controller]);
-  useEffect(() => {
-    if (disabled) controller.hide();
-  }, [controller, disabled]);
   const reveal = useCallback(() => {
     if (state.revealed !== null) controller.hide();
     else void controller.reveal();
@@ -71,44 +85,99 @@ export function ValueControls({
       detail: { color: theme.colors.foregroundMuted, fontSize: 12 },
       error: { color: theme.colors.statusDanger, fontSize: 12 },
       success: { color: theme.colors.statusSuccess, fontSize: 12 },
-      actions: {
+      title: {
+        color: theme.colors.foreground,
+        fontSize: 14,
+        fontWeight: "600" as const,
+        flexShrink: 1,
+        flexGrow: compact ? 1 : 0,
+        minWidth: 0,
+      },
+      heading: {
         flexDirection: "row" as const,
-        flexWrap: "wrap" as const,
-        gap: 8,
+        gap: compact ? 0 : 4,
         alignItems: "center" as const,
       },
     }),
-    [theme],
+    [theme, compact],
   );
-  const busy = disabled || state.pending !== null;
+  const busy = state.pending !== null;
   let messageStyle = styles.detail;
   if (state.status === "error") messageStyle = styles.error;
   if (state.status === "success") messageStyle = styles.success;
-  let revealLabel = "Reveal";
-  if (state.revealed !== null) revealLabel = "Hide";
-  if (state.pending === "reveal") revealLabel = "Revealing…";
+  const revealed = state.revealed !== null;
   return (
     <>
-      <View style={styles.actions}>
-        <ActionButton label={revealLabel} disabled={busy} onPress={reveal} theme={theme} />
-        <ActionButton
-          label={state.pending === "copy" ? "Copying…" : "Copy"}
-          disabled={busy}
-          onPress={copy}
-          theme={theme}
-        />
-        {children}
+      <View style={styles.heading}>
+        <Text selectable style={styles.title}>
+          {name}
+        </Text>
+        {!proxyUrl && (
+          <>
+            <ActionButton
+              label={t(revealed ? "hideValueFor" : "revealValueFor", { name })}
+              icon={revealed ? "EyeOff" : "Eye"}
+              compact={compact}
+              disabled={busy}
+              onPress={reveal}
+              theme={theme}
+            />
+            <ActionButton
+              label={t("copyValueFor", { name })}
+              icon="Clipboard"
+              compact={compact}
+              disabled={busy}
+              onPress={copy}
+              theme={theme}
+            />
+          </>
+        )}
+        {compact && (
+          <VariableMenu
+            theme={theme}
+            protectedCredential={Boolean(proxyUrl)}
+            onSelect={setAction}
+          />
+        )}
       </View>
-      {state.revealed !== null ? (
+      {action === "copy" && (
+        <CopyDestination
+          name={name}
+          source={target}
+          hostId={hostId}
+          theme={theme}
+          compact
+          onClose={closeAction}
+        />
+      )}
+      {action === "protect" && (
+        <ProtectControl
+          {...{ name, target, hostId, theme, proxyUrl, proxyMethod, requests }}
+          dialogOnly
+          onClose={closeAction}
+        />
+      )}
+      {proxyUrl && (
+        <Text style={styles.detail}>
+          Protected · {proxyMethod ?? "GET"} {proxyUrl}
+        </Text>
+      )}
+      {description ? <Text style={styles.detail}>{description}</Text> : null}
+      {!proxyUrl && state.revealed !== null ? (
         <Text selectable style={styles.value}>
           {state.revealed}
         </Text>
       ) : null}
       {state.message ? (
         <Text accessibilityRole="alert" style={messageStyle}>
-          {state.message}
+          {t(state.message)}
         </Text>
       ) : null}
+      {!compact && (
+        <CopyDestination name={name} source={target} hostId={hostId} theme={theme}>
+          {children}
+        </CopyDestination>
+      )}
     </>
   );
 }

@@ -46,10 +46,12 @@ export function redact(text: string, secrets: string[]): string {
   return result;
 }
 
+export class ProxyOnlyError extends Error {}
+
 export async function execute(options: ExecutionOptions): Promise<ExecutionResult> {
   const input = executionInput.parse(options.input);
   if (options.signal?.aborted) throw new Error("Environment command canceled");
-  const variables = await options.store.read(options.scope);
+  const { variables, secrets } = await options.store.readEffective(options.scope);
   const env: NodeJS.ProcessEnv = {};
   for (const name of BASE_ENVIRONMENT) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
@@ -58,10 +60,12 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
     const variable = variables.find((entry) => entry.name === name);
     if (!variable)
       throw new Error(`Variable ${name} is unavailable. List available variables first.`);
+    if (variable.proxyUrl)
+      throw new ProxyOnlyError(
+        "Use project_environment_request for " + name + ". Shell injection is disabled.",
+      );
     env[name] = variable.value;
   }
-  // Redact all project values, including a value read by the command from a local file.
-  const secrets = variables.map((entry) => entry.value);
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", input.command], {
       cwd: options.scope.cwd,
