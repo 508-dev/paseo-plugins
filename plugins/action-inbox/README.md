@@ -4,6 +4,29 @@ See agent requests and completed work across your connected Paseo hosts in one s
 
 The sidebar shows the unread count across online hosts. Reading an item keeps it in the inbox until its underlying request or attention state is resolved.
 
+## Install
+
+Use Paseo **0.16.0-beta.1 or newer** on the app and daemon, with Node and npm on the daemon's command path. On the target host, turn on **Settings → Plugins → Enable plugins**.
+
+To install the version shown below directly from this repository, run this on the daemon host:
+
+```sh
+paseo plugin install git:508-dev/paseo-plugins:plugins/action-inbox
+```
+
+The published registry version is also available via `paseo plugin install 508-dev/action-inbox`. Open **Action Inbox** in the sidebar. The **Agents** tab can read all online hosts connected to the app from a single installation.
+
+### Enable the Pull requests tab
+
+For PR discovery and watches, install PR Watcher alongside Action Inbox on each host whose PRs you want to view. Install the GitHub CLI on that daemon machine and authenticate it with read access to the repositories you want to follow.
+
+```sh
+gh auth status
+paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
+```
+
+Open **Action Inbox → Pull requests** and select the host. [PR Watcher setup](../pr-watcher/README.md#setup)
+
 ## Screenshots
 
 ### Agents
@@ -21,21 +44,6 @@ The desktop preview shows all three example PRs. The compact preview filters to 
 <img src="docs/screenshots/pull-requests-desktop.png" alt="Desktop Pull requests tab with a watched PR failing checks, a PR with requested changes, and a PR ready to merge" width="850">
 
 <img src="docs/screenshots/pull-requests-compact.png" alt="Compact Needs attention view with Fix this PR and watch controls for two pull requests" width="390">
-
-## Requirements
-
-- Paseo daemon and app **0.16.0-beta.1 or newer**. The plugin uses the beta cross-host client API and typed permission responses.
-- The plugin installed on at least one host connected to the app. It reads other online hosts through the app's existing Paseo connections; it does not require installation on every host.
-
-Install from the Paseo registry on the daemon host.
-
-```sh
-paseo plugin install 508-dev/action-inbox
-```
-
-The daemon needs Node and npm on its command path. The manifest installs the locked SDK and validation dependencies, including development dependencies required by the current type-import validator, with lifecycle scripts disabled.
-
-Enable plugins in Paseo's plugin settings if that daemon has them disabled. Plugin code is trusted and runs inside the Paseo app. Review the source before installing it.
 
 ## Behavior and limits
 
