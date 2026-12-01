@@ -10,7 +10,7 @@ Selecting an issue on New workspace switches to a worktree, proposes an `issue-<
 - A Git project in Paseo whose `origin` points to `github.com`. HTTPS and SSH remotes are supported.
 - Optional: set `GITHUB_TOKEN` in the daemon environment to access private repositories and raise GitHub API limits. Public repositories can work without a token.
 
-Install from the Paseo registry on the daemon host.
+Install `508-dev/issue-workflow` from the Paseo registry on the daemon host.
 
 ```sh
 paseo plugin install 508-dev/issue-workflow

@@ -4,14 +4,14 @@ The collection preserves all eight runtime IDs, npm package names, versions, loc
 
 ## Published registry entries
 
-| Existing registry ID          | Published source                                    | Collection directory          |
-| ----------------------------- | --------------------------------------------------- | ----------------------------- |
-| `508-dev/action-inbox`        | `508-dev/paseo-action-inbox`                        | `plugins/action-inbox`        |
-| `508-dev/agent-context`       | `508-dev/paseo-agent-context`                       | `plugins/agent-context`       |
-| `508-dev/issue-workflow`      | `508-dev/paseo-issue-workflow`                      | `plugins/issue-workflow`      |
-| `508-dev/project-environment` | `508-dev/paseo-plugins:plugins/project-environment` | `plugins/project-environment` |
+All four published entries point to this collection at `https://github.com/508-dev/paseo-plugins.git`. Each entry pins a reviewed commit and the plugin's directory.
 
-Propose changes to the existing records with the collection remote `https://github.com/508-dev/paseo-plugins.git`, a full reviewed commit, and the matching `pluginPath`. Project environment already uses the collection source. See its [approved registry review](https://github.com/getpaseo/plugins/pull/2416).
+| Registry ID                   | Plugin path                   | Registry approval                                                  |
+| ----------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `508-dev/action-inbox`        | `plugins/action-inbox`        | [Source move #3120](https://github.com/getpaseo/plugins/pull/3120) |
+| `508-dev/agent-context`       | `plugins/agent-context`       | [Source move #3121](https://github.com/getpaseo/plugins/pull/3121) |
+| `508-dev/issue-workflow`      | `plugins/issue-workflow`      | [Source move #3122](https://github.com/getpaseo/plugins/pull/3122) |
+| `508-dev/project-environment` | `plugins/project-environment` | [Listing #2416](https://github.com/getpaseo/plugins/pull/2416)     |
 
 The [registry protocol](https://github.com/getpaseo/plugins/blob/main/PROTOCOL.md#updates) rejects an automatic update if its npm package, Git remote, or plugin path changes. Existing installations keep running from their recorded artifact. Accepting a new source requires explicit reinstall approval. Account for managed settings and plugin-owned files before switching an installation. Keep the old repositories available for users who stay on the original artifact.
 

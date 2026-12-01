@@ -14,7 +14,13 @@ To install the version shown below directly from this repository, run this on th
 paseo plugin install git:508-dev/paseo-plugins:plugins/action-inbox
 ```
 
-The published registry version is also available via `paseo plugin install 508-dev/action-inbox`. Open **Action Inbox** in the sidebar. The **Agents** tab can read all online hosts connected to the app from a single installation.
+To install the reviewed version from the Paseo registry, run:
+
+```sh
+paseo plugin install 508-dev/action-inbox
+```
+
+Open **Action Inbox** in the sidebar. The **Agents** tab can read all online hosts connected to the app from a single installation.
 
 ### Enable the Pull requests tab
 

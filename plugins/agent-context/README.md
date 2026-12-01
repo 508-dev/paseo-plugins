@@ -6,6 +6,8 @@ A [Paseo](https://paseo.sh) plugin by [508.dev](https://508.dev) that attaches a
 
 Requires Paseo 0.13.0 or newer with plugins enabled. Plugins are trusted, unsandboxed code: review this repository and its updates before installing.
 
+Install `508-dev/agent-context` from the Paseo registry on the daemon host.
+
 ```sh
 paseo plugin install 508-dev/agent-context
 ```
@@ -43,4 +45,4 @@ This plugin uses only host-provided runtime libraries and has no installation pr
 
 Licensed under Apache-2.0. The transcript source originated as the [Paseo agent-context example](https://github.com/getpaseo/paseo/tree/main/plugin-examples/agent-context); changes in this repository are distributed under the same license.
 
-The existing `508-dev/agent-context` registry listing continues to use its approved source in the original repository.
+The `508-dev/agent-context` registry listing now installs a reviewed revision from this collection. Existing installations keep their recorded source.
