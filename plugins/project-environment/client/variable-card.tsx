@@ -1,8 +1,9 @@
-import { useTranslation } from "@getpaseo/plugin/client";
+import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import { ProtectControl } from "./protect-control";
 import { ActionButton } from "./action-button";
 
@@ -10,6 +11,7 @@ import { Field } from "./field";
 import { SavedVariableEditor } from "./saved-variable-editor";
 import { ValueControls } from "./value";
 import {
+  readVariableValue,
   type AllowedRequest,
   type variableInput,
   type VariableTarget,
@@ -47,7 +49,20 @@ export function VariableCard({
   const [editor] = useState(() => new SavedVariableEditor(name, { save, remove }));
   const state = useSyncExternalStore(editor.subscribe, editor.getState);
   const pending = state.status === "pending";
-  const begin = useCallback(() => editor.beginReplacement(description), [editor, description]);
+  const read = useRpc(readVariableValue);
+  const begin = useCallback(() => {
+    void editor.beginEdit(
+      description,
+      proxyUrl ? undefined : async () => (await read({ target, name })).value,
+    );
+  }, [editor, description, proxyUrl, read, target, name]);
+  const dismiss = useCallback(
+    (open: boolean) => {
+      if (!open) editor.cancel();
+    },
+    [editor],
+  );
+  const unavailable = state.message === "revealError";
   const setDescription = useCallback((text: string) => editor.set("description", text), [editor]);
   const setValue = useCallback((text: string) => editor.set("value", text), [editor]);
   const submit = useCallback(() => {
@@ -108,46 +123,71 @@ export function VariableCard({
           <ProtectControl
             {...{ name, proxyMethod, proxyUrl, requests, workspaceId, hostId, theme, target }}
           />
-          <ActionButton label={t("replace")} onPress={begin} theme={theme} />
+          <ActionButton label={t("editValue")} onPress={begin} theme={theme} />
           <ActionButton label={t("remove")} onPress={editor.confirmRemove} theme={theme} />
         </ValueControls>
       ) : null}
-      {state.mode === "replace" ? (
-        <>
-          <Field
-            label={t("newValue")}
-            accessibilityLabel={t("newValueFor", { name })}
-            value={state.value}
-            onChangeText={setValue}
-            theme={theme}
-            secure
-            disabled={pending}
-          />
-          <Field
-            label={t("description")}
-            accessibilityLabel={t("descriptionFor", { name })}
-            value={state.description}
-            onChangeText={setDescription}
-            theme={theme}
-            disabled={pending}
-          />
-          <View style={styles.actions}>
-            <ActionButton
-              label={pending ? t("saving") : t("saveReplacement")}
-              onPress={submit}
-              theme={theme}
-              variant="primary"
-              disabled={pending}
-            />
-            <ActionButton
-              label={t("cancel")}
-              onPress={editor.cancel}
-              theme={theme}
-              disabled={pending}
-            />
-          </View>
-        </>
-      ) : null}
+      {state.mode === "edit" && (
+        <Modal
+          open
+          title={t(proxyUrl ? "replaceValueFor" : "editValueFor", { name })}
+          onOpenChange={dismiss}
+        >
+          <Modal.Content>
+            {state.status === "loading" ? (
+              <Text style={styles.description}>{t("loading")}</Text>
+            ) : unavailable ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {t("revealError")}
+              </Text>
+            ) : (
+              <>
+                <Field
+                  label={t(proxyUrl ? "newValue" : "value")}
+                  value={state.value}
+                  onChangeText={setValue}
+                  theme={theme}
+                  secure
+                  autoFocus
+                  disabled={pending}
+                />
+                <Field
+                  label={t("description")}
+                  accessibilityLabel={t("descriptionFor", { name })}
+                  value={state.description}
+                  onChangeText={setDescription}
+                  theme={theme}
+                  disabled={pending}
+                />
+                {state.message === "updateError" && (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {t("updateError")}
+                  </Text>
+                )}
+              </>
+            )}
+            <View style={styles.actions}>
+              <ActionButton
+                label={t("cancel")}
+                onPress={editor.cancel}
+                theme={theme}
+                disabled={pending}
+              />
+              {unavailable ? (
+                <ActionButton label={t("retry")} onPress={begin} theme={theme} />
+              ) : (
+                <ActionButton
+                  label={t(pending ? "saving" : proxyUrl ? "replace" : "saveValue")}
+                  onPress={submit}
+                  theme={theme}
+                  variant="primary"
+                  disabled={pending || !state.canSave}
+                />
+              )}
+            </View>
+          </Modal.Content>
+        </Modal>
+      )}
       {state.mode === "confirm-remove" ? (
         <View style={styles.confirmation}>
           <Text style={styles.description}>{t("confirmRemoveHint")}</Text>
@@ -168,7 +208,7 @@ export function VariableCard({
           </View>
         </View>
       ) : null}
-      {state.message ? (
+      {state.message && state.mode !== "edit" ? (
         <Text accessibilityRole="alert" style={messageStyle}>
           {state.message === "removed" ? t("removed", { name }) : t(state.message)}
         </Text>

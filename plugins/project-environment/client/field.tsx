@@ -16,6 +16,7 @@ interface FieldProps {
   placeholder?: string;
   secure?: boolean;
   disabled?: boolean;
+  autoFocus?: boolean;
 }
 export function Field({
   label,
@@ -26,8 +27,11 @@ export function Field({
   placeholder,
   secure = false,
   disabled = false,
+  autoFocus = false,
 }: FieldProps) {
   const { t } = useTranslation(messages);
+  const [selectOnFocus, setSelectOnFocus] = useState(autoFocus);
+  const stopSelecting = useCallback(() => setSelectOnFocus(false), []);
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     if (!value || disabled) setRevealed(false);
@@ -83,6 +87,10 @@ export function Field({
         accessibilityLabel={accessibilityLabel ?? label}
         value={value}
         onChangeText={onChangeText}
+        autoFocus={autoFocus}
+        selectTextOnFocus={selectOnFocus}
+        onBlur={stopSelecting}
+        multiline={autoFocus && revealed}
         secureTextEntry={secure && !revealed}
         editable={!disabled}
         placeholder={placeholder}

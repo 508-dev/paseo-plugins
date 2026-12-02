@@ -5,13 +5,14 @@ interface SavedVariableActions {
   remove(name: string): Promise<void>;
 }
 interface SavedVariableState {
-  mode: "view" | "replace" | "confirm-remove" | "removed";
-  status: "idle" | "pending" | "success" | "error";
+  mode: "view" | "edit" | "confirm-remove" | "removed";
+  status: "idle" | "loading" | "pending" | "success" | "error";
+  canSave: boolean;
   description: string;
   value: string;
   message:
     | ""
-    | "invalidReplacement"
+    | "revealError"
     | "saving"
     | "updated"
     | "updateError"
@@ -24,6 +25,7 @@ export class SavedVariableEditor {
   private state: SavedVariableState = {
     mode: "view",
     status: "idle",
+    canSave: false,
     description: "",
     value: "",
     message: "",
@@ -44,50 +46,91 @@ export class SavedVariableEditor {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
   }
-  beginReplacement(description: string) {
+  private loadId = 0;
+  private initialValue = "";
+  private initialDescription = "";
+
+  async beginEdit(description: string, read?: () => Promise<string>) {
     if (this.state.status === "pending") return;
-    this.publish({ mode: "replace", status: "idle", description, value: "", message: "" });
+    const loadId = ++this.loadId;
+    this.initialDescription = description;
+    this.initialValue = "";
+    this.publish({
+      mode: "edit",
+      status: read ? "loading" : "idle",
+      description,
+      value: "",
+      canSave: false,
+      message: "",
+    });
+    if (!read) return;
+    try {
+      const value = await read();
+      if (loadId !== this.loadId) return;
+      this.initialValue = value;
+      this.publish({ value, status: "idle" });
+    } catch {
+      if (loadId === this.loadId) this.publish({ status: "error", message: "revealError" });
+    }
   }
-  set(field: "description" | "value", value: string) {
-    if (this.state.mode !== "replace" || this.state.status === "pending") return;
-    this.publish({ [field]: value, status: "idle", message: "" });
+  set(field: "description" | "value", text: string) {
+    if (
+      this.state.mode !== "edit" ||
+      this.state.status === "pending" ||
+      this.state.status === "loading" ||
+      this.state.message === "revealError"
+    )
+      return;
+    const draft = { ...this.state, [field]: text };
+    const changed =
+      draft.value !== this.initialValue || draft.description !== this.initialDescription;
+    this.publish({
+      [field]: text,
+      canSave: changed && variableInput.safeParse({ ...draft, name: this.name }).success,
+      status: "idle",
+      message: "",
+    });
   }
   cancel = () => {
     if (this.state.status === "pending") return;
-    this.publish({ mode: "view", status: "idle", value: "", description: "", message: "" });
+    this.loadId += 1;
+    this.initialValue = "";
+    this.initialDescription = "";
+    this.publish({
+      mode: "view",
+      status: "idle",
+      value: "",
+      description: "",
+      canSave: false,
+      message: "",
+    });
   };
   confirmRemove = () => {
-    if (this.state.status === "pending") return;
-    this.publish({ mode: "confirm-remove", status: "idle", value: "", message: "" });
+    if (this.state.mode !== "view" || this.state.status === "pending") return;
+    this.publish({ mode: "confirm-remove", status: "idle", message: "" });
   };
   async save() {
-    if (this.state.mode !== "replace" || this.state.status === "pending") return;
-    const parsed = variableInput.safeParse({
+    if (!this.state.canSave || this.state.status === "pending") return;
+    const parsed = variableInput.parse({
       name: this.name,
       description: this.state.description,
       value: this.state.value,
     });
-    if (!parsed.success) {
-      this.publish({
-        status: "error",
-        message: "invalidReplacement",
-      });
-      return;
-    }
-    this.publish({ status: "pending", value: "", message: "saving" });
+    this.publish({ status: "pending", message: "saving" });
     try {
-      await this.actions.save(parsed.data);
+      await this.actions.save(parsed);
+      this.initialValue = "";
+      this.initialDescription = "";
       this.publish({
         mode: "view",
         status: "success",
+        value: "",
         description: "",
+        canSave: false,
         message: "updated",
       });
     } catch {
-      this.publish({
-        status: "error",
-        message: "updateError",
-      });
+      this.publish({ status: "error", message: "updateError" });
     }
   }
   async remove() {
