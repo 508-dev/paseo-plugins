@@ -10,12 +10,10 @@ export interface AgentListener {
 }
 
 export interface Agents {
-  /** Each agent's workspace; an agent without one has no composer to show a pill in. */
+  /** Each agent's workspace; an agent without one has no reply surface. */
   readonly workspaces: ReadonlyMap<string, string>;
   /** The latest status each agent reported: `running` while a turn is under way. */
   readonly statuses: ReadonlyMap<string, string>;
-  /** Agents that have ever been seen, including ones since removed, for cleanup. */
-  ids(): Iterable<string>;
   listen(listener: AgentListener): () => void;
   stop(): void;
 }
@@ -26,14 +24,12 @@ export function observeAgents(client: PluginClientContext): Agents {
   let release: (() => Promise<void>) | null = null;
   const workspaces = new Map<string, string>();
   const statuses = new Map<string, string>();
-  const seen = new Set<string>();
   const listeners = new Set<AgentListener>();
   const emit = (notify: (listener: AgentListener) => void) => {
     if (stopped) return;
     for (const listener of listeners) notify(listener);
   };
   const set = (agent: { id: string; workspaceId?: string | null; status: string }) => {
-    seen.add(agent.id);
     statuses.set(agent.id, agent.status);
     if (agent.workspaceId) workspaces.set(agent.id, agent.workspaceId);
     else workspaces.delete(agent.id);
@@ -71,7 +67,6 @@ export function observeAgents(client: PluginClientContext): Agents {
   return {
     workspaces,
     statuses,
-    ids: () => seen,
     listen(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
