@@ -566,6 +566,35 @@ test("hiding a value cancels a late reveal and errors do not expose credentials"
   expect(JSON.stringify(failing.getState())).not.toContain("private-copy-value");
 });
 
+test("readable values prefill on edit and stale reads cannot reopen a canceled editor", async () => {
+  const writes: string[] = [];
+  const editor = new SavedVariableEditor("API_KEY", {
+    async save(variable) {
+      writes.push(variable.value);
+    },
+    async remove() {},
+  });
+  let finishRead!: (value: string) => void;
+  const late = new Promise<string>((resolve) => {
+    finishRead = resolve;
+  });
+  const canceled = editor.beginEdit("", () => late);
+  expect(editor.getState().status).toBe("loading");
+  editor.cancel();
+  finishRead("discarded");
+  await canceled;
+  expect(editor.getState()).toMatchObject({ mode: "view", value: "" });
+
+  await editor.beginEdit("API key", async () => "original");
+  expect(editor.getState()).toMatchObject({ value: "original", canSave: false });
+  await editor.save();
+  expect(writes).toEqual([]);
+  editor.set("value", "original-edited");
+  await editor.save();
+  expect(writes).toEqual(["original-edited"]);
+  expect(editor.getState()).toMatchObject({ mode: "view", value: "" });
+});
+
 test("replacement stays in its own card and gives local success feedback", async () => {
   const saved: Array<{ name: string; value: string; description: string }> = [];
   const adding = new EnvironmentEditor({ async save() {} });
@@ -577,7 +606,7 @@ test("replacement stays in its own card and gives local success feedback", async
     },
     async remove() {},
   });
-  replacing.beginReplacement("Old description");
+  replacing.beginEdit("Old description");
   replacing.set("description", "Updated description");
   replacing.set("value", "replacement-private-value");
   await replacing.save();
@@ -607,7 +636,7 @@ test("Cancel clears a replacement and removal requires a confirmation in that ca
       removals += 1;
     },
   });
-  editor.beginReplacement("API key");
+  editor.beginEdit("API key");
   editor.set("value", "discarded-draft-value");
   editor.cancel();
   expect(editor.getState().value).toBe("");
@@ -626,23 +655,26 @@ test("Cancel clears a replacement and removal requires a confirmation in that ca
   expect(editor.getState().message).toBe("removed");
 });
 
-test("a failed replacement clears its value and leaves an actionable error in that card", async () => {
+test("a failed replacement keeps its value and leaves an actionable error in that card", async () => {
   const editor = new SavedVariableEditor("API_KEY", {
     async save(variable) {
       throw new Error(variable.value);
     },
     async remove() {},
   });
-  editor.beginReplacement("API");
+  editor.beginEdit("API");
   editor.set("value", "private-replacement");
   await editor.save();
-  expect(editor.getState().mode).toBe("replace");
+  expect(editor.getState().mode).toBe("edit");
   expect(editor.getState().status).toBe("error");
   expect(editor.getState().message).toBe("updateError");
-  expect(JSON.stringify(editor.getState())).not.toContain("private-replacement");
+  expect(editor.getState().value).toBe("private-replacement");
+  expect(editor.getState().canSave).toBe(true);
+  editor.cancel();
+  expect(editor.getState().value).toBe("");
 });
 
-test("the Add form directs existing names to their own Replace action", async () => {
+test("the Add form directs existing names to their own Edit value action", async () => {
   let saves = 0;
   const editor = new EnvironmentEditor({
     async save() {
