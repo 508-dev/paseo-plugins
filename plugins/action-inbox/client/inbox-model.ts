@@ -10,6 +10,7 @@ export interface InboxCard {
   hostLabel: string;
   agentId: string;
   workspaceId: string | null;
+  branch?: string | null;
   workspaceName: string | null;
   projectName: string;
   projectKey: string;
@@ -37,6 +38,7 @@ export function cardsForAgent(
     hostLabel: string;
     projectName: string;
     projectKey: string;
+    branch?: string | null;
     workspaceName?: string | null;
   },
 ): InboxCard[] {
@@ -46,6 +48,7 @@ export function cardsForAgent(
     hostLabel: location.hostLabel,
     agentId: agent.id,
     workspaceId: agent.workspaceId ?? null,
+    branch: location.branch,
     workspaceName: location.workspaceName?.trim() || null,
     projectName: location.projectName,
     projectKey: JSON.stringify([location.hostId, location.projectKey]),

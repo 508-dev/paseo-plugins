@@ -119,5 +119,7 @@
   "prWatchAnother": "使用其他代理关注",
   "prWatchSettings": "管理关注",
   "prNoWatches": "没有代理正在关注此拉取请求。",
-  "prStopWatchFor": "停止 {{agent}} 的关注"
+  "prStopWatchFor": "停止 {{agent}} 的关注",
+  "nextActions": "待办操作",
+  "prUpgradeClient": "请更新 Paseo 客户端以查看其他主机的 PR。"
 }

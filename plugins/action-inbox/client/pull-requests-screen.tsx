@@ -1,30 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FlatList, Pressable, Text, View } from "react-native";
 import {
   openExternalUrl,
   useAgent,
+  useHosts,
+  type AgentRef,
   useAgents,
   useRpc,
   useTranslation,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import * as pluginClient from "@getpaseo/plugin/client";
+import type { PluginRpcContract, RpcInput, RpcOutput } from "@getpaseo/plugin";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import {
   listPullRequests,
   pullRequestAction,
   type InboxPullRequest,
 } from "../shared/pull-requests";
-import { InboxButton } from "./inbox-controls";
+import { InboxButton, InboxFilter } from "./inbox-controls";
 import { messages } from "./messages";
-import {
-  collectPullRequestPages,
-  replacePullRequestPage,
-  updatePagedPullRequests,
-  type PullRequestPages,
-} from "./pull-request-pages";
+import { collectPullRequestPages } from "./pull-request-pages";
+import { createHostPrFeed } from "./host-pr-feed";
+import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
+import type { useAgentRows } from "./use-agent-rows";
+import { useInboxProgress } from "./use-inbox";
+import { filterCards, type InboxCard } from "./inbox-model";
 
-type Selection = { pullRequest: InboxPullRequest; operation: "watch" | "fix"; messageId: string };
+type CallHost = <C extends PluginRpcContract>(
+  id: string,
+  contract: C,
+  input: RpcInput<C>,
+) => Promise<RpcOutput<C>>;
+const callHost = (pluginClient as typeof pluginClient & { callHostRpc?: CallHost }).callHostRpc;
+type Selection = { pullRequest: HostedPr; operation: "watch" | "fix"; messageId: string };
 
 const issueKeys = {
   conflict: "prConflict",
@@ -61,76 +71,66 @@ function needsAttention(pr: InboxPullRequest) {
   );
 }
 
-export function PullRequestsScreen({ theme, layout, host, navigation }: PluginScreenProps) {
+export function PullRequestsScreen(
+  props: PluginScreenProps & { combined: boolean; agents: ReturnType<typeof useAgentRows> },
+) {
+  const { theme, layout, host, navigation, combined } = props;
   const { t } = useTranslation(messages);
+  const hosts = useHosts();
+  const agents = props.agents;
   const list = useRpc(listPullRequests);
-  const act = useRpc(pullRequestAction);
-  const [pages, setPages] = useState<PullRequestPages>(() => new Map());
-  const { rows, skipped, cursor } = useMemo(() => collectPullRequestPages(pages), [pages]);
-  const [loading, setLoading] = useState(true);
-  const [updating, setUpdating] = useState(false);
+  const localAction = useRpc(pullRequestAction);
+  const [hostFilter, setHostFilter] = useState<string | null>(null);
   const [onlyAttention, setOnlyAttention] = useState(true);
   const [error, setError] = useState("");
+  const local = useRef({ id: host.id, list, t });
+  local.current = { id: host.id, list, t };
+  const [feed] = useState(() =>
+    createHostPrFeed(async (id, cursor, refresh) => {
+      const input = { cursor, refresh };
+      if (callHost) return callHost(id, listPullRequests, input);
+      if (id === local.current.id) return local.current.list(input);
+      throw new Error(local.current.t("prUpgradeClient"));
+    }),
+  );
+  const fallbackHost = callHost ? null : host.id;
+  useEffect(() => () => feed.setHosts([]), [feed, fallbackHost]);
+  useEffect(() => {
+    feed.setHosts(hosts.filter((h) => h.status === "online").map((h) => h.serverId));
+  }, [feed, hosts, fallbackHost]);
+  const states = useSyncExternalStore(feed.subscribe, feed.snapshot, feed.snapshot);
+  const scoped = hosts.filter((h) => !hostFilter || h.serverId === hostFilter);
+  const groups = scoped
+    .filter((h) => h.status === "online")
+    .map((h) => {
+      const state = states.get(h.serverId);
+      return { host: h, state, ...collectPullRequestPages(state?.pages ?? new Map()) };
+    });
+  const rows = groups.flatMap((g) =>
+    g.rows.map((pr) => ({ ...pr, hostId: g.host.serverId, hostLabel: g.host.label })),
+  );
+  const loading = groups.some((g) => !g.state || g.state.loading);
+  async function act(id: string, input: RpcInput<typeof pullRequestAction>) {
+    if (!hosts.some((h) => h.serverId === id && h.status === "online"))
+      throw new Error(t("offline"));
+    if (callHost) return callHost(id, pullRequestAction, input);
+    if (id === host.id) return localAction(input);
+    throw new Error(t("prUpgradeClient"));
+  }
   const [selection, setSelection] = useState<Selection | null>(null);
   const [sent, setSent] = useState<Record<string, { agentId: string; name: string }>>({});
-  const version = useRef(0);
-  const watchVersion = useRef(0);
-  const hasLoaded = useRef(false);
   const [managedUrl, setManagedUrl] = useState<string | null>(null);
   const buttons = { theme, compact: layout.compact };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 13 };
-  const refresh = useCallback(
-    async (page?: string, force = false) => {
-      const request = ++version.current;
-      const watchesAtStart = watchVersion.current;
-      setLoading(force || page !== undefined || !hasLoaded.current);
-      setUpdating(false);
-      setError("");
-      const apply = (result: Awaited<ReturnType<typeof list>>) => {
-        if (request !== version.current || watchesAtStart !== watchVersion.current) return;
-        hasLoaded.current = true;
-        setPages((current) => replacePullRequestPage(current, page, result));
-      };
-      try {
-        const result = await list({ cursor: page, refresh: force ? "force" : undefined });
-        if (request !== version.current) return;
-        apply(result);
-        if (result.stale) {
-          setLoading(false);
-          setUpdating(true);
-          apply(await list({ cursor: page, refresh: "background" }));
-        }
-      } catch (failure) {
-        if (request === version.current)
-          setError(failure instanceof Error ? failure.message : String(failure));
-      } finally {
-        if (request === version.current) {
-          setLoading(false);
-          setUpdating(false);
-        }
-      }
-    },
-    [list],
-  );
-  useEffect(() => {
-    void refresh();
-    return () => {
-      version.current += 1;
-    };
-  }, [refresh]);
-
-  async function stopWatch(id: string) {
-    await act({ operation: "stop", id });
-    watchVersion.current += 1;
-    setPages((current) =>
-      updatePagedPullRequests(current, (pr) => ({
-        ...pr,
-        watches: pr.watches.filter((item) => item.id !== id),
-      })),
-    );
+  async function stopWatch(pr: HostedPr, id: string) {
+    await act(pr.hostId, { operation: "stop", id });
+    feed.update(pr.hostId, (row) => ({
+      ...row,
+      watches: row.watches.filter((watch) => watch.id !== id),
+    }));
   }
 
-  function choose(pr: InboxPullRequest, operation: Selection["operation"]) {
+  function choose(pr: HostedPr, operation: Selection["operation"]) {
     setSelection({
       pullRequest: pr,
       operation,
@@ -139,8 +139,14 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
   }
 
   const attention = rows.filter(needsAttention);
-  const managed = rows.find((pr) => pr.url === managedUrl);
+  const managed = rows.find((pr) => prKey(pr) === managedUrl);
 
+  const filteredAgents = combined
+    ? filterCards(agents.inbox.cards, { ...agents.visibility, hostId: hostFilter }, agents.read)
+    : [];
+  const data: ActionRow[] = combined
+    ? actionRows(filteredAgents, attention, rows)
+    : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
   return (
     <>
       <FlatList
@@ -152,9 +158,9 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
           maxWidth: 920,
           alignSelf: "center",
         }}
-        data={onlyAttention ? attention : rows}
+        data={data}
         extraData={sent}
-        keyExtractor={(pr) => pr.url.toLowerCase()}
+        keyExtractor={(row) => row.key}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
             <View
@@ -165,24 +171,26 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                 gap: 8,
               }}
             >
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-                <InboxButton
-                  {...buttons}
-                  selected={onlyAttention}
-                  onPress={() => setOnlyAttention(true)}
-                >
-                  {rows.length
-                    ? `${t("prNeedsAttention")} (${attention.length})`
-                    : t("prNeedsAttention")}
-                </InboxButton>
-                <InboxButton
-                  {...buttons}
-                  selected={!onlyAttention}
-                  onPress={() => setOnlyAttention(false)}
-                >
-                  {rows.length ? `${t("all")} (${rows.length})` : t("all")}
-                </InboxButton>
-              </View>
+              {!combined && (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+                  <InboxButton
+                    {...buttons}
+                    selected={onlyAttention}
+                    onPress={() => setOnlyAttention(true)}
+                  >
+                    {rows.length
+                      ? `${t("prNeedsAttention")} (${attention.length})`
+                      : t("prNeedsAttention")}
+                  </InboxButton>
+                  <InboxButton
+                    {...buttons}
+                    selected={!onlyAttention}
+                    onPress={() => setOnlyAttention(false)}
+                  >
+                    {rows.length ? `${t("all")} (${rows.length})` : t("all")}
+                  </InboxButton>
+                </View>
+              )}
               <View
                 style={{
                   flexDirection: "row",
@@ -192,41 +200,76 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                   gap: 8,
                 }}
               >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    flexShrink: 1,
-                    borderRadius: 6,
-                    backgroundColor: theme.colors.surface2,
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
-                  }}
-                >
-                  <Icon name="Server" size={15} color={theme.colors.foregroundMuted} />
-                  <Text
-                    numberOfLines={1}
-                    accessibilityLabel={t("prHost", { host: host.label })}
-                    style={{ color: theme.colors.foreground, fontWeight: "600", flexShrink: 1 }}
-                  >
-                    {host.label}
-                  </Text>
-                </View>
+                <InboxFilter
+                  {...buttons}
+                  title={t("hosts")}
+                  allLabel={t("allHosts")}
+                  selectedLabel={t("selectedHost")}
+                  filterTitle={t("filterHosts")}
+                  searchLabel={t("searchHosts")}
+                  value={hostFilter}
+                  onChange={setHostFilter}
+                  options={hosts.map((h) => ({
+                    value: h.serverId,
+                    label: h.label,
+                    description: t(h.status === "online" ? "online" : "offline"),
+                  }))}
+                />
                 <InboxButton
                   {...buttons}
                   icon="RefreshCw"
                   variant="outline"
                   label={t("refresh")}
-                  disabled={loading}
-                  onPress={() => void refresh(undefined, true)}
+                  onPress={() => {
+                    for (const g of groups) feed.refresh(g.host.serverId, undefined, true);
+                    if (combined) void agents.inbox.refresh();
+                  }}
                 />
               </View>
             </View>
-            {loading || updating ? <Text style={muted}>{t("prLoading")}</Text> : null}
-            {skipped.length > 0 ? (
-              <Text style={muted}>{t("prSkipped", { workspaces: skipped.join(", ") })}</Text>
-            ) : null}
+            {combined &&
+              agents.inbox.errors.map((e) => (
+                <Text key={e.hostId} style={muted}>
+                  {t("loadAgentsError", { host: e.host, detail: e.detail })}
+                </Text>
+              ))}
+            {combined && agents.inbox.loading && <Text style={muted}>{t("loadingAgents")}</Text>}
+            {combined && agents.inbox.truncatedHosts.length > 0 && (
+              <Text style={muted}>
+                {t("truncated", { limit: 1000, hosts: agents.inbox.truncatedHosts.join(", ") })}
+              </Text>
+            )}
+            {scoped.some((h) => h.status !== "online") && (
+              <Text style={muted}>
+                {t("offlineHosts", {
+                  hosts: scoped
+                    .filter((h) => h.status !== "online")
+                    .map((h) => h.label)
+                    .join(", "),
+                })}
+              </Text>
+            )}
+            {groups
+              .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
+              .map((g) => (
+                <View key={g.host.serverId}>
+                  {g.state?.loading && (
+                    <Text style={muted}>
+                      {g.host.label} · {t("prLoading")}
+                    </Text>
+                  )}
+                  {g.state?.error && (
+                    <Text accessibilityRole="alert" style={muted}>
+                      {g.host.label} · {g.state.error}
+                    </Text>
+                  )}
+                  {g.skipped.length > 0 && (
+                    <Text style={muted}>
+                      {g.host.label} · {t("prSkipped", { workspaces: g.skipped.join(", ") })}
+                    </Text>
+                  )}
+                </View>
+              ))}
             {error ? (
               <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
                 {error}
@@ -235,24 +278,39 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
           </View>
         }
         ListEmptyComponent={
-          !loading && !error ? (
-            <Text style={muted}>{t(onlyAttention ? "prNothingActionable" : "prEmpty")}</Text>
+          !loading &&
+          !error &&
+          !groups.some((g) => g.state?.error) &&
+          !(combined && agents.inbox.loading) ? (
+            <Text style={muted}>
+              {t(combined ? "noAttention" : onlyAttention ? "prNothingActionable" : "prEmpty")}
+            </Text>
           ) : null
         }
         ListFooterComponent={
-          cursor ? (
-            <InboxButton
-              {...buttons}
-              variant="outline"
-              disabled={loading || updating}
-              onPress={() => void refresh(cursor)}
-            >
-              {t("prMore")}
-            </InboxButton>
-          ) : null
+          <View>
+            {groups
+              .filter((g) => g.cursor)
+              .map((g) => (
+                <InboxButton
+                  key={g.host.serverId}
+                  {...buttons}
+                  variant="outline"
+                  disabled={g.state?.loading}
+                  onPress={() => feed.refresh(g.host.serverId, g.cursor!)}
+                >
+                  {t("prMore")} · {g.host.label}
+                </InboxButton>
+              ))}
+          </View>
         }
-        renderItem={({ item: pr }) => {
-          const fix = sent[pr.url.toLowerCase()];
+        renderItem={({ item }) => {
+          if ("agent" in item) return agents.renderAgent(item.agent);
+          const { pr, completion } = item;
+          const fix = sent[prKey(pr)];
+          const open = () =>
+            void openExternalUrl(pr.url).catch((failure) => setError(String(failure)));
+          const rowLink = layout.compact || layout.platform !== "web";
           return (
             <View
               style={{
@@ -264,24 +322,44 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                 backgroundColor: theme.colors.surface1,
               }}
             >
-              <Text style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}>
-                {pr.title}
-              </Text>
-              <Text style={muted}>
-                {pr.repository}#{pr.number}
-                {pr.targets.length > 0
-                  ? ` · ${pr.targets.map((target) => target.workspaceName).join(", ")}`
-                  : ""}
-              </Text>
-              <Text
-                style={
-                  pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
-                }
+              <Pressable
+                accessibilityRole={rowLink ? "link" : undefined}
+                disabled={!rowLink}
+                onPress={open}
+                style={{ gap: 4 }}
               >
-                {pr.issues.length > 0
-                  ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
-                  : t(statusKeys[pr.status])}
-              </Text>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                >
+                  <Text style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}>
+                    {pr.targets.map((target) => target.workspaceName).join(", ") || pr.repository}
+                  </Text>
+                  <Text
+                    style={{
+                      ...muted,
+                      backgroundColor: theme.colors.surface2,
+                      paddingHorizontal: 6,
+                      borderRadius: 4,
+                    }}
+                  >
+                    {pr.hostLabel}
+                  </Text>
+                </View>
+                <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
+                <Text style={muted}>
+                  {pr.repository}#{pr.number}
+                </Text>
+                <Text
+                  style={
+                    pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
+                  }
+                >
+                  {pr.issues.length
+                    ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
+                    : t(statusKeys[pr.status])}
+                </Text>
+              </Pressable>
+              {completion && <CompletionSummary card={completion} {...props} />}
               {fix ? (
                 <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
                   <Text accessibilityLiveRegion="polite" style={muted}>
@@ -291,7 +369,7 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                     <InboxButton
                       {...buttons}
                       onPress={() =>
-                        navigation.openAgent({ agentId: fix.agentId, serverId: host.id })
+                        navigation.openAgent({ agentId: fix.agentId, serverId: pr.hostId })
                       }
                     >
                       {t("openAgent")}
@@ -306,12 +384,7 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                 pr.targets.length > 0 &&
                 pr.status !== "draft" &&
                 pr.status !== "closed" ? (
-                  <InboxButton
-                    {...buttons}
-                    variant="solid"
-                    disabled={loading}
-                    onPress={() => choose(pr, "fix")}
-                  >
+                  <InboxButton {...buttons} variant="solid" onPress={() => choose(pr, "fix")}>
                     {t(fix ? "prFixAgain" : "prFix")}
                   </InboxButton>
                 ) : null}
@@ -321,8 +394,7 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                     variant="outline"
                     icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
                     danger={pr.watches.some(watchNeedsAttention)}
-                    disabled={loading}
-                    onPress={() => setManagedUrl(pr.url)}
+                    onPress={() => setManagedUrl(prKey(pr))}
                   >
                     {pr.watches.length > 1
                       ? `${t("prWatching")} · ${pr.watches.length}`
@@ -335,7 +407,6 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                     {...buttons}
                     variant="outline"
                     icon="Bell"
-                    disabled={loading}
                     onPress={() => choose(pr, "watch")}
                   >
                     {t("prWatch")}
@@ -345,9 +416,7 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
                   {...buttons}
                   icon="ExternalLink"
                   label={t("prOpenLink")}
-                  onPress={() =>
-                    void openExternalUrl(pr.url).catch((failure) => setError(String(failure)))
-                  }
+                  onPress={open}
                 >
                   {layout.compact ? null : t("prOpenLink")}
                 </InboxButton>
@@ -362,15 +431,15 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
           pr={managed}
           onClose={() => setManagedUrl(null)}
           onAdd={() => choose(managed, "watch")}
-          onStop={stopWatch}
+          onStop={(id) => stopWatch(managed, id)}
         />
       ) : null}
       {selection ? (
         <RecipientModal
           selection={selection}
           {...buttons}
-          sentBefore={Boolean(sent[selection.pullRequest.url.toLowerCase()])}
-          hostId={host.id}
+          sentBefore={Boolean(sent[prKey(selection.pullRequest)])}
+          hostId={selection.pullRequest.hostId}
           onClose={() => setSelection(null)}
           onSubmit={async (agentId, name, target) => {
             const input = {
@@ -380,28 +449,26 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
               pullRequest: selection.pullRequest.url,
             };
             const result = await act(
+              selection.pullRequest.hostId,
               selection.operation === "watch"
                 ? { ...input, operation: "watch" }
                 : { ...input, operation: "fix", messageId: selection.messageId },
             );
             if (result.watch) {
-              watchVersion.current += 1;
               const watch = result.watch;
-              setPages((current) =>
-                updatePagedPullRequests(current, (row) =>
-                  row.url.toLowerCase() === selection.pullRequest.url.toLowerCase()
-                    ? {
-                        ...row,
-                        watches: [...row.watches.filter((item) => item.id !== watch.id), watch],
-                      }
-                    : row,
-                ),
+              feed.update(selection.pullRequest.hostId, (row) =>
+                row.url.toLowerCase() === selection.pullRequest.url.toLowerCase()
+                  ? {
+                      ...row,
+                      watches: [...row.watches.filter((item) => item.id !== watch.id), watch],
+                    }
+                  : row,
               );
             }
             if (selection.operation === "fix") {
               setSent((previous) => ({
                 ...previous,
-                [selection.pullRequest.url.toLowerCase()]: { agentId, name },
+                [prKey(selection.pullRequest)]: { agentId, name },
               }));
             }
             setSelection(null);
@@ -409,6 +476,35 @@ export function PullRequestsScreen({ theme, layout, host, navigation }: PluginSc
         />
       ) : null}
     </>
+  );
+}
+
+function CompletionSummary({
+  card,
+  theme,
+  layout,
+  navigation,
+}: PluginScreenProps & { card: InboxCard }) {
+  const progress = useInboxProgress(card);
+  const { t } = useTranslation(messages);
+  return (
+    <View style={{ gap: 2, alignItems: "flex-start" }}>
+      {progress && (
+        <Text numberOfLines={2} style={{ color: theme.colors.foregroundMuted }}>
+          {t("latestUpdate")} · {progress}
+        </Text>
+      )}
+      {navigation && (
+        <InboxButton
+          theme={theme}
+          compact={layout.compact}
+          label={t("openAgent")}
+          onPress={() => navigation.openAgent({ serverId: card.hostId, agentId: card.agentId })}
+        >
+          {card.agentTitle}
+        </InboxButton>
+      )}
+    </View>
   );
 }
 
@@ -420,7 +516,7 @@ function WatchModal({
   onAdd,
   onStop,
 }: {
-  pr: InboxPullRequest;
+  pr: HostedPr;
   theme: PluginScreenProps["theme"];
   compact: boolean;
   onClose(): void;
@@ -461,6 +557,7 @@ function WatchModal({
         {pr.watches.map((watch) => (
           <WatchRow
             key={watch.id}
+            hostId={pr.hostId}
             watch={watch}
             theme={theme}
             compact={compact}
@@ -491,12 +588,14 @@ function WatchModal({
 }
 
 function WatchRow({
+  hostId,
   watch,
   theme,
   compact,
   pending,
   onStop,
 }: {
+  hostId: string;
   watch: InboxPullRequest["watches"][number];
   theme: PluginScreenProps["theme"];
   compact: boolean;
@@ -504,7 +603,8 @@ function WatchRow({
   onStop(): void;
 }) {
   const { t } = useTranslation(messages);
-  const title = useAgent(watch.agentId, (agent) => agent.title) || watch.agentId.slice(0, 8);
+  const refs = useAgents({ hosts: [hostId], where: (a) => a.id === watch.agentId });
+  const title = useAgent(refs[0] ?? "", (agent) => agent.title) || watch.agentId.slice(0, 8);
   return (
     <View style={{ gap: 3 }}>
       <View
@@ -616,7 +716,7 @@ function RecipientModal({
     >
       <Modal.Content contentContainerStyle={{ padding: 16, gap: 10 }}>
         <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
-          {pullRequest.title}
+          {pullRequest.title} · {pullRequest.hostLabel}
         </Text>
         <Text style={{ color: theme.colors.foregroundMuted }}>
           {t(operation === "fix" ? "prFixHint" : "prWatchHint")}
@@ -640,7 +740,7 @@ function RecipientModal({
           return (
             <RecipientOption
               key={agent.id}
-              id={agent.id}
+              agentRef={agent}
               targets={pullRequest.targets}
               selected={selected?.id === agent.id}
               onSelect={() => setChosen(agent.id)}
@@ -671,13 +771,13 @@ function RecipientModal({
 }
 
 function RecipientOption({
-  id,
+  agentRef,
   targets,
   onSelect,
   unavailable,
   ...props
 }: {
-  id: string;
+  agentRef: AgentRef;
   targets: InboxPullRequest["targets"];
   selected: boolean;
   disabled: boolean;
@@ -687,11 +787,11 @@ function RecipientOption({
   compact: boolean;
 }) {
   const { t } = useTranslation(messages);
-  const agent = useAgent(id, ({ title, workspaceId }) => ({ title, workspaceId }));
+  const agent = useAgent(agentRef, ({ title, workspaceId }) => ({ title, workspaceId }));
   const target = targets.find((item) => item.workspaceId === agent?.workspaceId);
   return target ? (
     <InboxButton {...props} variant="outline" onPress={onSelect}>
-      {`${agent?.title || id.slice(0, 8)} · ${target.workspaceName}${unavailable ? ` · ${t("prAgentUnavailable")}` : ""}`}
+      {`${agent?.title || agentRef.id.slice(0, 8)} · ${target.workspaceName}${unavailable ? ` · ${t("prAgentUnavailable")}` : ""}`}
     </InboxButton>
   ) : null;
 }

@@ -1,6 +1,6 @@
 # Paseo action inbox
 
-See agent requests and completed work across your connected Paseo hosts in one screen. Scan questions, approvals, failed runs, and finished work in a compact list. Filter by host, project, or unread status, and open the owning agent to act.
+Open **Next actions** to see questions and approvals first, followed by blocked pull requests and finished work across the hosts connected to this client. Filter to a host when needed. **Agents** adds project and unread filters. **Pull requests** also shows healthy PRs.
 
 The sidebar shows the unread count across online hosts. Reading an item keeps it in the inbox until its underlying request or attention state is resolved.
 
@@ -24,16 +24,24 @@ Open **Action Inbox** in the sidebar. The **Agents** tab can read all online hos
 
 ### Enable the Pull requests tab
 
-For PR discovery and watches, install PR Watcher alongside Action Inbox on each host whose PRs you want to view. Install the GitHub CLI on that daemon machine and authenticate it with read access to the repositories you want to follow.
+For PR discovery and watches, install Action Inbox with the same installation ID and install PR Watcher on each host whose PRs you want to view. Install the GitHub CLI on that daemon machine and authenticate it with read access to the repositories you want to follow.
 
 ```sh
 gh auth status
 paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
 ```
 
-Open **Action Inbox → Pull requests** and select the host. [PR Watcher setup](../pr-watcher/README.md#setup)
+Open **Action Inbox → Next actions** or **Pull requests**. Cross-host PRs require a client with the `callHostRpc` SDK capability. Earlier clients can show PRs from the plugin screen’s host and agent requests across all online hosts. [PR Watcher setup](../pr-watcher/README.md#setup)
 
 ## Screenshots
+
+### Next actions
+
+These browser fixtures show a client opened on an idle laptop, a question from Review host, and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
+
+<img src="docs/screenshots/next-actions-desktop.png" alt="Next actions on desktop showing a decision and a failing PR from different hosts" width="850">
+
+<img src="docs/screenshots/next-actions-compact.png" alt="Next actions on mobile with the owning host and a Fix this PR action" width="390">
 
 ### Agents
 
@@ -45,7 +53,7 @@ Each row leads with the workspace name, with the agent name and latest progress 
 
 ### Pull requests
 
-The desktop preview shows all three example PRs. The compact preview filters to the two that need attention.
+The desktop preview shows PRs from two hosts. The compact preview filters to the PR with failing checks.
 
 <img src="docs/screenshots/pull-requests-desktop.png" alt="Desktop Pull requests tab with a watched PR failing checks, a PR with requested changes, and a PR ready to merge" width="850">
 
@@ -53,7 +61,7 @@ The desktop preview shows all three example PRs. The compact preview filters to 
 
 ## Behavior and limits
 
-- The **Pull requests** tab lists open GitHub PRs for active workspaces and existing watches on the selected host. Install or update PR Watcher on that host with authenticated `gh` access. Use **Load more workspaces** to continue scanning.
+- The **Pull requests** tab lists open GitHub PRs for active workspaces and existing watches on online hosts. Each host loads independently. Fix and watch requests go to the host on the PR row. Use **Load more workspaces** to continue scanning.
 - **Fix this PR** sends a one-time request to the workspace agent you select. **Watch PR** uses PR Watcher to follow later activity. It does not send a follow-up for issues already present when you start the watch.
 - Tap a row to open its agent tab on mobile or in a compact window. The envelope button changes read status.
 - The sidebar and inbox share one refresh every 20 seconds while either is mounted. A manual Refresh action is also available. The plugin reads active, non-background agents from online hosts. Offline hosts are named in the screen; their last known state is not shown as current.

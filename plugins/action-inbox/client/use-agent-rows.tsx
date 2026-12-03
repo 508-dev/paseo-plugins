@@ -1,0 +1,79 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { getPaseoClient, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { inboxPreferences } from "../shared/preferences";
+import { isUnread, markRead, respondToCard, type InboxCard } from "./inbox-model";
+import { createApprovalStore } from "./inbox-approvals";
+import { InboxRow } from "./inbox-row";
+import { useInbox } from "./use-inbox";
+
+export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
+  const inbox = useInbox();
+  const preferences = useSettings(inboxPreferences);
+  const [approvalStore] = useState(createApprovalStore);
+  const approvals = useSyncExternalStore(
+    approvalStore.subscribe,
+    approvalStore.getSnapshot,
+    approvalStore.getSnapshot,
+  );
+  useEffect(() => {
+    if (approvals.size > 0) approvalStore.prune(new Set(inbox.cards.map(({ key }) => key)));
+  }, [approvalStore, approvals, inbox.cards]);
+  const readReady = preferences.status === "ready";
+  const read = readReady ? preferences.values.readTokens : {};
+  const showFailures = readReady && preferences.values.showFailures;
+  const showSubagents = readReady && preferences.values.showSubagents;
+  const visibility = { showFailures, showSubagents };
+  async function setRead(cards: InboxCard[], value: boolean) {
+    if (preferences.status !== "ready" || preferences.saving) return;
+    const next = value
+      ? markRead(preferences.values.readTokens, cards)
+      : { ...preferences.values.readTokens };
+    if (!value) for (const card of cards) delete next[card.key];
+    await preferences.save({ ...preferences.values, readTokens: next }, preferences.revision);
+  }
+
+  function renderAgent(card: InboxCard) {
+    return (
+      <InboxRow
+        card={card}
+        theme={theme}
+        compact={layout.compact}
+        tapToOpen={layout.compact || layout.platform === "ios" || layout.platform === "android"}
+        unread={readReady ? isUnread(card, read) : null}
+        readDisabled={!readReady || preferences.saving}
+        onToggleRead={() => void setRead([card], isUnread(card, read))}
+        onOpen={
+          navigation?.openAgent
+            ? () => {
+                void setRead([card], true);
+                navigation.openAgent({ agentId: card.agentId, serverId: card.hostId });
+              }
+            : undefined
+        }
+        approval={approvals.get(card.key)}
+        onRespond={(action) =>
+          void approvalStore.run(card.key, action.id, async () => {
+            try {
+              await respondToCard(card, action, () =>
+                getPaseoClient(card.hostId).agents.ref(card.agentId),
+              );
+            } finally {
+              await inbox.refresh();
+            }
+          })
+        }
+      />
+    );
+  }
+  return {
+    inbox,
+    preferences,
+    readReady,
+    read,
+    visibility,
+    showFailures,
+    showSubagents,
+    setRead,
+    renderAgent,
+  };
+}
