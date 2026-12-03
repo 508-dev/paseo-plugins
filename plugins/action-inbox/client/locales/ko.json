@@ -120,6 +120,6 @@
   "prWatchSettings": "감시 관리",
   "prNoWatches": "이 PR을 감시하는 에이전트가 없습니다.",
   "prStopWatchFor": "{{agent}}의 감시 중지",
-  "nextActions": "다음 작업",
-  "prUpgradeClient": "다른 호스트의 PR을 보려면 Paseo 클라이언트를 업데이트하세요."
+  "prUpgradeClient": "다른 호스트의 PR을 보려면 Paseo 클라이언트를 업데이트하세요.",
+  "inboxView": "받은 편지함 보기"
 }

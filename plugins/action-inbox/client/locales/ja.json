@@ -120,6 +120,6 @@
   "prWatchSettings": "監視を管理",
   "prNoWatches": "このPRを監視しているエージェントはいません。",
   "prStopWatchFor": "{{agent}} の監視を停止",
-  "nextActions": "次のアクション",
-  "prUpgradeClient": "他のホストの PR を表示するには Paseo クライアントを更新してください。"
+  "prUpgradeClient": "他のホストの PR を表示するには Paseo クライアントを更新してください。",
+  "inboxView": "受信トレイの表示"
 }

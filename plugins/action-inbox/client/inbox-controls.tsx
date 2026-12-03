@@ -18,7 +18,7 @@ export function InboxSwitch({
   accessibilityLabel?: string;
   value: boolean;
   onValueChange(value: boolean): void;
-  disabled: boolean;
+  disabled?: boolean;
   theme: PluginTheme;
   compact: boolean;
 }) {
@@ -156,7 +156,7 @@ export function InboxFilter({
   allLabel: string;
   selectedLabel: string;
   filterTitle: string;
-  searchLabel: string;
+  searchLabel?: string;
   value: string | null;
   options: FilterOption[];
   onChange(value: string | null): void;
@@ -204,20 +204,22 @@ export function InboxFilter({
       </Pressable>
       <Modal title={filterTitle} open={open} onOpenChange={setOpen}>
         <Modal.Content contentContainerStyle={{ padding: 12, gap: 4 }}>
-          <TextInput
-            accessibilityLabel={searchLabel}
-            placeholder={searchLabel}
-            value={query}
-            onChangeText={setQuery}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            style={{
-              color: theme.colors.foreground,
-              backgroundColor: theme.colors.surface2,
-              borderRadius: 6,
-              padding: 12,
-              marginBottom: 8,
-            }}
-          />
+          {searchLabel && (
+            <TextInput
+              accessibilityLabel={searchLabel}
+              placeholder={searchLabel}
+              value={query}
+              onChangeText={setQuery}
+              placeholderTextColor={theme.colors.foregroundMuted}
+              style={{
+                color: theme.colors.foreground,
+                backgroundColor: theme.colors.surface2,
+                borderRadius: 6,
+                padding: 12,
+                marginBottom: 8,
+              }}
+            />
+          )}
           {choices.map((option) => (
             <Pressable
               key={option.value}

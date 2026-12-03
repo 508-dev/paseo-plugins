@@ -130,6 +130,6 @@
   "prWatchSettings": "Gestionar seguimiento",
   "prNoWatches": "Ningún agente sigue esta solicitud.",
   "prStopWatchFor": "Dejar de seguir con {{agent}}",
-  "nextActions": "Próximas acciones",
-  "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts."
+  "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts.",
+  "inboxView": "Vista de la bandeja"
 }
