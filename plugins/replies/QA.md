@@ -1,10 +1,12 @@
-# Prototype verification
+# Replies verification
 
-Version 0.2.0 targets the published plugin SDK 0.16.0-beta.2.
+The plugin builds with the published 0.16.0 SDK. The Paseo 0.16.0 and 0.16.0-beta.2 compilers both built its client and server entries from a directory without installed plugin dependencies.
 
-- Typecheck and lint pass.
-- 25 targeted Vitest checks pass: transcript extraction, output parsing, editable insertion, draft preservation, unavailable composer, focus failure, generation defaults, model selection, isolation flags, disabled generation, model-aware caching, in-flight deduplication, retry, and concurrency limits.
-- Paseo's compileDirectoryPlugin accepts both entries and the manifest against 0.16.0-beta.2.
-- A browser fixture renders the actual reply-list component through React Native Web with simulated host state. Checked dark desktop and light compact layouts, selection inserting and focusing a draft, existing drafts disabling insertion, and a new turn removing stale replies. The fixture does not verify Paseo's native popover or sheet integration.
+Typecheck, lint, formatting, collection validation, and all 39 targeted tests passed. The tests cover UI registration and cleanup, generation timing, retry, stale responses, draft protection, focus failures, and the existing generation and isolation behavior.
 
-Not yet verified in a live Paseo host: installation/reload, real Claude account generation, settings persistence across connected devices, iOS/Android keyboard and sheet behavior. No main daemon was restarted or reconfigured. Treat this as an opt-in prototype, not a fully validated release.
+Chromium smoke tests used disposable Paseo daemons, the mock agent provider, and a fixture Claude executable. Both layouts filled the composer with an editable reply and focused it with the cursor at the end.
+
+- The Paseo 0.16.0 app with the stock composer (`11f261973`) kept the pill and disabled choices while a draft was present at 1200px and 390px.
+- The patched Paseo 0.17.5 app (`ba97688e3`) showed replies above the input at 1200px and 390px. Typing whitespace dismissed replies, and clearing the draft left them dismissed. The desktop test also verified the heading color in dark mode.
+
+Native iOS, Android, and Electron behavior, live Claude generation, and cross-device settings persistence remain unverified.
