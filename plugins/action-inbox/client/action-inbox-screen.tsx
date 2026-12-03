@@ -164,7 +164,67 @@ export function ActionInboxScreen(props: PluginScreenProps) {
         : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
   return (
     <>
+      <View
+        style={{
+          alignSelf: "center",
+          width: "100%",
+          maxWidth: 920,
+          paddingHorizontal: layout.compact ? 12 : 20,
+          paddingTop: layout.compact ? 12 : 20,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+        }}
+      >
+        <InboxFilter
+          {...buttons}
+          title={t("inboxView")}
+          filterTitle={t("inboxView")}
+          selectedLabel={t("inboxView")}
+          allLabel={t("prNeedsAttention")}
+          value={view === "attention" ? null : view}
+          options={[
+            { value: "agents", label: t("agentTab") },
+            { value: "pullRequests", label: t("pullRequestsTab") },
+          ]}
+          onChange={(value) =>
+            setView(value === "agents" || value === "pullRequests" ? value : "attention")
+          }
+        />
+        <InboxFilter
+          {...buttons}
+          title={t("hosts")}
+          allLabel={t("allHosts")}
+          selectedLabel={t("selectedHost")}
+          filterTitle={t("filterHosts")}
+          searchLabel={t("searchHosts")}
+          value={hostFilter}
+          onChange={(id) => {
+            setHostFilter(id);
+            setProjectKey(null);
+          }}
+          options={hosts.map((h) => ({
+            value: h.serverId,
+            label: h.label,
+            description: t(h.status === "online" ? "online" : "offline"),
+          }))}
+        />
+        <View style={{ marginLeft: "auto" }}>
+          <InboxButton
+            {...buttons}
+            icon="RefreshCw"
+            variant="outline"
+            label={t("refresh")}
+            onPress={() => {
+              if (showPrs) for (const g of groups) feed.refresh(g.host.serverId, undefined, true);
+              if (showAgents) void agents.inbox.refresh();
+            }}
+          />
+        </View>
+      </View>
       <FlatList
+        windowSize={view === "agents" ? 5 : undefined}
         style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
         contentContainerStyle={{
           padding: layout.compact ? 12 : 20,
@@ -178,54 +238,6 @@ export function ActionInboxScreen(props: PluginScreenProps) {
         keyExtractor={(row) => row.key}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-              <InboxFilter
-                {...buttons}
-                title={t("inboxView")}
-                filterTitle={t("inboxView")}
-                selectedLabel={t("inboxView")}
-                allLabel={t("prNeedsAttention")}
-                value={view === "attention" ? null : view}
-                options={[
-                  { value: "agents", label: t("agentTab") },
-                  { value: "pullRequests", label: t("pullRequestsTab") },
-                ]}
-                onChange={(value) =>
-                  setView(value === "agents" || value === "pullRequests" ? value : "attention")
-                }
-              />
-              <InboxFilter
-                {...buttons}
-                title={t("hosts")}
-                allLabel={t("allHosts")}
-                selectedLabel={t("selectedHost")}
-                filterTitle={t("filterHosts")}
-                searchLabel={t("searchHosts")}
-                value={hostFilter}
-                onChange={(id) => {
-                  setHostFilter(id);
-                  setProjectKey(null);
-                }}
-                options={hosts.map((h) => ({
-                  value: h.serverId,
-                  label: h.label,
-                  description: t(h.status === "online" ? "online" : "offline"),
-                }))}
-              />
-              <View style={{ marginLeft: "auto" }}>
-                <InboxButton
-                  {...buttons}
-                  icon="RefreshCw"
-                  variant="outline"
-                  label={t("refresh")}
-                  onPress={() => {
-                    if (showPrs)
-                      for (const g of groups) feed.refresh(g.host.serverId, undefined, true);
-                    if (showAgents) void agents.inbox.refresh();
-                  }}
-                />
-              </View>
-            </View>
             {view === "agents" && (
               <AgentFilters
                 {...props}
@@ -302,19 +314,33 @@ export function ActionInboxScreen(props: PluginScreenProps) {
         ListEmptyComponent={
           !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
           !(showAgents && agents.inbox.loading) ? (
-            <Text style={muted}>
-              {t(
-                view === "agents" && unreadOnly
-                  ? "noUnread"
-                  : view === "agents" && (projectKey || hostFilter)
-                    ? "noItems"
-                    : showAgents
-                      ? "noAttention"
-                      : onlyAttention
-                        ? "prNothingActionable"
-                        : "prEmpty",
+            <View style={{ alignItems: "flex-start", gap: 8 }}>
+              <Text style={muted}>
+                {t(
+                  view === "agents" && unreadOnly
+                    ? "noUnread"
+                    : view === "agents" && (projectKey || hostFilter)
+                      ? "noItems"
+                      : showAgents
+                        ? "noAttention"
+                        : onlyAttention
+                          ? "prNothingActionable"
+                          : "prEmpty",
+                )}
+              </Text>
+              {view === "agents" && (hostFilter || projectKey || unreadOnly) && (
+                <InboxButton
+                  {...buttons}
+                  onPress={() => {
+                    setHostFilter(null);
+                    setProjectKey(null);
+                    setUnreadOnly(false);
+                  }}
+                >
+                  {t("clearFilters")}
+                </InboxButton>
               )}
-            </Text>
+            </View>
           ) : null
         }
         ListFooterComponent={
