@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useAgentRows } from "./use-agent-rows";
 import { InboxScreen } from "./inbox-screen";
 import { PullRequestsScreen } from "./pull-requests-screen";
 import { messages } from "./messages";
 
 export function ActionInboxScreen(props: PluginScreenProps) {
+  const agents = useAgentRows(props);
   const { t } = useTranslation(messages);
-  const [tab, setTab] = useState<"agents" | "pullRequests">("agents");
-  const [visitedPullRequests, setVisitedPullRequests] = useState(false);
-  const { theme, layout, host } = props;
+  const [tab, setTab] = useState<"next" | "agents" | "pullRequests">("next");
+  const { theme, layout } = props;
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
       <View
@@ -23,7 +24,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           borderBottomColor: theme.colors.border,
         }}
       >
-        {(["agents", "pullRequests"] as const).map((item) => {
+        {(["next", "agents", "pullRequests"] as const).map((item) => {
           const selected = tab === item;
           return (
             <Pressable
@@ -31,7 +32,6 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => {
-                if (item === "pullRequests") setVisitedPullRequests(true);
                 setTab(item);
               }}
               style={{
@@ -48,20 +48,24 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                   fontWeight: selected ? "600" : "400",
                 }}
               >
-                {t(item === "agents" ? "agentTab" : "pullRequestsTab")}
+                {t(
+                  item === "next"
+                    ? "nextActions"
+                    : item === "agents"
+                      ? "agentTab"
+                      : "pullRequestsTab",
+                )}
               </Text>
             </Pressable>
           );
         })}
       </View>
       <View style={{ flex: 1, display: tab === "agents" ? "flex" : "none" }}>
-        <InboxScreen {...props} />
+        <InboxScreen {...props} agents={agents} />
       </View>
-      {visitedPullRequests ? (
-        <View style={{ flex: 1, display: tab === "pullRequests" ? "flex" : "none" }}>
-          <PullRequestsScreen key={host.id} {...props} />
-        </View>
-      ) : null}
+      <View style={{ flex: 1, display: tab === "agents" ? "none" : "flex" }}>
+        <PullRequestsScreen {...props} agents={agents} combined={tab === "next"} />
+      </View>
     </View>
   );
 }

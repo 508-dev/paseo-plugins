@@ -52,3 +52,63 @@ it("replaces the cached load-more page while keeping contributions from other pa
     cursor: null,
   });
 });
+
+import { createHostPrFeed } from "./host-pr-feed";
+import { actionRows, prKey } from "./next-actions";
+import type { InboxCard } from "./inbox-model";
+import { vi } from "vitest";
+
+it("loads connected hosts independently and discards replies after disconnect", async () => {
+  const page = { pullRequests: [pr(1, "work")], errors: [], nextCursor: null };
+  let release!: (value: typeof page) => void;
+  const list = vi.fn(async (id: string) => {
+    if (id === "slow")
+      return new Promise<typeof page>((resolve) => {
+        release = resolve;
+      });
+    if (id === "missing") throw new Error("Missing PR Watcher");
+    return page;
+  });
+  const feed = createHostPrFeed(list);
+  feed.setHosts(["slow", "online", "missing"]);
+  await vi.waitFor(() => expect(feed.snapshot().get("online")?.pages.size).toBe(1));
+  expect(feed.snapshot().get("missing")?.error).toBe("Missing PR Watcher");
+  feed.setHosts(["online", "missing"]);
+  release(page);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(feed.snapshot().has("slow")).toBe(false);
+  expect(list).toHaveBeenCalledTimes(3);
+});
+
+it("prioritizes decisions and pairs only a unique completion on the exact host, workspace and branch", () => {
+  const pull = { ...pr(3, "work"), hostId: "c", hostLabel: "Build" };
+  const remote = { ...pull, hostId: "b" };
+  const review: InboxCard = {
+    key: "done",
+    kind: "review",
+    hostId: "c",
+    hostLabel: "Build",
+    agentId: "agent",
+    agentTitle: "Review",
+    workspaceId: "work",
+    workspaceName: "work",
+    branch: "work",
+    projectName: "app",
+    projectKey: "app",
+    isSubagent: false,
+    updatedAt: "now",
+    agentUpdatedAt: "now",
+    activeTurnId: undefined,
+    error: null,
+    permission: null,
+  };
+  const question = { ...review, kind: "question" as const, hostId: "b", key: "question" };
+  expect(actionRows([review, question], [remote, pull])).toEqual([
+    { key: "question", agent: question },
+    { key: prKey(remote), pr: remote },
+    { key: prKey(pull), pr: pull, completion: review },
+  ]);
+  expect(actionRows([{ ...review, branch: "old" }], [pull])).toHaveLength(2);
+  expect(actionRows([review, { ...review, key: "other" }], [pull])).toHaveLength(3);
+  expect(actionRows([review], [pull, { ...pull, url: pull.url + "2" }])).toHaveLength(3);
+});

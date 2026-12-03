@@ -1,40 +1,29 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { FlatList, Text, View } from "react-native";
-import {
-  getPaseoClient,
-  useSettings,
-  useTranslation,
-  type PluginScreenProps,
-} from "@getpaseo/plugin/client";
-import { inboxPreferences } from "../shared/preferences";
-import { filterCards, isUnread, markRead, respondToCard, type InboxCard } from "./inbox-model";
-import { createApprovalStore } from "./inbox-approvals";
+import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { filterCards, isUnread } from "./inbox-model";
 import { InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
-import { InboxRow } from "./inbox-row";
-import { useInbox } from "./use-inbox";
 import { messages } from "./messages";
-
-export function InboxScreen({ theme, layout, navigation }: PluginScreenProps) {
+import type { useAgentRows } from "./use-agent-rows";
+export function InboxScreen(
+  props: PluginScreenProps & { agents: ReturnType<typeof useAgentRows> },
+) {
+  const { theme, layout } = props;
   const { t, locale } = useTranslation(messages);
-  const inbox = useInbox();
-  const preferences = useSettings(inboxPreferences);
+  const {
+    inbox,
+    preferences,
+    readReady,
+    read,
+    visibility,
+    showFailures,
+    showSubagents,
+    setRead,
+    renderAgent,
+  } = props.agents;
   const [hostId, setHostId] = useState<string | null>(null);
   const [projectKey, setProjectKey] = useState<string | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [approvalStore] = useState(createApprovalStore);
-  const approvals = useSyncExternalStore(
-    approvalStore.subscribe,
-    approvalStore.getSnapshot,
-    approvalStore.getSnapshot,
-  );
-  useEffect(() => {
-    if (approvals.size > 0) approvalStore.prune(new Set(inbox.cards.map(({ key }) => key)));
-  }, [approvalStore, approvals, inbox.cards]);
-  const readReady = preferences.status === "ready";
-  const read = readReady ? preferences.values.readTokens : {};
-  const showFailures = readReady && preferences.values.showFailures;
-  const showSubagents = readReady && preferences.values.showSubagents;
-  const visibility = { showFailures, showSubagents };
   const attentionCount = filterCards(inbox.cards, visibility, read).length;
   const unreadCount = filterCards(inbox.cards, { ...visibility, unreadOnly: true }, read).length;
   const filters = { hostId, projectKey, ...visibility };
@@ -62,15 +51,6 @@ export function InboxScreen({ theme, layout, navigation }: PluginScreenProps) {
   const offline = inbox.hosts.filter((host) => host.status !== "online");
   const filtered = hostId !== null || projectKey !== null || unreadOnly;
 
-  async function setRead(cards: InboxCard[], value: boolean) {
-    if (preferences.status !== "ready" || preferences.saving) return;
-    const next = value
-      ? markRead(preferences.values.readTokens, cards)
-      : { ...preferences.values.readTokens };
-    if (!value) for (const card of cards) delete next[card.key];
-    await preferences.save({ ...preferences.values, readTokens: next }, preferences.revision);
-  }
-
   async function setVisibility(key: "showFailures" | "showSubagents", value: boolean) {
     if (preferences.status !== "ready" || preferences.saving) return;
     await preferences.save({ ...preferences.values, [key]: value }, preferences.revision);
@@ -89,37 +69,7 @@ export function InboxScreen({ theme, layout, navigation }: PluginScreenProps) {
       data={visible}
       keyExtractor={(card) => card.key}
       windowSize={5}
-      renderItem={({ item: card }) => (
-        <InboxRow
-          card={card}
-          theme={theme}
-          compact={layout.compact}
-          tapToOpen={layout.compact || layout.platform === "ios" || layout.platform === "android"}
-          unread={readReady ? isUnread(card, read) : null}
-          readDisabled={!readReady || preferences.saving}
-          onToggleRead={() => void setRead([card], isUnread(card, read))}
-          onOpen={
-            navigation?.openAgent
-              ? () => {
-                  void setRead([card], true);
-                  navigation.openAgent({ agentId: card.agentId, serverId: card.hostId });
-                }
-              : undefined
-          }
-          approval={approvals.get(card.key)}
-          onRespond={(action) =>
-            void approvalStore.run(card.key, action.id, async () => {
-              try {
-                await respondToCard(card, action, () =>
-                  getPaseoClient(card.hostId).agents.ref(card.agentId),
-                );
-              } finally {
-                await inbox.refresh();
-              }
-            })
-          }
-        />
-      )}
+      renderItem={({ item }) => renderAgent(item)}
       ListHeaderComponent={
         <View style={{ gap: 12, paddingBottom: visible.length ? 12 : 0 }}>
           <View

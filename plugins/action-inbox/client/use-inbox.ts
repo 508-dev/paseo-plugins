@@ -22,6 +22,7 @@ async function loadHost(host: PluginHostSummary) {
           projectName: entry.project.projectName,
           projectKey: entry.project.projectKey,
           workspaceName: entry.project.workspaceName,
+          branch: entry.project.checkout?.currentBranch,
         }),
       );
     cursor = result.pageInfo.nextCursor ?? undefined;
