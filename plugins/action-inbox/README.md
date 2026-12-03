@@ -1,6 +1,6 @@
 # Paseo action inbox
 
-Open **Next actions** to see questions and approvals first, followed by blocked pull requests and finished work across the hosts connected to this client. Filter to a host when needed. **Agents** adds project and unread filters. **Pull requests** also shows healthy PRs.
+The inbox opens on **Needs attention**, with questions and approvals first, followed by blocked pull requests and finished work. Use the view picker to focus on **Agents** for project and unread filters, or **Pull requests** to browse healthy and blocked PRs together. The host filter applies across views.
 
 The sidebar shows the unread count across online hosts. Reading an item keeps it in the inbox until its underlying request or attention state is resolved.
 
@@ -20,9 +20,9 @@ To install the reviewed version from the Paseo registry, run:
 paseo plugin install 508-dev/action-inbox
 ```
 
-Open **Action Inbox** in the sidebar. The **Agents** tab can read all online hosts connected to the app from a single installation.
+Open **Action Inbox** in the sidebar. The inbox can read all online hosts connected to the app from a single installation.
 
-### Enable the Pull requests tab
+### Enable pull requests
 
 For PR discovery and watches, install Action Inbox with the same installation ID and install PR Watcher on each host whose PRs you want to view. Install the GitHub CLI on that daemon machine and authenticate it with read access to the repositories you want to follow.
 
@@ -31,17 +31,17 @@ gh auth status
 paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
 ```
 
-Open **Action Inbox → Next actions** or **Pull requests**. Cross-host PRs require a client with the `callHostRpc` SDK capability. Earlier clients can show PRs from the plugin screen’s host and agent requests across all online hosts. [PR Watcher setup](../pr-watcher/README.md#setup)
+Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-host PRs require a client with the `callHostRpc` SDK capability. Earlier clients can show PRs from the plugin screen’s host and agent requests across all online hosts. [PR Watcher setup](../pr-watcher/README.md#setup)
 
 ## Screenshots
 
-### Next actions
+### Needs attention
 
-These browser fixtures show a client opened on an idle laptop, a question from Review host, and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
+These browser fixtures show a question from Review host and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
 
-<img src="docs/screenshots/next-actions-desktop.png" alt="Next actions on desktop showing a decision and a failing PR from different hosts" width="850">
+<img src="docs/screenshots/next-actions-desktop.png" alt="Needs attention on desktop showing a decision and a failing PR from different hosts" width="850">
 
-<img src="docs/screenshots/next-actions-compact.png" alt="Next actions on mobile with the owning host and a Fix this PR action" width="390">
+<img src="docs/screenshots/next-actions-compact.png" alt="Needs attention on mobile with the owning host and a Fix this PR action" width="390">
 
 ### Agents
 
@@ -49,19 +49,19 @@ Each row leads with the workspace name, with the agent name and latest progress 
 
 <img src="docs/screenshots/workspace-first-desktop.png" alt="Desktop Action Inbox showing workspace names, agent names, and short progress excerpts" width="850">
 
-<img src="docs/screenshots/workspace-first-compact.png" alt="Compact Action Inbox with Show failures on and the unread failure count visible" width="390">
+<img src="docs/screenshots/workspace-first-compact.png" alt="Compact Agents view with project, unread, failure and subagent controls" width="390">
 
 ### Pull requests
 
 The desktop preview shows PRs from two hosts. The compact preview filters to the PR with failing checks.
 
-<img src="docs/screenshots/pull-requests-desktop.png" alt="Desktop Pull requests tab with a watched PR failing checks, a PR with requested changes, and a PR ready to merge" width="850">
+<img src="docs/screenshots/pull-requests-desktop.png" alt="Desktop Pull requests view with a healthy PR and a PR with failing checks" width="850">
 
-<img src="docs/screenshots/pull-requests-compact.png" alt="Compact Needs attention view with Fix this PR and watch controls for two pull requests" width="390">
+<img src="docs/screenshots/pull-requests-compact.png" alt="Compact Pull requests view filtered to the PR with failing checks" width="390">
 
 ## Behavior and limits
 
-- The **Pull requests** tab lists open GitHub PRs for active workspaces and existing watches on online hosts. Each host loads independently. Fix and watch requests go to the host on the PR row. Use **Load more workspaces** to continue scanning.
+- The **Pull requests** view lists open GitHub PRs for active workspaces and existing watches on online hosts. Each host loads independently. Fix and watch requests go to the host on the PR row. Use **Load more workspaces** to continue scanning.
 - **Fix this PR** sends a one-time request to the workspace agent you select. **Watch PR** uses PR Watcher to follow later activity. It does not send a follow-up for issues already present when you start the watch.
 - Tap a row to open its agent tab on mobile or in a compact window. The envelope button changes read status.
 - The sidebar and inbox share one refresh every 20 seconds while either is mounted. A manual Refresh action is also available. The plugin reads active, non-background agents from online hosts. Offline hosts are named in the screen; their last known state is not shown as current.

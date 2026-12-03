@@ -1,71 +1,828 @@
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { useAgentRows } from "./use-agent-rows";
-import { InboxScreen } from "./inbox-screen";
-import { PullRequestsScreen } from "./pull-requests-screen";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FlatList, Pressable, Text, View } from "react-native";
+import {
+  openExternalUrl,
+  useAgent,
+  useHosts,
+  type AgentRef,
+  useAgents,
+  useRpc,
+  useTranslation,
+  type PluginScreenProps,
+} from "@getpaseo/plugin/client";
+import * as pluginClient from "@getpaseo/plugin/client";
+import type { PluginRpcContract, RpcInput, RpcOutput } from "@getpaseo/plugin";
+import { Modal } from "@getpaseo/plugin/client/ui";
+import type { PluginAgentSnapshot } from "@getpaseo/plugin";
+import {
+  listPullRequests,
+  pullRequestAction,
+  type InboxPullRequest,
+} from "../shared/pull-requests";
+import { InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
 import { messages } from "./messages";
+import { collectPullRequestPages } from "./pull-request-pages";
+import { createHostPrFeed } from "./host-pr-feed";
+import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
+import { useAgentRows } from "./use-agent-rows";
+import { AgentFilters } from "./agent-filters";
+import { useInboxProgress } from "./use-inbox";
+import { filterCards, type InboxCard } from "./inbox-model";
 
-export function ActionInboxScreen(props: PluginScreenProps) {
-  const agents = useAgentRows(props);
-  const { t } = useTranslation(messages);
-  const [tab, setTab] = useState<"next" | "agents" | "pullRequests">("next");
-  const { theme, layout } = props;
+type CallHost = <C extends PluginRpcContract>(
+  id: string,
+  contract: C,
+  input: RpcInput<C>,
+) => Promise<RpcOutput<C>>;
+const callHost = (pluginClient as typeof pluginClient & { callHostRpc?: CallHost }).callHostRpc;
+type Selection = { pullRequest: HostedPr; operation: "watch" | "fix"; messageId: string };
+
+const issueKeys = {
+  conflict: "prConflict",
+  failedChecks: "prFailedChecks",
+  changesRequested: "prChangesRequested",
+} as const;
+const statusKeys = {
+  open: "prOpen",
+  closed: "prClosed",
+  draft: "prDraft",
+  checking: "prChecking",
+  awaitingReview: "prAwaitingReview",
+  ready: "prReady",
+  unavailable: "prUnavailable",
+} as const;
+const watchKeys = {
+  watching: "prWatching",
+  closed: "prClosed",
+  uncertain: "prUncertain",
+  paused: "prPaused",
+} as const;
+
+function watchNeedsAttention(watch: InboxPullRequest["watches"][number]) {
+  return watch.status === "paused" || watch.status === "uncertain" || Boolean(watch.lastError);
+}
+
+function canAddWatch(pr: InboxPullRequest) {
+  return pr.targets.length > 0 && pr.status !== "closed" && pr.status !== "unavailable";
+}
+
+function needsAttention(pr: InboxPullRequest) {
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
+    pr.issues.length > 0 || pr.status === "unavailable" || pr.watches.some(watchNeedsAttention)
+  );
+}
+
+type InboxView = "attention" | "agents" | "pullRequests";
+export function ActionInboxScreen(props: PluginScreenProps) {
+  const { theme, layout, host, navigation } = props;
+  const { t } = useTranslation(messages);
+  const hosts = useHosts();
+  const agents = useAgentRows(props);
+  const [view, setView] = useState<InboxView>("attention");
+  const [projectKey, setProjectKey] = useState<string | null>(null);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const showAgents = view !== "pullRequests";
+  const showPrs = view !== "agents";
+  const list = useRpc(listPullRequests);
+  const localAction = useRpc(pullRequestAction);
+  const [hostFilter, setHostFilter] = useState<string | null>(null);
+  const [onlyAttention, setOnlyAttention] = useState(false);
+  const [error, setError] = useState("");
+  const local = useRef({ id: host.id, list, t });
+  local.current = { id: host.id, list, t };
+  const [feed] = useState(() =>
+    createHostPrFeed(async (id, cursor, refresh) => {
+      const input = { cursor, refresh };
+      if (callHost) return callHost(id, listPullRequests, input);
+      if (id === local.current.id) return local.current.list(input);
+      throw new Error(local.current.t("prUpgradeClient"));
+    }),
+  );
+  const fallbackHost = callHost ? null : host.id;
+  useEffect(() => () => feed.setHosts([]), [feed, fallbackHost]);
+  useEffect(() => {
+    feed.setHosts(hosts.filter((h) => h.status === "online").map((h) => h.serverId));
+  }, [feed, hosts, fallbackHost]);
+  const states = useSyncExternalStore(feed.subscribe, feed.snapshot, feed.snapshot);
+  const scoped = hosts.filter((h) => !hostFilter || h.serverId === hostFilter);
+  const groups = scoped
+    .filter((h) => h.status === "online")
+    .map((h) => {
+      const state = states.get(h.serverId);
+      return { host: h, state, ...collectPullRequestPages(state?.pages ?? new Map()) };
+    });
+  const rows = groups.flatMap((g) =>
+    g.rows.map((pr) => ({ ...pr, hostId: g.host.serverId, hostLabel: g.host.label })),
+  );
+  const loading = groups.some((g) => !g.state || g.state.loading);
+  async function act(id: string, input: RpcInput<typeof pullRequestAction>) {
+    if (!hosts.some((h) => h.serverId === id && h.status === "online"))
+      throw new Error(t("offline"));
+    if (callHost) return callHost(id, pullRequestAction, input);
+    if (id === host.id) return localAction(input);
+    throw new Error(t("prUpgradeClient"));
+  }
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [sent, setSent] = useState<Record<string, { agentId: string; name: string }>>({});
+  const [managedUrl, setManagedUrl] = useState<string | null>(null);
+  const buttons = { theme, compact: layout.compact };
+  const muted = { color: theme.colors.foregroundMuted, fontSize: 13 };
+  async function stopWatch(pr: HostedPr, id: string) {
+    await act(pr.hostId, { operation: "stop", id });
+    feed.update(pr.hostId, (row) => ({
+      ...row,
+      watches: row.watches.filter((watch) => watch.id !== id),
+    }));
+  }
+
+  function choose(pr: HostedPr, operation: Selection["operation"]) {
+    setSelection({
+      pullRequest: pr,
+      operation,
+      messageId: `pr-inbox-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    });
+  }
+
+  const attention = rows.filter(needsAttention);
+  const managed = rows.find((pr) => prKey(pr) === managedUrl);
+
+  const filteredAgents = filterCards(
+    agents.inbox.cards,
+    {
+      ...agents.visibility,
+      hostId: hostFilter,
+      projectKey: view === "agents" ? projectKey : null,
+      unreadOnly: view === "agents" && unreadOnly,
+    },
+    agents.read,
+  );
+  const data: ActionRow[] =
+    view === "attention"
+      ? actionRows(filteredAgents, attention, rows)
+      : view === "agents"
+        ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
+        : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
+  return (
+    <>
+      <FlatList
+        style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
+        contentContainerStyle={{
+          padding: layout.compact ? 12 : 20,
+          gap: 10,
+          width: "100%",
+          maxWidth: 920,
+          alignSelf: "center",
+        }}
+        data={data}
+        extraData={sent}
+        keyExtractor={(row) => row.key}
+        ListHeaderComponent={
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <InboxFilter
+                {...buttons}
+                title={t("inboxView")}
+                filterTitle={t("inboxView")}
+                selectedLabel={t("inboxView")}
+                allLabel={t("prNeedsAttention")}
+                value={view === "attention" ? null : view}
+                options={[
+                  { value: "agents", label: t("agentTab") },
+                  { value: "pullRequests", label: t("pullRequestsTab") },
+                ]}
+                onChange={(value) =>
+                  setView(value === "agents" || value === "pullRequests" ? value : "attention")
+                }
+              />
+              <InboxFilter
+                {...buttons}
+                title={t("hosts")}
+                allLabel={t("allHosts")}
+                selectedLabel={t("selectedHost")}
+                filterTitle={t("filterHosts")}
+                searchLabel={t("searchHosts")}
+                value={hostFilter}
+                onChange={(id) => {
+                  setHostFilter(id);
+                  setProjectKey(null);
+                }}
+                options={hosts.map((h) => ({
+                  value: h.serverId,
+                  label: h.label,
+                  description: t(h.status === "online" ? "online" : "offline"),
+                }))}
+              />
+              <View style={{ marginLeft: "auto" }}>
+                <InboxButton
+                  {...buttons}
+                  icon="RefreshCw"
+                  variant="outline"
+                  label={t("refresh")}
+                  onPress={() => {
+                    if (showPrs)
+                      for (const g of groups) feed.refresh(g.host.serverId, undefined, true);
+                    if (showAgents) void agents.inbox.refresh();
+                  }}
+                />
+              </View>
+            </View>
+            {view === "agents" && (
+              <AgentFilters
+                {...props}
+                agents={agents}
+                hostId={hostFilter}
+                projectKey={projectKey}
+                setProjectKey={setProjectKey}
+                unreadOnly={unreadOnly}
+                setUnreadOnly={setUnreadOnly}
+                visible={filteredAgents}
+              />
+            )}
+            {view === "pullRequests" && (
+              <View style={{ alignItems: "flex-start" }}>
+                <InboxSwitch
+                  {...buttons}
+                  label={t("prNeedsAttention")}
+                  value={onlyAttention}
+                  onValueChange={setOnlyAttention}
+                />
+              </View>
+            )}
+            {showAgents &&
+              agents.inbox.errors.map((e) => (
+                <Text key={e.hostId} style={muted}>
+                  {t("loadAgentsError", { host: e.host, detail: e.detail })}
+                </Text>
+              ))}
+            {showAgents && agents.inbox.loading && <Text style={muted}>{t("loadingAgents")}</Text>}
+            {showAgents && agents.inbox.truncatedHosts.length > 0 && (
+              <Text style={muted}>
+                {t("truncated", { limit: 1000, hosts: agents.inbox.truncatedHosts.join(", ") })}
+              </Text>
+            )}
+            {scoped.some((h) => h.status !== "online") && (
+              <Text style={muted}>
+                {t("offlineHosts", {
+                  hosts: scoped
+                    .filter((h) => h.status !== "online")
+                    .map((h) => h.label)
+                    .join(", "),
+                })}
+              </Text>
+            )}
+            {showPrs &&
+              groups
+                .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
+                .map((g) => (
+                  <View key={g.host.serverId}>
+                    {g.state?.loading && (
+                      <Text style={muted}>
+                        {g.host.label} · {t("prLoading")}
+                      </Text>
+                    )}
+                    {g.state?.error && (
+                      <Text accessibilityRole="alert" style={muted}>
+                        {g.host.label} · {g.state.error}
+                      </Text>
+                    )}
+                    {g.skipped.length > 0 && (
+                      <Text style={muted}>
+                        {g.host.label} · {t("prSkipped", { workspaces: g.skipped.join(", ") })}
+                      </Text>
+                    )}
+                  </View>
+                ))}
+            {showPrs && error ? (
+              <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
+                {error}
+              </Text>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={
+          !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
+          !(showAgents && agents.inbox.loading) ? (
+            <Text style={muted}>
+              {t(
+                view === "agents" && unreadOnly
+                  ? "noUnread"
+                  : view === "agents" && (projectKey || hostFilter)
+                    ? "noItems"
+                    : showAgents
+                      ? "noAttention"
+                      : onlyAttention
+                        ? "prNothingActionable"
+                        : "prEmpty",
+              )}
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          <View>
+            {showPrs &&
+              groups
+                .filter((g) => g.cursor)
+                .map((g) => (
+                  <InboxButton
+                    key={g.host.serverId}
+                    {...buttons}
+                    variant="outline"
+                    disabled={g.state?.loading}
+                    onPress={() => feed.refresh(g.host.serverId, g.cursor!)}
+                  >
+                    {t("prMore")} · {g.host.label}
+                  </InboxButton>
+                ))}
+          </View>
+        }
+        renderItem={({ item }) => {
+          if ("agent" in item) return agents.renderAgent(item.agent);
+          const { pr, completion } = item;
+          const fix = sent[prKey(pr)];
+          const open = () =>
+            void openExternalUrl(pr.url).catch((failure) => setError(String(failure)));
+          const rowLink = layout.compact || layout.platform !== "web";
+          return (
+            <View
+              style={{
+                padding: 12,
+                gap: 6,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface1,
+              }}
+            >
+              <Pressable
+                accessibilityRole={rowLink ? "link" : undefined}
+                disabled={!rowLink}
+                onPress={open}
+                style={{ gap: 4 }}
+              >
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                >
+                  <Text style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}>
+                    {pr.targets.map((target) => target.workspaceName).join(", ") || pr.repository}
+                  </Text>
+                  <Text
+                    style={{
+                      ...muted,
+                      backgroundColor: theme.colors.surface2,
+                      paddingHorizontal: 6,
+                      borderRadius: 4,
+                    }}
+                  >
+                    {pr.hostLabel}
+                  </Text>
+                </View>
+                <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
+                <Text style={muted}>
+                  {pr.repository}#{pr.number}
+                </Text>
+                <Text
+                  style={
+                    pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
+                  }
+                >
+                  {pr.issues.length
+                    ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
+                    : t(statusKeys[pr.status])}
+                </Text>
+              </Pressable>
+              {completion && <CompletionSummary card={completion} {...props} />}
+              {fix ? (
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
+                  <Text accessibilityLiveRegion="polite" style={muted}>
+                    {t("prFixSent", { agent: fix.name })}
+                  </Text>
+                  {navigation ? (
+                    <InboxButton
+                      {...buttons}
+                      onPress={() =>
+                        navigation.openAgent({ agentId: fix.agentId, serverId: pr.hostId })
+                      }
+                    >
+                      {t("openAgent")}
+                    </InboxButton>
+                  ) : null}
+                </View>
+              ) : null}
+              <View
+                style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}
+              >
+                {pr.issues.length > 0 &&
+                pr.targets.length > 0 &&
+                pr.status !== "draft" &&
+                pr.status !== "closed" ? (
+                  <InboxButton {...buttons} variant="solid" onPress={() => choose(pr, "fix")}>
+                    {t(fix ? "prFixAgain" : "prFix")}
+                  </InboxButton>
+                ) : null}
+                {pr.watches.length > 0 ? (
+                  <InboxButton
+                    {...buttons}
+                    variant="outline"
+                    icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
+                    danger={pr.watches.some(watchNeedsAttention)}
+                    onPress={() => setManagedUrl(prKey(pr))}
+                  >
+                    {pr.watches.length > 1
+                      ? `${t("prWatching")} · ${pr.watches.length}`
+                      : pr.watches.some(watchNeedsAttention)
+                        ? t(watchKeys[pr.watches[0].status])
+                        : t("prWatching")}
+                  </InboxButton>
+                ) : canAddWatch(pr) ? (
+                  <InboxButton
+                    {...buttons}
+                    variant="outline"
+                    icon="Bell"
+                    onPress={() => choose(pr, "watch")}
+                  >
+                    {t("prWatch")}
+                  </InboxButton>
+                ) : null}
+                <InboxButton
+                  {...buttons}
+                  icon="ExternalLink"
+                  label={t("prOpenLink")}
+                  onPress={open}
+                >
+                  {layout.compact ? null : t("prOpenLink")}
+                </InboxButton>
+              </View>
+            </View>
+          );
+        }}
+      />
+      {managed && !selection ? (
+        <WatchModal
+          {...buttons}
+          pr={managed}
+          onClose={() => setManagedUrl(null)}
+          onAdd={() => choose(managed, "watch")}
+          onStop={(id) => stopWatch(managed, id)}
+        />
+      ) : null}
+      {selection ? (
+        <RecipientModal
+          selection={selection}
+          {...buttons}
+          sentBefore={Boolean(sent[prKey(selection.pullRequest)])}
+          hostId={selection.pullRequest.hostId}
+          onClose={() => setSelection(null)}
+          onSubmit={async (agentId, name, target) => {
+            const input = {
+              agentId,
+              workspaceId: target.workspaceId,
+              expectedBranch: target.expectedBranch,
+              pullRequest: selection.pullRequest.url,
+            };
+            const result = await act(
+              selection.pullRequest.hostId,
+              selection.operation === "watch"
+                ? { ...input, operation: "watch" }
+                : { ...input, operation: "fix", messageId: selection.messageId },
+            );
+            if (result.watch) {
+              const watch = result.watch;
+              feed.update(selection.pullRequest.hostId, (row) =>
+                row.url.toLowerCase() === selection.pullRequest.url.toLowerCase()
+                  ? {
+                      ...row,
+                      watches: [...row.watches.filter((item) => item.id !== watch.id), watch],
+                    }
+                  : row,
+              );
+            }
+            if (selection.operation === "fix") {
+              setSent((previous) => ({
+                ...previous,
+                [prKey(selection.pullRequest)]: { agentId, name },
+              }));
+            }
+            setSelection(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CompletionSummary({
+  card,
+  theme,
+  layout,
+  navigation,
+}: PluginScreenProps & { card: InboxCard }) {
+  const progress = useInboxProgress(card);
+  const { t } = useTranslation(messages);
+  return (
+    <View style={{ gap: 2, alignItems: "flex-start" }}>
+      {progress && (
+        <Text numberOfLines={2} style={{ color: theme.colors.foregroundMuted }}>
+          {t("latestUpdate")} · {progress}
+        </Text>
+      )}
+      {navigation && (
+        <InboxButton
+          theme={theme}
+          compact={layout.compact}
+          label={t("openAgent")}
+          onPress={() => navigation.openAgent({ serverId: card.hostId, agentId: card.agentId })}
+        >
+          {card.agentTitle}
+        </InboxButton>
+      )}
+    </View>
+  );
+}
+
+function WatchModal({
+  pr,
+  theme,
+  compact,
+  onClose,
+  onAdd,
+  onStop,
+}: {
+  pr: HostedPr;
+  theme: PluginScreenProps["theme"];
+  compact: boolean;
+  onClose(): void;
+  onAdd(): void;
+  onStop(id: string): Promise<void>;
+}) {
+  const { t } = useTranslation(messages);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  async function stop(id: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await onStop(id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+  return (
+    <Modal
+      title={t("prWatchSettings")}
+      open
+      onOpenChange={(open) => {
+        if (!open && !inFlight.current) onClose();
+      }}
+    >
+      <Modal.Content contentContainerStyle={{ padding: 16, gap: 10 }}>
+        <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>{pr.title}</Text>
+        {pr.watches.length === 0 ? (
+          <Text style={{ color: theme.colors.foregroundMuted }}>{t("prNoWatches")}</Text>
+        ) : null}
+        {pr.watches.map((watch) => (
+          <WatchRow
+            key={watch.id}
+            hostId={pr.hostId}
+            watch={watch}
+            theme={theme}
+            compact={compact}
+            pending={pending}
+            onStop={() => void stop(watch.id)}
+          />
+        ))}
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
+            {error}
+          </Text>
+        ) : null}
+        {canAddWatch(pr) ? (
+          <InboxButton
+            theme={theme}
+            compact={compact}
+            variant="outline"
+            icon="Plus"
+            disabled={pending}
+            onPress={onAdd}
+          >
+            {t(pr.watches.length ? "prWatchAnother" : "prWatch")}
+          </InboxButton>
+        ) : null}
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+function WatchRow({
+  hostId,
+  watch,
+  theme,
+  compact,
+  pending,
+  onStop,
+}: {
+  hostId: string;
+  watch: InboxPullRequest["watches"][number];
+  theme: PluginScreenProps["theme"];
+  compact: boolean;
+  pending: boolean;
+  onStop(): void;
+}) {
+  const { t } = useTranslation(messages);
+  const refs = useAgents({ hosts: [hostId], where: (a) => a.id === watch.agentId });
+  const title = useAgent(refs[0] ?? "", (agent) => agent.title) || watch.agentId.slice(0, 8);
+  return (
+    <View style={{ gap: 3 }}>
       <View
         style={{
           flexDirection: "row",
-          flexWrap: "wrap",
-          gap: 4,
-          paddingHorizontal: layout.compact ? 12 : 20,
-          paddingVertical: 6,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.colors.border,
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
         }}
       >
-        {(["next", "agents", "pullRequests"] as const).map((item) => {
-          const selected = tab === item;
-          return (
-            <Pressable
-              key={item}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => {
-                setTab(item);
-              }}
-              style={{
-                minHeight: layout.compact ? 44 : 32,
-                justifyContent: "center",
-                paddingHorizontal: 10,
-                borderBottomWidth: 2,
-                borderBottomColor: selected ? theme.colors.accent : "transparent",
-              }}
-            >
-              <Text
-                style={{
-                  color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
-                  fontWeight: selected ? "600" : "400",
-                }}
-              >
-                {t(
-                  item === "next"
-                    ? "nextActions"
-                    : item === "agents"
-                      ? "agentTab"
-                      : "pullRequestsTab",
-                )}
-              </Text>
-            </Pressable>
-          );
-        })}
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.colors.foreground }}>{title}</Text>
+          <Text
+            style={{
+              color: watchNeedsAttention(watch)
+                ? theme.colors.statusDanger
+                : theme.colors.foregroundMuted,
+              fontSize: 13,
+            }}
+          >
+            {t(watchKeys[watch.status])}
+          </Text>
+        </View>
+        <InboxButton
+          theme={theme}
+          compact={compact}
+          label={t("prStopWatchFor", { agent: title })}
+          disabled={pending}
+          onPress={onStop}
+        >
+          {t("prStopWatch")}
+        </InboxButton>
       </View>
-      <View style={{ flex: 1, display: tab === "agents" ? "flex" : "none" }}>
-        <InboxScreen {...props} agents={agents} />
-      </View>
-      <View style={{ flex: 1, display: tab === "agents" ? "none" : "flex" }}>
-        <PullRequestsScreen {...props} agents={agents} combined={tab === "next"} />
-      </View>
+      {watch.lastError ? (
+        <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>{watch.lastError}</Text>
+      ) : null}
     </View>
   );
+}
+
+function RecipientModal({
+  selection,
+  sentBefore,
+  hostId,
+  theme,
+  compact,
+  onClose,
+  onSubmit,
+}: {
+  selection: Selection;
+  sentBefore: boolean;
+  hostId: string;
+  theme: PluginScreenProps["theme"];
+  compact: boolean;
+  onClose(): void;
+  onSubmit(
+    agentId: string,
+    name: string,
+    target: InboxPullRequest["targets"][number],
+  ): Promise<void>;
+}) {
+  const { t } = useTranslation(messages);
+  const { pullRequest, operation } = selection;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState("");
+  const matchesWorkspace = (agent: PluginAgentSnapshot) =>
+    agent.status !== "closed" &&
+    pullRequest.targets.some((target) => target.workspaceId === agent.workspaceId) &&
+    (operation === "fix" ||
+      !pullRequest.watches.some(
+        (watch) => watch.agentId === agent.id && watch.status !== "closed",
+      ));
+  const agents = useAgents({ hosts: [hostId], where: matchesWorkspace });
+  const eligible = useAgents({
+    hosts: [hostId],
+    where: (agent) => matchesWorkspace(agent) && (operation === "watch" || agent.status === "idle"),
+  });
+  const selectedRef =
+    eligible.find((agent) => agent.id === chosen) ??
+    (chosen === null && eligible.length === 1 ? eligible[0] : undefined);
+  const selected = useAgent(selectedRef ?? "");
+  const selectedTarget = pullRequest.targets.find(
+    (target) => target.workspaceId === selected?.workspaceId,
+  );
+  const button = operation === "fix" ? t(sentBefore ? "prFixAgain" : "prFix") : t("prWatch");
+  async function submit() {
+    if (!selected || !selectedTarget || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await onSubmit(selected.id, selected.title || selected.id.slice(0, 8), selectedTarget);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={button}
+      open
+      onOpenChange={(open) => {
+        if (!open && !inFlight.current) onClose();
+      }}
+    >
+      <Modal.Content contentContainerStyle={{ padding: 16, gap: 10 }}>
+        <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+          {pullRequest.title} · {pullRequest.hostLabel}
+        </Text>
+        <Text style={{ color: theme.colors.foregroundMuted }}>
+          {t(operation === "fix" ? "prFixHint" : "prWatchHint")}
+        </Text>
+        {operation === "fix" ? (
+          <Text style={{ color: theme.colors.foreground }}>
+            {t("prFixIssues", {
+              issues: pullRequest.issues.map((issue) => t(issueKeys[issue])).join(" · "),
+            })}
+          </Text>
+        ) : null}
+        {eligible.length > 0 ? (
+          <Text style={{ color: theme.colors.foreground }}>{t("prChooseAgent")}</Text>
+        ) : (
+          <Text style={{ color: theme.colors.foregroundMuted }}>
+            {t(agents.length && operation === "fix" ? "prNoIdleAgents" : "prNoAgents")}
+          </Text>
+        )}
+        {agents.map((agent) => {
+          const unavailable = !eligible.some((item) => item.id === agent.id);
+          return (
+            <RecipientOption
+              key={agent.id}
+              agentRef={agent}
+              targets={pullRequest.targets}
+              selected={selected?.id === agent.id}
+              onSelect={() => setChosen(agent.id)}
+              theme={theme}
+              compact={compact}
+              unavailable={unavailable}
+              disabled={busy || unavailable}
+            />
+          );
+        })}
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
+            {error}
+          </Text>
+        ) : null}
+        <InboxButton
+          theme={theme}
+          compact={compact}
+          variant="solid"
+          disabled={busy || !selectedTarget}
+          onPress={() => void submit()}
+        >
+          {busy ? t("sending") : button}
+        </InboxButton>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+function RecipientOption({
+  agentRef,
+  targets,
+  onSelect,
+  unavailable,
+  ...props
+}: {
+  agentRef: AgentRef;
+  targets: InboxPullRequest["targets"];
+  selected: boolean;
+  disabled: boolean;
+  unavailable: boolean;
+  onSelect(): void;
+  theme: PluginScreenProps["theme"];
+  compact: boolean;
+}) {
+  const { t } = useTranslation(messages);
+  const agent = useAgent(agentRef, ({ title, workspaceId }) => ({ title, workspaceId }));
+  const target = targets.find((item) => item.workspaceId === agent?.workspaceId);
+  return target ? (
+    <InboxButton {...props} variant="outline" onPress={onSelect}>
+      {`${agent?.title || agentRef.id.slice(0, 8)} · ${target.workspaceName}${unavailable ? ` · ${t("prAgentUnavailable")}` : ""}`}
+    </InboxButton>
+  ) : null;
 }
