@@ -222,6 +222,21 @@ export class EnvironmentStore {
     });
   }
 
+  async updateExisting(
+    scope: StorageKey,
+    { name, description, value }: Pick<Variable, "name" | "description" | "value">,
+  ) {
+    return this.enqueue(async () => {
+      const document = await readJson(this.file(scope));
+      const { directory } = z.object({ directory: z.string().optional() }).parse(document);
+      const variables = await this.read(scope);
+      const entry = variables.find((v) => v.name === name);
+      if (!entry) throw new Error("Variable no longer exists");
+      Object.assign(entry, { description, value });
+      await this.write({ ...scope, cwd: directory }, variables);
+    });
+  }
+
   async configureProxy(
     scope: StorageKey & { cwd?: string },
     name: string,

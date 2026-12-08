@@ -21,8 +21,8 @@ import type { z } from "zod";
 interface VariableCardProps {
   target: VariableTarget;
   hostId: string;
-  workspaceId: string;
-  scope: "workspace" | "project";
+  compact?: boolean;
+
   requests?: AllowedRequest[];
   proxyUrl?: string;
   proxyMethod?: AllowedRequest["method"];
@@ -30,12 +30,12 @@ interface VariableCardProps {
   description: string;
   theme: PluginTheme;
   save(variable: z.infer<typeof variableInput>): Promise<void>;
-  remove(name: string): Promise<void>;
+  remove?(name: string): Promise<void>;
 }
 export function VariableCard({
   target,
   hostId,
-  workspaceId,
+  compact,
   requests,
   proxyUrl,
   proxyMethod,
@@ -104,7 +104,7 @@ export function VariableCard({
   if (state.status === "error") messageStyle = styles.error;
   if (state.status === "success") messageStyle = styles.success;
   return (
-    <View style={styles.card}>
+    <View style={compact ? undefined : styles.card}>
       {state.mode !== "view" ? (
         <Text selectable style={styles.title}>
           {name}
@@ -112,6 +112,9 @@ export function VariableCard({
       ) : null}
       {state.mode === "view" ? (
         <ValueControls
+          compact={compact}
+          onEdit={begin}
+          requests={requests}
           proxyUrl={proxyUrl}
           proxyMethod={proxyMethod}
           target={target}
@@ -120,9 +123,7 @@ export function VariableCard({
           description={description}
           theme={theme}
         >
-          <ProtectControl
-            {...{ name, proxyMethod, proxyUrl, requests, workspaceId, hostId, theme, target }}
-          />
+          <ProtectControl {...{ name, proxyMethod, proxyUrl, requests, hostId, theme, target }} />
           <ActionButton label={t("editValue")} onPress={begin} theme={theme} />
           <ActionButton label={t("remove")} onPress={editor.confirmRemove} theme={theme} />
         </ValueControls>

@@ -2,7 +2,7 @@ import { variableInput } from "../shared/environment";
 import type { z } from "zod";
 interface SavedVariableActions {
   save(variable: z.infer<typeof variableInput>): Promise<void>;
-  remove(name: string): Promise<void>;
+  remove?(name: string): Promise<void>;
 }
 interface SavedVariableState {
   mode: "view" | "edit" | "confirm-remove" | "removed";
@@ -134,7 +134,12 @@ export class SavedVariableEditor {
     }
   }
   async remove() {
-    if (this.state.mode !== "confirm-remove" || this.state.status === "pending") return;
+    if (
+      !this.actions.remove ||
+      this.state.mode !== "confirm-remove" ||
+      this.state.status === "pending"
+    )
+      return;
     this.publish({ status: "pending", message: "removing" });
     try {
       await this.actions.remove(this.name);
