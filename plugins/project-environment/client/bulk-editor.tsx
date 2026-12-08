@@ -12,6 +12,8 @@ interface BulkEditorProps {
   workspaceId: string;
   scope: "project" | "workspace";
   onCancel(): void;
+  pending: boolean;
+  setPending(value: boolean): void;
   savedVariables: readonly { name: string }[] | undefined;
   onSaved(added: number, updated: number): void;
   refreshSaved(): Promise<void>;
@@ -23,12 +25,13 @@ export function BulkEditor({
   scope,
   savedVariables,
   onCancel,
+  pending,
+  setPending,
   onSaved,
   refreshSaved,
 }: BulkEditorProps) {
   const save = useRpc(addVariables);
   const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [protect, setProtect] = useState(false);
   const toggleProtection = useCallback(() => {
@@ -77,7 +80,18 @@ export function BulkEditor({
     } finally {
       setPending(false);
     }
-  }, [blocked, onSaved, pending, preview, refreshSaved, save, scope, text, workspaceId]);
+  }, [
+    blocked,
+    onSaved,
+    pending,
+    setPending,
+    preview,
+    refreshSaved,
+    save,
+    scope,
+    text,
+    workspaceId,
+  ]);
   const validation = parsed && "message" in parsed ? parsed.message : "";
   const actions = [
     preview?.newCount ? `Add ${preview.newCount}` : "",

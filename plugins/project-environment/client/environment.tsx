@@ -7,7 +7,7 @@ import {
   useRpc,
   useWorkspace,
 } from "@getpaseo/plugin/client";
-import { ScrollView, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { Modal, ScrollView, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import {
@@ -82,7 +82,8 @@ function ScopedEnvironment({
   }, [queryClient, host.id]);
   const [filter, setFilter] = useState("");
   const [adding, setAdding] = useState(false);
-  const toggleAdding = useCallback(() => setAdding((open) => !open), []);
+  const toast = useToast();
+  const [bulkPending, setBulkPending] = useState(false);
   const [bulk, setBulk] = useState(false);
   const openBulk = useCallback(() => {
     setNotice(null);
@@ -92,6 +93,7 @@ function ScopedEnvironment({
   const completeBulk = useCallback(
     (added: number, updated: number) => {
       setBulk(false);
+      setAdding(false);
       setNotice({ added, updated });
       void invalidate();
     },
@@ -114,9 +116,26 @@ function ScopedEnvironment({
     },
     [remove, workspaceId, scope, invalidate],
   );
-  const [editor] = useState(() => new EnvironmentEditor({ save: saveExisting }));
+  const [editor, setEditor] = useState(() => new EnvironmentEditor({ save: saveExisting }));
   const form = useSyncExternalStore(editor.subscribe, editor.getState);
   const pending = form.status === "pending";
+  const openAdd = useCallback(() => {
+    setEditor(new EnvironmentEditor({ save: saveExisting }));
+    setUseProxy(false);
+    setUrl("");
+    setMethod("GET");
+    setBulk(false);
+    setAdding(true);
+  }, [saveExisting]);
+  const dismissAdd = useCallback(
+    (open: boolean) => {
+      if (!open && !pending && !bulkPending) {
+        editor.set("value", "");
+        setAdding(false);
+      }
+    },
+    [bulkPending, pending, editor],
+  );
   const styles = useMemo(
     () => ({
       screen: { flex: 1, backgroundColor: theme.colors.surface0 },
@@ -130,25 +149,17 @@ function ScopedEnvironment({
       heading: { gap: 6 },
       toolbar: {
         flexDirection: "row" as const,
-        alignItems: "flex-end" as const,
+        alignItems: "center" as const,
+        justifyContent: "space-between" as const,
         flexWrap: "wrap" as const,
         gap: 8,
       },
-      filter: { flexGrow: 1, flexBasis: 180 },
       title: { color: theme.colors.foreground, fontSize: 16, fontWeight: "600" as const },
       subtitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
       detail: { color: theme.colors.foregroundMuted, fontSize: 13 },
       error: { color: theme.colors.statusDanger, fontSize: 13 },
       success: { color: theme.colors.statusSuccess, fontSize: 13 },
       section: { gap: 12 },
-      form: {
-        padding: 16,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-        gap: 12,
-      },
       actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
     }),
     [theme, layout.compact],
@@ -171,10 +182,15 @@ function ScopedEnvironment({
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
   }, [data, isProject, workspaceId]);
-  const submit = useCallback(() => {
+  const submit = useCallback(async () => {
     const existingNames = savedVariables?.map((variable) => variable.name) ?? [];
-    void editor.save(existingNames, useProxy ? url : undefined, method);
-  }, [editor, savedVariables, useProxy, url, method]);
+    await editor.save(existingNames, useProxy ? url : undefined, method);
+    const result = editor.getState();
+    if (result.status === "saved" && typeof result.message === "object") {
+      setAdding(false);
+      toast.show(t("added", { name: result.message.name }), { variant: "success" });
+    }
+  }, [editor, savedVariables, useProxy, url, method, toast, t]);
   let messageStyle = styles.detail;
   if (form.status === "error") messageStyle = styles.error;
   if (form.status === "saved") messageStyle = styles.success;
@@ -185,7 +201,15 @@ function ScopedEnvironment({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.heading}>
-        <Text style={styles.title}>{t("environment")}</Text>
+        <View style={styles.toolbar}>
+          <Text style={styles.title}>{t("environment")}</Text>
+          <ActionButton
+            label={t("addVariable")}
+            onPress={openAdd}
+            theme={theme}
+            variant="primary"
+          />
+        </View>
         <View style={styles.actions}>
           <ActionButton
             label={t("projectDefaults")}
@@ -208,112 +232,105 @@ function ScopedEnvironment({
             : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
-      <View style={styles.toolbar}>
-        <View style={styles.filter}>
-          <Field
-            label={t("searchVariables")}
-            placeholder={t("nameOrDescription")}
-            value={filter}
-            onChangeText={setFilter}
-            theme={theme}
-          />
-        </View>
-        <ActionButton
-          label={t("addVariable")}
-          expanded={adding}
-          onPress={toggleAdding}
-          theme={theme}
-          disabled={pending || bulk}
-        />
-      </View>
       {adding && (
-        <View style={styles.form}>
-          <Text style={styles.subtitle}>{t(bulk ? "pasteVariables" : "addVariable")}</Text>
-          {bulk ? (
-            <BulkEditor
-              workspaceId={workspaceId}
-              scope={scope}
-              theme={theme}
-              savedVariables={savedVariables}
-              onSaved={completeBulk}
-              refreshSaved={invalidate}
-              onCancel={closeBulk}
-            />
-          ) : (
-            <>
-              <Field
-                label={t("variableName")}
-                value={form.name}
-                placeholder="STRIPE_API_KEY"
-                onChangeText={setName}
+        <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>
+          <Modal.Content>
+            {bulk ? (
+              <BulkEditor
+                pending={bulkPending}
+                setPending={setBulkPending}
+                workspaceId={workspaceId}
+                scope={scope}
                 theme={theme}
-                disabled={pending}
+                savedVariables={savedVariables}
+                onSaved={completeBulk}
+                refreshSaved={invalidate}
+                onCancel={closeBulk}
               />
-              <Field
-                label={t("description")}
-                value={form.description}
-                placeholder={t("purpose")}
-                onChangeText={setDescription}
-                theme={theme}
-                disabled={pending}
-              />
-              <Field
-                label={t("value")}
-                value={form.value}
-                secure
-                onChangeText={setValue}
-                theme={theme}
-                disabled={pending}
-              />
-              <SettingsSwitch
-                label="Protected"
-                hint="Agents can use this credential only for the requests you allow."
-                value={useProxy}
-                onValueChange={setUseProxy}
-                disabled={pending}
-              />
-              {useProxy && (
-                <ProxyRouteField
-                  method={method}
-                  setMethod={setMethod}
+            ) : (
+              <>
+                <Field
+                  label={t("variableName")}
+                  value={form.name}
+                  placeholder="STRIPE_API_KEY"
+                  onChangeText={setName}
                   theme={theme}
-                  value={url}
-                  onChangeText={setUrl}
                   disabled={pending}
                 />
-              )}
-              <View style={styles.actions}>
-                <ActionButton
-                  label={pending ? t("adding") : t("addVariable")}
-                  onPress={submit}
+                <Field
+                  label={t("description")}
+                  value={form.description}
+                  placeholder={t("purpose")}
+                  onChangeText={setDescription}
                   theme={theme}
-                  variant="primary"
-                  disabled={
-                    pending ||
-                    !variables.isSuccess ||
-                    (useProxy && !proxyRoute.safeParse(url).success)
-                  }
+                  disabled={pending}
                 />
-                <ActionButton
-                  label={t("pasteVariables")}
-                  onPress={openBulk}
+                <Field
+                  label={t("value")}
+                  value={form.value}
+                  secure
+                  onChangeText={setValue}
                   theme={theme}
-                  disabled={pending || !variables.isSuccess}
+                  disabled={pending}
                 />
-              </View>
-              {form.message ? (
-                <Text accessibilityRole="alert" style={messageStyle}>
-                  {typeof form.message === "string"
-                    ? t(form.message)
-                    : t("added", { name: form.message.name })}
-                </Text>
-              ) : null}
-            </>
-          )}
-        </View>
+                <SettingsSwitch
+                  label="Protected"
+                  hint="Agents can use this credential only for the requests you allow."
+                  value={useProxy}
+                  onValueChange={setUseProxy}
+                  disabled={pending}
+                />
+                {useProxy && (
+                  <ProxyRouteField
+                    method={method}
+                    setMethod={setMethod}
+                    theme={theme}
+                    value={url}
+                    onChangeText={setUrl}
+                    disabled={pending}
+                  />
+                )}
+                <View style={styles.actions}>
+                  <ActionButton
+                    label={pending ? t("adding") : t("addVariable")}
+                    onPress={submit}
+                    theme={theme}
+                    variant="primary"
+                    disabled={
+                      pending ||
+                      !variables.isSuccess ||
+                      (useProxy && !proxyRoute.safeParse(url).success)
+                    }
+                  />
+                  <ActionButton
+                    label={t("pasteVariables")}
+                    onPress={openBulk}
+                    theme={theme}
+                    disabled={pending || !variables.isSuccess}
+                  />
+                </View>
+                {form.message ? (
+                  <Text accessibilityRole="alert" style={messageStyle}>
+                    {typeof form.message === "string"
+                      ? t(form.message)
+                      : t("added", { name: form.message.name })}
+                  </Text>
+                ) : null}
+              </>
+            )}
+          </Modal.Content>
+        </Modal>
       )}
       <View style={styles.section}>
         <Text style={styles.subtitle}>{t("savedVariables")}</Text>
+        <Field
+          label={t("searchVariables")}
+          placeholder={t("nameOrDescription")}
+          value={filter}
+          onChangeText={setFilter}
+          theme={theme}
+        />
+
         {notice ? (
           <Text accessibilityRole="alert" style={styles.success}>
             {"name" in notice ? t("removed", { name: notice.name }) : t("bulkSaved", notice)}
