@@ -44,5 +44,6 @@
   "starting": "Starting watch…",
   "already": "Already watching",
   "add": "Add a watch",
-  "stop": "Stop watching"
+  "stop": "Stop watching",
+  "resumeWatch": "Resume now"
 }

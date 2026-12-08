@@ -13,6 +13,29 @@ const pollIntervalMs = 120_000;
 const sendCooldownMs = 10 * 60_000;
 const maxFollowups = 5;
 const maxWatches = 20;
+const pausedMessage = `Reached ${maxFollowups} automatic follow-ups. Still monitoring for recovery.`;
+
+function recovered(snapshot: PullRequestSnapshot, watch: WatchRecord) {
+  if (
+    snapshot.mergeStateStatus !== "CLEAN" ||
+    snapshot.isDraft ||
+    snapshot.reviewDecision === "CHANGES_REQUESTED"
+  )
+    return false;
+  // A new head can briefly have no reported checks. That alone is not CI recovery.
+  if (!snapshot.checks.length && watch.seenIds.some((id) => id.startsWith("check:"))) return false;
+  return snapshot.checks.every((check) =>
+    ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(check.conclusion?.toUpperCase() ?? ""),
+  );
+}
+
+function resetBudget(watch: WatchRecord) {
+  watch.status = "watching";
+  watch.followupsSent = 0;
+  watch.lastError = null;
+  watch.failures = 0;
+  watch.nextPollAt = null;
+}
 
 export class Watcher {
   private paseo: PaseoApi | null = null;
@@ -88,6 +111,21 @@ export class Watcher {
     });
   }
 
+  resume(id: string): Promise<WatchRecord> {
+    return this.serial(async () => {
+      const watch = this.store.get(id);
+      if (!watch) throw new Error("Watch not found.");
+      if (watch.status === "watching") return structuredClone(watch);
+      if (watch.status !== "paused" || watch.pending)
+        throw new Error("Only a paused watch can resume.");
+      const snapshot = await this.readPr(watch);
+      if (snapshot.state !== "OPEN") throw new Error("This pull request is already closed.");
+      resetBudget(watch);
+      await this.store.save();
+      return structuredClone(watch);
+    });
+  }
+
   remove(id: string): Promise<void> {
     return this.serial(async () => {
       if (!this.store.get(id)) throw new Error("Watch not found.");
@@ -117,7 +155,7 @@ export class Watcher {
       await this.serial(async () => {
         for (const watch of this.store.list()) {
           const current = this.store.get(watch.id);
-          if (!current || current.status !== "watching") continue;
+          if (!current || (current.status !== "watching" && current.status !== "paused")) continue;
           if (current.nextPollAt && Date.parse(current.nextPollAt) > this.now().getTime()) continue;
           await this.pollOne(current);
         }
@@ -157,6 +195,16 @@ export class Watcher {
       await this.store.save();
       return;
     }
+    if (watch.status === "paused") {
+      if (recovered(snapshot, watch)) {
+        resetBudget(watch);
+        watch.seenIds = actionableEvents(snapshot).map((event) => event.id);
+      } else {
+        watch.lastError = pausedMessage;
+      }
+      await this.store.save();
+      return;
+    }
     // A clean poll ends this conflict episode, even if the PR head has not changed.
     if (["CLEAN", "BEHIND", "HAS_HOOKS", "UNSTABLE"].includes(snapshot.mergeStateStatus)) {
       watch.seenIds = watch.seenIds.filter((id) => !id.startsWith("conflict:"));
@@ -169,7 +217,7 @@ export class Watcher {
     }
     if (watch.followupsSent >= maxFollowups) {
       watch.status = "paused";
-      watch.lastError = `Reached ${maxFollowups} automatic follow-ups. Remove and add the watch to start a new cycle.`;
+      watch.lastError = pausedMessage;
       await this.store.save();
       return;
     }
@@ -210,10 +258,7 @@ export class Watcher {
     watch.followupsSent += 1;
     watch.lastSentAt = this.now().toISOString();
     watch.status = watch.followupsSent >= maxFollowups ? "paused" : "watching";
-    watch.lastError =
-      watch.status === "paused"
-        ? `Reached ${maxFollowups} automatic follow-ups. Remove and add the watch to start a new cycle.`
-        : null;
+    watch.lastError = watch.status === "paused" ? pausedMessage : null;
   }
 
   private serial<T>(task: () => Promise<T>): Promise<T> {

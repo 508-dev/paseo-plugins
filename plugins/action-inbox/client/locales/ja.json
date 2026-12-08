@@ -121,5 +121,6 @@
   "prNoWatches": "このPRを監視しているエージェントはいません。",
   "prStopWatchFor": "{{agent}} の監視を停止",
   "prUpgradeClient": "他のホストの PR を表示するには Paseo クライアントを更新してください。",
-  "inboxView": "受信トレイの表示"
+  "inboxView": "受信トレイの表示",
+  "resumeWatch": "今すぐ再開"
 }

@@ -34,6 +34,7 @@ const command = z.discriminatedUnion("operation", [
   selection.extend({ operation: z.literal("watch") }),
   selection.extend({ operation: z.literal("fix"), messageId: z.string().min(1).max(200) }),
   z.object({ operation: z.literal("stop"), id: z.string().min(1).max(200) }),
+  z.object({ operation: z.literal("resume"), id: z.string().min(1).max(200) }),
 ]);
 
 export function summarizePullRequest(snapshot: PullRequestSnapshot) {
@@ -71,7 +72,7 @@ export function summarizePullRequest(snapshot: PullRequestSnapshot) {
 type Target = { workspaceId: string; workspaceName: string; expectedBranch: string };
 type Ref = PullRequestRef & { title?: string; targets: Target[] };
 
-type InboxWatcher = Pick<Watcher, "list" | "add" | "remove">;
+type InboxWatcher = Pick<Watcher, "list" | "add" | "remove" | "resume">;
 const pageFreshMs = 30_000;
 const pageMaxAgeMs = 10 * 60_000;
 const discoveryMaxAgeMs = 2 * 60_000;
@@ -87,6 +88,7 @@ function watchesFor(ref: PullRequestRef, watches: ReturnType<Watcher["list"]>) {
       agentId,
       workspaceId,
       status,
+      canResume: status === "paused",
       lastError,
     }));
 }
@@ -214,6 +216,7 @@ export async function runCommand(
   readInbox = createInboxReader(),
 ) {
   if (input.operation === "list") return readInbox(input, paseo, watcher);
+  if (input.operation === "resume") return { watch: await watcher.resume(input.id) };
   if (input.operation === "stop") {
     await watcher.remove(input.id);
     return {};

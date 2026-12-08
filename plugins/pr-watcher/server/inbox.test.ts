@@ -55,7 +55,7 @@ function setup(status = "idle") {
       }),
     },
   } as unknown as PaseoApi;
-  const watcher = { list: vi.fn(() => []), add: vi.fn(), remove: vi.fn() };
+  const watcher = { list: vi.fn(() => []), add: vi.fn(), remove: vi.fn(), resume: vi.fn() };
   return { paseo, watcher, send };
 }
 
@@ -125,10 +125,12 @@ it("rejects a stale or already resolved pull request and a busy recipient", asyn
   expect(send).not.toHaveBeenCalled();
 });
 
-it("delegates watch enrollment and removal to the existing watcher", async () => {
+it("delegates watch enrollment, resume and removal to the existing watcher", async () => {
   const { paseo, watcher, send } = setup();
   await runCommand({ ...selection, operation: "watch" }, paseo, watcher);
   expect(watcher.add).toHaveBeenCalledExactlyOnceWith("agent", pr.url, { workspaceId: "work" });
+  await runCommand({ operation: "resume", id: "watch" }, paseo, watcher);
+  expect(watcher.resume).toHaveBeenCalledExactlyOnceWith("watch");
   await runCommand({ operation: "stop", id: "watch" }, paseo, watcher);
   expect(watcher.remove).toHaveBeenCalledExactlyOnceWith("watch");
   expect(send).not.toHaveBeenCalled();

@@ -44,5 +44,6 @@
   "starting": "正在開始監視…",
   "already": "已在監視",
   "add": "新增監視",
-  "stop": "停止監視"
+  "stop": "停止監視",
+  "resumeWatch": "立即恢復"
 }

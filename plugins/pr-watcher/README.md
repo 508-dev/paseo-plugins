@@ -16,7 +16,7 @@ The `/watch-pr https://github.com/owner/repo/pull/123` and `/watch-pr owner/repo
 
 When Action Inbox is installed on the same host, its **Pull requests** tab uses this plugin to discover PRs, check status, and manage watches. **Fix this PR** sends one request to the selected workspace agent. PR Watcher rechecks the current PR status and workspace branch before sending.
 
-The plugin does not merge PRs. It sends the agent a request to inspect and address actionable events. It treats the state at enrollment as a baseline, so existing failures do not trigger an immediate follow-up. It polls every two minutes, waits ten minutes between follow-ups, and pauses after five sends per watch. Remove and re-add a watch to begin a new cycle.
+The plugin does not merge PRs. It sends the agent a request to inspect and address actionable events. It treats the state at enrollment as a baseline, so existing failures do not trigger an immediate follow-up. It polls every two minutes, waits ten minutes between follow-ups, and pauses messages after five sends. Polling continues. A clean PR with settled, passing or skipped checks and no requested changes starts a fresh five-message cycle silently. **Resume now** starts another cycle early for the same agent, preserving the delivery history and cooldown. **Stop watch** ends monitoring.
 
 ## UI previews
 

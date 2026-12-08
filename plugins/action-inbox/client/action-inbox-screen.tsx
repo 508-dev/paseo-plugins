@@ -488,6 +488,14 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           pr={managed}
           onClose={() => setManagedUrl(null)}
           onAdd={() => choose(managed, "watch")}
+          onRestart={async (id) => {
+            const { watch } = await act(managed.hostId, { operation: "resume", id });
+            if (watch)
+              feed.update(managed.hostId, (row) => ({
+                ...row,
+                watches: row.watches.map((item) => (item.id === id ? watch : item)),
+              }));
+          }}
           onStop={(id) => stopWatch(managed, id)}
         />
       ) : null}
@@ -571,6 +579,7 @@ function WatchModal({
   compact,
   onClose,
   onAdd,
+  onRestart,
   onStop,
 }: {
   pr: HostedPr;
@@ -578,19 +587,20 @@ function WatchModal({
   compact: boolean;
   onClose(): void;
   onAdd(): void;
+  onRestart(id: string): Promise<void>;
   onStop(id: string): Promise<void>;
 }) {
   const { t } = useTranslation(messages);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  async function stop(id: string) {
+  async function changeWatch(action: () => Promise<void>) {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setError("");
     try {
-      await onStop(id);
+      await action();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -619,7 +629,8 @@ function WatchModal({
             theme={theme}
             compact={compact}
             pending={pending}
-            onStop={() => void stop(watch.id)}
+            onRestart={() => void changeWatch(() => onRestart(watch.id))}
+            onStop={() => void changeWatch(() => onStop(watch.id))}
           />
         ))}
         {error ? (
@@ -650,6 +661,7 @@ function WatchRow({
   theme,
   compact,
   pending,
+  onRestart,
   onStop,
 }: {
   hostId: string;
@@ -657,6 +669,7 @@ function WatchRow({
   theme: PluginScreenProps["theme"];
   compact: boolean;
   pending: boolean;
+  onRestart(): void;
   onStop(): void;
 }) {
   const { t } = useTranslation(messages);
@@ -685,6 +698,17 @@ function WatchRow({
             {t(watchKeys[watch.status])}
           </Text>
         </View>
+        {watch.status === "paused" && watch.canResume && (
+          <InboxButton
+            theme={theme}
+            compact={compact}
+            disabled={pending}
+            variant="outline"
+            onPress={onRestart}
+          >
+            {t("resumeWatch")}
+          </InboxButton>
+        )}
         <InboxButton
           theme={theme}
           compact={compact}
