@@ -868,3 +868,29 @@ test.each([undefined, "PUT"] as const)(
     ]);
   },
 );
+
+test.each([
+  ["", "ok", "", "nameRequired"],
+  ["508_TOKEN", "ok", "", "nameLeadingDigit"],
+  ["Api2", "ok", "", "nameLowercase"],
+  ["API-2", "ok", "", "nameCharacters"],
+  ["A".repeat(129), "ok", "", "nameTooLong"],
+  ["API2", "", "", "valueRequired"],
+  ["API2", "x".repeat(16385), "", "valueTooLong"],
+  ["API2", "a\0b", "", "valueNull"],
+  ["API2", "ok", "a".repeat(501), "descriptionTooLong"],
+])(
+  "reports the failed variable constraint (case %#)",
+  async (name, value, description, message) => {
+    const editor = new EnvironmentEditor({
+      async save() {
+        throw new Error("unexpected save");
+      },
+    });
+    editor.set("name", name);
+    editor.set("value", value);
+    editor.set("description", description);
+    await editor.save();
+    expect(editor.getState().message).toBe(message);
+  },
+);

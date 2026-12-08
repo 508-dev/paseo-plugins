@@ -2,6 +2,26 @@ import { variableInput } from "../shared/environment";
 import type { z } from "zod";
 
 type VariableInput = z.infer<typeof variableInput>;
+function validationMessage(issue: z.core.$ZodIssue, name: string) {
+  switch (issue.path[0]) {
+    case "name":
+      if (!name) return "nameRequired";
+      if (/^[0-9]/.test(name)) return "nameLeadingDigit";
+      if (/[a-z]/.test(name)) return "nameLowercase";
+      if (issue.code === "too_big") return "nameTooLong";
+      return "nameCharacters";
+    case "description":
+      return "descriptionTooLong";
+    case "value":
+      if (issue.code === "too_small") return "valueRequired";
+      if (issue.code === "too_big") return "valueTooLong";
+      return "valueNull";
+    case "proxyMethod":
+      return "methodInvalid";
+    default:
+      return "endpointInvalid";
+  }
+}
 interface EditorActions {
   save(variable: VariableInput): Promise<void>;
 }
@@ -11,7 +31,13 @@ interface EditorState {
   value: string;
   revision: number;
   status: "idle" | "pending" | "saved" | "error";
-  message: "" | "invalidVariable" | "alreadyExists" | "saving" | "saveError" | { name: string };
+  message:
+    | ""
+    | ReturnType<typeof validationMessage>
+    | "alreadyExists"
+    | "saving"
+    | "saveError"
+    | { name: string };
 }
 
 export class EnvironmentEditor {
@@ -54,7 +80,7 @@ export class EnvironmentEditor {
     if (!result.success) {
       this.publish({
         status: "error",
-        message: "invalidVariable",
+        message: validationMessage(result.error.issues[0], this.state.name),
       });
       return;
     }
