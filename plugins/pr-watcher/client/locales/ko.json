@@ -45,5 +45,10 @@
   "already": "이미 모니터링 중",
   "add": "모니터링 추가",
   "stop": "모니터링 중지",
-  "resumeWatch": "지금 재개"
+  "resumeWatch": "지금 재개",
+  "prWatches": "PR 모니터링",
+  "watchOptions": "{{pr}} 추가 옵션",
+  "checkedBrief": "확인: {{date}}",
+  "followupsBrief": "후속 메시지 {{count, number}}/{{limit, number}}건",
+  "sendTo": "수신자: {{agent}}"
 }

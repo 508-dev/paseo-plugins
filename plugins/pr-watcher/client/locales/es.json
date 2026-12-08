@@ -45,5 +45,10 @@
   "already": "Ya en seguimiento",
   "add": "Añadir seguimiento",
   "stop": "Dejar de seguir",
-  "resumeWatch": "Reanudar ahora"
+  "resumeWatch": "Reanudar ahora",
+  "prWatches": "Seguimientos de PR",
+  "watchOptions": "Más opciones para {{pr}}",
+  "checkedBrief": "Comprobada {{date}}",
+  "followupsBrief": "{{count, number}}/{{limit, number}} seguimientos",
+  "sendTo": "Enviar a: {{agent}}"
 }

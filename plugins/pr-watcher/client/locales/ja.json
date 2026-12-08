@@ -45,5 +45,10 @@
   "already": "すでに監視中",
   "add": "監視対象を追加",
   "stop": "監視を停止",
-  "resumeWatch": "今すぐ再開"
+  "resumeWatch": "今すぐ再開",
+  "prWatches": "PR の監視",
+  "watchOptions": "{{pr}} のその他の操作",
+  "checkedBrief": "確認：{{date}}",
+  "followupsBrief": "フォローアップ {{count, number}}/{{limit, number}} 件",
+  "sendTo": "送信先：{{agent}}"
 }

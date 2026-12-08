@@ -45,5 +45,10 @@
   "already": "已在监视",
   "add": "添加监视",
   "stop": "停止监视",
-  "resumeWatch": "立即恢复"
+  "resumeWatch": "立即恢复",
+  "prWatches": "PR 监控",
+  "watchOptions": "{{pr}} 的更多选项",
+  "checkedBrief": "{{date}}检查",
+  "followupsBrief": "后续消息 {{count, number}}/{{limit, number}}",
+  "sendTo": "发送至：{{agent}}"
 }
