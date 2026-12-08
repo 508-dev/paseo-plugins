@@ -97,7 +97,7 @@
   },
   {
     "slug": "replies",
-    "id": "replies-508",
+    "id": "smart-replies",
     "name": "Suggested replies",
     "description": "Suggested next replies you can edit before sending, with a configurable Claude model.",
     "package": "@508-dev/paseo-replies",
