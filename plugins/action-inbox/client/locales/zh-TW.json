@@ -121,5 +121,6 @@
   "prNoWatches": "沒有代理程式正在追蹤此提取要求。",
   "prStopWatchFor": "停止 {{agent}} 的追蹤",
   "prUpgradeClient": "請更新 Paseo 用戶端以查看其他主機的 PR。",
-  "inboxView": "收件匣檢視"
+  "inboxView": "收件匣檢視",
+  "resumeWatch": "立即恢復"
 }

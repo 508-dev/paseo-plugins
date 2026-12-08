@@ -20,6 +20,7 @@ import {
   discoverWorkspace,
   listWatches,
   removeWatch,
+  resumeWatch,
   resolveUncertain,
   type watchSchema,
 } from "../shared/contracts.js";
@@ -57,6 +58,7 @@ function WorkspaceWatchForm(props: WatchPopoverProps) {
   const detect = useRpc(discoverWorkspace);
   const list = useRpc(listWatches);
   const add = useRpc(addWorkspaceWatch);
+  const resume = useRpc(resumeWatch);
   const remove = useRpc(removeWatch);
   const resolve = useRpc(resolveUncertain);
   const queryClient = useQueryClient();
@@ -310,6 +312,7 @@ function WorkspaceWatchForm(props: WatchPopoverProps) {
               watch={watch}
               theme={theme}
               busy={busy}
+              onResume={() => void run(() => resume({ id: watch.id }))}
               onRemove={() => void run(() => remove({ id: watch.id }))}
               onResolve={(action) => void run(() => resolve({ id: watch.id, action }))}
             />
@@ -432,12 +435,14 @@ function WatchDetails({
   watch,
   theme,
   busy,
+  onResume,
   onRemove,
   onResolve,
 }: {
   watch: Watch;
   theme: PluginHostProps["theme"];
   busy: boolean;
+  onResume(): void;
   onRemove(): void;
   onResolve(action: "mark_sent" | "retry"): void;
 }) {
@@ -483,6 +488,9 @@ function WatchDetails({
           />
         </>
       ) : null}
+      {watch.status === "paused" && (
+        <WatchAction theme={theme} label={t("resumeWatch")} disabled={busy} onPress={onResume} />
+      )}
       <WatchAction theme={theme} label={t("stop")} disabled={busy} onPress={onRemove} />
     </View>
   );

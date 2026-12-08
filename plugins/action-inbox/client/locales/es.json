@@ -131,5 +131,6 @@
   "prNoWatches": "Ningún agente sigue esta solicitud.",
   "prStopWatchFor": "Dejar de seguir con {{agent}}",
   "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts.",
-  "inboxView": "Vista de la bandeja"
+  "inboxView": "Vista de la bandeja",
+  "resumeWatch": "Reanudar ahora"
 }

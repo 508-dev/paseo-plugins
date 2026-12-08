@@ -215,6 +215,44 @@ describe("watcher delivery", () => {
     restarted.stop();
   });
 
+  it("resumes a persisted capped watch in place and retains its delivery history", async () => {
+    const store = new WatchStore(file);
+    let snapshot: PullRequestSnapshot = {
+      ...base,
+      checks: [{ name: "ci", conclusion: "FAILURE", completedAt: "t", detailsUrl: null }],
+    };
+    const watcher = new Watcher(store, async () => snapshot);
+    const record = await watcher.add("agent-1", "owner/repo#12");
+    Object.assign(store.get(record.id)!, {
+      status: "paused",
+      followupsSent: 5,
+      lastError: "Old limit message",
+    });
+    await store.save();
+    const restarted = new Watcher(new WatchStore(file), async () => snapshot);
+    const send = vi.fn();
+    await restarted.start();
+    restarted.attachPaseo({ agents: { ref: () => ({ send }) } } as unknown as PaseoApi);
+    try {
+      snapshot = { ...base, headRefOid: "new" };
+      await restarted.poll();
+      expect(restarted.list()[0]?.status).toBe("paused");
+      snapshot = {
+        ...base,
+        checks: [{ name: "ci", conclusion: "FAILURE", completedAt: "t", detailsUrl: null }],
+      };
+      await restarted.resume(record.id);
+      await restarted.poll();
+      expect(send).not.toHaveBeenCalled();
+      snapshot = { ...snapshot, mergeStateStatus: "DIRTY" };
+      await restarted.poll();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(await restarted.resume(record.id)).toMatchObject({ id: record.id, followupsSent: 1 });
+    } finally {
+      restarted.stop();
+    }
+  });
+
   it("pauses after five follow-ups and backs off GitHub errors", async () => {
     let current = new Date("2026-11-11T00:00:00Z");
     let snapshot: PullRequestSnapshot = base;
@@ -242,6 +280,28 @@ describe("watcher delivery", () => {
     snapshot = { ...base, headRefOid: "head-6", mergeStateStatus: "DIRTY" };
     await watcher.poll();
     expect(watcher.list()[0]).toMatchObject({ status: "paused", followupsSent: 5 });
+
+    for (const condition of [
+      { mergeStateStatus: "UNKNOWN" },
+      { reviewDecision: "CHANGES_REQUESTED" },
+      { checks: [{ name: "ci", conclusion: "IN_PROGRESS", completedAt: null, detailsUrl: null }] },
+    ]) {
+      snapshot = { ...base, ...condition };
+      await watcher.poll();
+      expect(watcher.list()[0]?.status).toBe("paused");
+    }
+    snapshot = {
+      ...base,
+      reviews: [{ id: "old", author: "reviewer", state: "COMMENTED", body: "", submittedAt: "t" }],
+    };
+    await watcher.poll();
+    await watcher.poll();
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(watcher.list()[0]).toMatchObject({ status: "watching", followupsSent: 0 });
+    snapshot = { ...snapshot, mergeStateStatus: "DIRTY" };
+    await watcher.poll();
+    expect(send).toHaveBeenCalledTimes(6);
+    expect(watcher.list()[0]?.followupsSent).toBe(1);
 
     // A separate watch remains active and backs off without sending on a GitHub error.
     await watcher.add("agent-2", "owner/repo#13");

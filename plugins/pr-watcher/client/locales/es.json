@@ -44,5 +44,6 @@
   "starting": "Iniciando seguimiento…",
   "already": "Ya en seguimiento",
   "add": "Añadir seguimiento",
-  "stop": "Dejar de seguir"
+  "stop": "Dejar de seguir",
+  "resumeWatch": "Reanudar ahora"
 }

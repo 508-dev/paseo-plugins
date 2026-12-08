@@ -11,6 +11,7 @@ const watch = z.object({
   agentId: z.string(),
   workspaceId: z.string().optional(),
   status: z.enum(["watching", "closed", "uncertain", "paused"]),
+  canResume: z.boolean().optional(),
   lastError: z.string().nullable(),
 });
 const pullRequest = z.object({
@@ -49,6 +50,7 @@ export const pullRequestAction = defineRpc({
     selection.extend({ operation: z.literal("watch") }),
     selection.extend({ operation: z.literal("fix"), messageId: z.string() }),
     z.object({ operation: z.literal("stop"), id: z.string() }),
+    z.object({ operation: z.literal("resume"), id: z.string() }),
   ]),
   output: z.object({ watch: watch.optional() }),
 });

@@ -9,6 +9,7 @@ import {
   discoverWorkspace,
   listWatches,
   removeWatch,
+  resumeWatch,
   resolveUncertain,
 } from "./shared/contracts.js";
 import { discoverPullRequests, readBranch } from "./server/discovery.js";
@@ -70,6 +71,11 @@ export default function contribute(server: PluginServerContext) {
     inboxPaseo = paseo;
     watcher.attachPaseo(paseo);
     return { watches: watcher.list() };
+  });
+  server.handle(resumeWatch, async ({ id }, { paseo }) => {
+    await ready;
+    watcher.attachPaseo(paseo);
+    return { watch: await watcher.resume(id) };
   });
   server.handle(removeWatch, async ({ id }, { paseo }) => {
     await ready;

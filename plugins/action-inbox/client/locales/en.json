@@ -126,5 +126,6 @@
   "prNoWatches": "No agents are watching this PR.",
   "prStopWatchFor": "Stop watch for {{agent}}",
   "prUpgradeClient": "Update the Paseo client for cross-host PRs.",
-  "inboxView": "Inbox view"
+  "inboxView": "Inbox view",
+  "resumeWatch": "Resume now"
 }

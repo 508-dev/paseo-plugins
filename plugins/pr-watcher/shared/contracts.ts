@@ -28,6 +28,12 @@ export const listWatches = defineRpc({
   output: z.object({ watches: z.array(watchSchema) }),
 });
 
+export const resumeWatch = defineRpc({
+  name: "watch.resume",
+  input: z.object({ id: z.string().min(1) }),
+  output: z.object({ watch: watchSchema }),
+});
+
 export const removeWatch = defineRpc({
   name: "watch.remove",
   input: z.object({ id: z.string() }),

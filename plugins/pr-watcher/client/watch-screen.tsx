@@ -5,6 +5,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import {
   listWatches,
   removeWatch,
+  resumeWatch,
   resolveUncertain,
   type watchSchema,
 } from "../shared/contracts.js";
@@ -16,6 +17,7 @@ type Watch = z.infer<typeof watchSchema>;
 export function WatchScreen({ theme, layout }: PluginScreenProps) {
   const { t, locale } = useTranslation(messages);
   const list = useRpc(listWatches);
+  const resume = useRpc(resumeWatch);
   const remove = useRpc(removeWatch);
   const resolve = useRpc(resolveUncertain);
   const [watches, setWatches] = useState<Watch[]>([]);
@@ -97,6 +99,14 @@ export function WatchScreen({ theme, layout }: PluginScreenProps) {
             </Text>
           ) : null}
           {watch.lastError ? <Text style={{ color: foreground }}>{watch.lastError}</Text> : null}
+          {watch.status === "paused" && (
+            <Action
+              label={t("resumeWatch")}
+              disabled={busy === watch.id}
+              onPress={() => void run(watch.id, () => resume({ id: watch.id }))}
+              color={theme.colors.accent}
+            />
+          )}
           {watch.status === "uncertain" ? (
             <View style={{ gap: 8, flexDirection: layout.compact ? "column" : "row" }}>
               <Action

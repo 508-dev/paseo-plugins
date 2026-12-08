@@ -44,5 +44,6 @@
   "starting": "正在启动监视…",
   "already": "已在监视",
   "add": "添加监视",
-  "stop": "停止监视"
+  "stop": "停止监视",
+  "resumeWatch": "立即恢复"
 }
