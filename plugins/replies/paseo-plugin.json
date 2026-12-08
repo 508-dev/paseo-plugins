@@ -1,7 +1,7 @@
 {
   "id": "smart-replies",
   "name": "Suggested replies",
-  "media": [],
+  "media": ["assets/screenshots/smart-replies-stock.png"],
   "requirements": {
     "paseo": ">=0.16.0-beta.2"
   },
