@@ -80,6 +80,9 @@ function ScopedEnvironment({
     void queryClient.invalidateQueries({ queryKey: ["project-environment-catalogue", host.id] });
     return queryClient.invalidateQueries({ queryKey: ["project-environment", host.id] });
   }, [queryClient, host.id]);
+  const [filter, setFilter] = useState("");
+  const [adding, setAdding] = useState(false);
+  const toggleAdding = useCallback(() => setAdding((open) => !open), []);
   const [bulk, setBulk] = useState(false);
   const openBulk = useCallback(() => {
     setNotice(null);
@@ -125,6 +128,13 @@ function ScopedEnvironment({
         alignSelf: "center" as const,
       },
       heading: { gap: 6 },
+      toolbar: {
+        flexDirection: "row" as const,
+        alignItems: "flex-end" as const,
+        flexWrap: "wrap" as const,
+        gap: 8,
+      },
+      filter: { flexGrow: 1, flexBasis: 180 },
       title: { color: theme.colors.foreground, fontSize: 16, fontWeight: "600" as const },
       subtitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
       detail: { color: theme.colors.foregroundMuted, fontSize: 13 },
@@ -152,6 +162,11 @@ function ScopedEnvironment({
   const setValue = useCallback((text: string) => editor.set("value", text), [editor]);
   const data = variables.data;
   const savedVariables = isProject ? data?.variables : data?.workspaceVariables;
+  const query = filter.trim().toLowerCase();
+  const matches = savedVariables?.filter(
+    ({ name, description }) =>
+      name.toLowerCase().includes(query) || description.toLowerCase().includes(query),
+  );
   const target = useMemo(() => {
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
@@ -193,6 +208,110 @@ function ScopedEnvironment({
             : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
+      <View style={styles.toolbar}>
+        <View style={styles.filter}>
+          <Field
+            label={t("searchVariables")}
+            placeholder={t("nameOrDescription")}
+            value={filter}
+            onChangeText={setFilter}
+            theme={theme}
+          />
+        </View>
+        <ActionButton
+          label={t("addVariable")}
+          expanded={adding}
+          onPress={toggleAdding}
+          theme={theme}
+          disabled={pending || bulk}
+        />
+      </View>
+      {adding && (
+        <View style={styles.form}>
+          <Text style={styles.subtitle}>{t(bulk ? "pasteVariables" : "addVariable")}</Text>
+          {bulk ? (
+            <BulkEditor
+              workspaceId={workspaceId}
+              scope={scope}
+              theme={theme}
+              savedVariables={savedVariables}
+              onSaved={completeBulk}
+              refreshSaved={invalidate}
+              onCancel={closeBulk}
+            />
+          ) : (
+            <>
+              <Field
+                label={t("variableName")}
+                value={form.name}
+                placeholder="STRIPE_API_KEY"
+                onChangeText={setName}
+                theme={theme}
+                disabled={pending}
+              />
+              <Field
+                label={t("description")}
+                value={form.description}
+                placeholder={t("purpose")}
+                onChangeText={setDescription}
+                theme={theme}
+                disabled={pending}
+              />
+              <Field
+                label={t("value")}
+                value={form.value}
+                secure
+                onChangeText={setValue}
+                theme={theme}
+                disabled={pending}
+              />
+              <SettingsSwitch
+                label="Protected"
+                hint="Agents can use this credential only for the requests you allow."
+                value={useProxy}
+                onValueChange={setUseProxy}
+                disabled={pending}
+              />
+              {useProxy && (
+                <ProxyRouteField
+                  method={method}
+                  setMethod={setMethod}
+                  theme={theme}
+                  value={url}
+                  onChangeText={setUrl}
+                  disabled={pending}
+                />
+              )}
+              <View style={styles.actions}>
+                <ActionButton
+                  label={pending ? t("adding") : t("addVariable")}
+                  onPress={submit}
+                  theme={theme}
+                  variant="primary"
+                  disabled={
+                    pending ||
+                    !variables.isSuccess ||
+                    (useProxy && !proxyRoute.safeParse(url).success)
+                  }
+                />
+                <ActionButton
+                  label={t("pasteVariables")}
+                  onPress={openBulk}
+                  theme={theme}
+                  disabled={pending || !variables.isSuccess}
+                />
+              </View>
+              {form.message ? (
+                <Text accessibilityRole="alert" style={messageStyle}>
+                  {typeof form.message === "string"
+                    ? t(form.message)
+                    : t("added", { name: form.message.name })}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </View>
+      )}
       <View style={styles.section}>
         <Text style={styles.subtitle}>{t("savedVariables")}</Text>
         {notice ? (
@@ -210,8 +329,11 @@ function ScopedEnvironment({
         {savedVariables?.length === 0 ? (
           <Text style={styles.detail}>{t("noVariables")}</Text>
         ) : null}
+        {savedVariables?.length && matches?.length === 0 ? (
+          <Text style={styles.detail}>{t("noSearchResults")}</Text>
+        ) : null}
         {target &&
-          savedVariables?.map((variable) => (
+          matches?.map((variable) => (
             <VariableCard
               key={JSON.stringify([variable.name, variable.proxyUrl])}
               workspaceId={workspaceId}
@@ -228,90 +350,6 @@ function ScopedEnvironment({
               remove={removeExisting}
             />
           ))}
-      </View>
-      <View style={styles.form}>
-        <Text style={styles.subtitle}>{t(bulk ? "pasteVariables" : "addVariable")}</Text>
-        {bulk ? (
-          <BulkEditor
-            workspaceId={workspaceId}
-            scope={scope}
-            theme={theme}
-            savedVariables={savedVariables}
-            onSaved={completeBulk}
-            refreshSaved={invalidate}
-            onCancel={closeBulk}
-          />
-        ) : (
-          <>
-            <Field
-              label={t("variableName")}
-              value={form.name}
-              placeholder="STRIPE_API_KEY"
-              onChangeText={setName}
-              theme={theme}
-              disabled={pending}
-            />
-            <Field
-              label={t("description")}
-              value={form.description}
-              placeholder={t("purpose")}
-              onChangeText={setDescription}
-              theme={theme}
-              disabled={pending}
-            />
-            <Field
-              label={t("value")}
-              value={form.value}
-              secure
-              onChangeText={setValue}
-              theme={theme}
-              disabled={pending}
-            />
-            <SettingsSwitch
-              label="Protected"
-              hint="Agents can use this credential only for the requests you allow."
-              value={useProxy}
-              onValueChange={setUseProxy}
-              disabled={pending}
-            />
-            {useProxy && (
-              <ProxyRouteField
-                method={method}
-                setMethod={setMethod}
-                theme={theme}
-                value={url}
-                onChangeText={setUrl}
-                disabled={pending}
-              />
-            )}
-            <View style={styles.actions}>
-              <ActionButton
-                label={pending ? t("adding") : t("addVariable")}
-                onPress={submit}
-                theme={theme}
-                variant="primary"
-                disabled={
-                  pending ||
-                  !variables.isSuccess ||
-                  (useProxy && !proxyRoute.safeParse(url).success)
-                }
-              />
-              <ActionButton
-                label={t("pasteVariables")}
-                onPress={openBulk}
-                theme={theme}
-                disabled={pending || !variables.isSuccess}
-              />
-            </View>
-            {form.message ? (
-              <Text accessibilityRole="alert" style={messageStyle}>
-                {typeof form.message === "string"
-                  ? t(form.message)
-                  : t("added", { name: form.message.name })}
-              </Text>
-            ) : null}
-          </>
-        )}
       </View>
       <Text style={styles.detail}>{t("environmentPrivacy")}</Text>
     </ScrollView>
