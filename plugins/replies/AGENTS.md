@@ -8,4 +8,4 @@ Build with the published @getpaseo/plugin 0.16.0 SDK. The pill is compatible wit
 
 Generation uses a configurable Claude CLI model, no tools/MCP/settings/hooks or saved session, in a temporary directory. Do not weaken that isolation. Do not generate for old idle agents on startup.
 
-After changes run npm run typecheck, npm run lint, the specific affected Vitest files, and npm run format. Commit only task changes. Runtime ID: replies-508. Do not restart the main daemon.
+After changes run npm run typecheck, npm run lint, the specific affected Vitest files, and npm run format. Commit only task changes. Default runtime ID is `replies`. Do not restart the main daemon.
