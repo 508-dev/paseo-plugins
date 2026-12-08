@@ -8,6 +8,7 @@ import {
   proxyStatus,
   listVariables,
   saveVariable,
+  updateVariable,
   addVariables,
   removeVariable,
   readVariableValue,
@@ -78,6 +79,11 @@ export default function contribute(server: PluginServerContext) {
       workspaces,
       bindings: broker.scopes(),
     });
+  });
+  server.handle(updateVariable, async ({ target, variable }, { paseo }) => {
+    await start();
+    await broker.store.updateExisting(await resolveSource(paseo, target), variable);
+    return {};
   });
   server.handle(readVariableValue, async ({ target, name }, { paseo }) => {
     await start();

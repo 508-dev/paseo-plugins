@@ -116,6 +116,14 @@ export const variableTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workspace"), workspaceId: z.string().min(1) }),
   z.object({ kind: z.literal("project"), scopeId }),
 ]);
+export const updateVariable = defineRpc({
+  name: "environment.update",
+  input: z.object({
+    target: variableTarget,
+    variable: variableInput.pick({ name: true, value: true, description: true }),
+  }),
+  output: z.object({}),
+});
 export const watchProposals = defineRpc({
   name: "environment.watch-proposals",
   input: z.object({

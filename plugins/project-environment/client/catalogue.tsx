@@ -3,20 +3,22 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   filterVariableCatalogue,
   variableCatalogue,
+  updateVariable,
   type CatalogueProject,
   type VariableTarget,
 } from "../shared/environment";
-import { ValueControls } from "./value";
+import { VariableCard } from "./variable-card";
 import { ActionButton } from "./action-button";
 import { ProxyStatus } from "./proxy-status";
 import { Field } from "./field";
 
 type OpenEditor = (workspaceId: string) => void;
 interface CatalogueScreenProps extends PluginScreenProps {
+  openScreen(input: { screenId: string; params?: Record<string, string> }): void;
   openEditor: OpenEditor;
   initialSearch: string;
   onSearchChange(query: string): void;
@@ -31,6 +33,7 @@ function ProjectResults({
   hostId,
   compact,
   searching,
+  openProject,
 }: {
   project: CatalogueProject;
   hostId: string;
@@ -38,6 +41,7 @@ function ProjectResults({
   openEditor: OpenEditor;
   compact: boolean;
   searching: boolean;
+  openProject?: (id: string) => void;
 }) {
   const { t } = useTranslation(messages);
   const [selectedId, setSelectedId] = useState("");
@@ -62,6 +66,10 @@ function ProjectResults({
   const selectedTarget = useMemo<VariableTarget>(
     () => ({ kind: "workspace", workspaceId: selected?.id ?? "" }),
     [selected?.id],
+  );
+  const goProject = useCallback(
+    () => openProject?.(project.scopeId),
+    [openProject, project.scopeId],
   );
   const pickerState = useMemo(() => ({ expanded: pickerOpen }), [pickerOpen]);
   const openSelected = useCallback(() => {
@@ -122,25 +130,38 @@ function ProjectResults({
   }, [compact, theme]);
   return (
     <View style={styles.project}>
-      <View style={styles.section}>
+      <Pressable
+        disabled={!openProject}
+        accessibilityRole={openProject ? "link" : undefined}
+        onPress={goProject}
+        style={styles.section}
+      >
         <View style={styles.line}>
           <Icon name="Folder" size={18} color={theme.colors.accent} />
           <Text accessibilityRole="header" style={styles.title}>
             {project.name}
           </Text>
+          {openProject && (
+            <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} />
+          )}
         </View>
         <Text selectable numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
           {project.directory ?? t("directoryUnavailable")}
         </Text>
-      </View>
+      </Pressable>
       {project.variables.length > 0 && (
         <View style={styles.defaults}>
-          <View style={styles.line}>
+          <Pressable
+            disabled={!openProject}
+            accessibilityRole={openProject ? "link" : undefined}
+            onPress={goProject}
+            style={styles.line}
+          >
             <Icon name="Layers" size={15} color={theme.colors.accent} />
             <Text accessibilityRole="header" style={styles.heading}>
               {t("projectDefaults")}
             </Text>
-          </View>
+          </Pressable>
           <VariableRows
             variables={project.variables}
             target={projectTarget}
@@ -297,13 +318,26 @@ function VariableRows({
   hostId: string;
   theme: Theme;
 }) {
+  const update = useRpc(updateVariable);
+  const cache = useQueryClient();
+  const save = useCallback(
+    async (variable: Parameters<typeof update>[0]["variable"]) => {
+      await update({ target, variable });
+      await Promise.all(
+        ["project-environment", "project-environment-catalogue"].map((key) =>
+          cache.invalidateQueries({ queryKey: [key, hostId] }),
+        ),
+      );
+    },
+    [update, target, cache, hostId],
+  );
   const row = useMemo(
     () => ({ borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 2, gap: 2 }),
     [theme],
   );
   return variables.map((variable) => (
-    <View key={JSON.stringify([variable.name, variable.proxyUrl])} style={row}>
-      <ValueControls {...variable} {...{ theme, hostId, target }} compact />
+    <View key={JSON.stringify([target, variable.name, variable.proxyUrl])} style={row}>
+      <VariableCard save={save} {...variable} {...{ theme, hostId, target }} compact />
     </View>
   ));
 }
@@ -313,6 +347,8 @@ export function VariableCatalogueScreen({
   host,
   openEditor,
   initialSearch,
+  params,
+  openScreen,
   onSearchChange,
 }: CatalogueScreenProps) {
   const { t } = useTranslation(messages);
@@ -355,7 +391,17 @@ export function VariableCatalogueScreen({
   const refresh = useCallback(() => {
     void refetch();
   }, [refetch]);
-  const projects = catalogue.data ? filterVariableCatalogue(catalogue.data.projects, query) : [];
+  const projectId = params.project;
+  const openProject = useCallback(
+    (id: string) => openScreen({ screenId: "variables", params: { project: id } }),
+    [openScreen],
+  );
+  const back = useCallback(() => openScreen({ screenId: "variables" }), [openScreen]);
+  const all = catalogue.data?.projects ?? [];
+  const projects = filterVariableCatalogue(
+    projectId ? all.filter((p) => p.scopeId === projectId) : all,
+    query,
+  );
   const count = projects.reduce(
     (total, project) =>
       total +
@@ -372,7 +418,12 @@ export function VariableCatalogueScreen({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.introduction}>
-        <Text style={styles.title}>{t("variables")}</Text>
+        {projectId && (
+          <ActionButton label={t("variables")} icon="ArrowLeft" onPress={back} theme={theme} />
+        )}
+        <Text style={styles.title}>
+          {projectId ? all.find((p) => p.scopeId === projectId)?.name : t("variables")}
+        </Text>
         <Text style={styles.detail}>{t("catalogueIntro", { host: host.label })}</Text>
       </View>
       <ProxyStatus theme={theme} hostId={host.id} />
@@ -417,6 +468,7 @@ export function VariableCatalogueScreen({
           searching={query.trim().length > 0}
           hostId={host.id}
           theme={theme}
+          openProject={projectId ? undefined : openProject}
           openEditor={openEditor}
         />
       ))}

@@ -29,6 +29,7 @@ interface ValueControlsProps {
   theme: PluginTheme;
   children?: ReactNode;
   compact?: boolean;
+  onEdit?(): void;
 }
 export function ValueControls({
   target,
@@ -41,6 +42,7 @@ export function ValueControls({
   theme,
   children,
   compact = false,
+  onEdit,
 }: ValueControlsProps) {
   const { t } = useTranslation(messages);
   const [action, setAction] = useState<VariableAction | null>(null);
@@ -131,6 +133,15 @@ export function ValueControls({
               theme={theme}
             />
           </>
+        )}
+        {compact && onEdit && (
+          <ActionButton
+            compact
+            label={t("editValue")}
+            icon="Pencil"
+            onPress={onEdit}
+            theme={theme}
+          />
         )}
         {compact && (
           <VariableMenu

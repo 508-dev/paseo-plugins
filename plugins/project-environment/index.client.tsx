@@ -22,22 +22,24 @@ export default function contribute(client: PluginClientContext) {
 
   function CatalogueScreen(props: PluginScreenProps) {
     const hostId = props.host.id;
+    const searchKey = JSON.stringify([hostId, props.params.project]);
     const openEditor = useCallback(
       (workspaceId: string) => client.openPanel("environment", { workspaceId }),
       [],
     );
     const saveSearch = useCallback(
       (query: string) => {
-        catalogueSearches.set(hostId, query);
+        catalogueSearches.set(searchKey, query);
       },
-      [hostId],
+      [searchKey],
     );
     return (
       <VariableCatalogueScreen
-        key={hostId}
+        key={searchKey}
         {...props}
         openEditor={openEditor}
-        initialSearch={catalogueSearches.get(hostId) ?? ""}
+        openScreen={client.openScreen}
+        initialSearch={catalogueSearches.get(searchKey) ?? ""}
         onSearchChange={saveSearch}
       />
     );

@@ -868,3 +868,20 @@ test.each([undefined, "PUT"] as const)(
     ]);
   },
 );
+
+test("catalogue edits preserve protection and cannot recreate a deleted variable", async () => {
+  const { scope, store } = await fixture();
+  const variable = {
+    name: "TEST_KEY",
+    description: "original",
+    value: "fixture",
+    proxyUrl: "https://example.com/status",
+  };
+  await store.save(scope, variable);
+  const target = { id: scope.id };
+  await store.updateExisting(target, { ...variable, value: "updated" });
+  expect(await store.read(scope)).toEqual([{ ...variable, value: "updated" }]);
+  await store.remove(scope, variable.name);
+  await expect(store.updateExisting(target, variable)).rejects.toThrow();
+  expect(await store.read(scope)).toEqual([]);
+});
