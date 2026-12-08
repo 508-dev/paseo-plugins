@@ -6,7 +6,7 @@ export const variableName = z
   .regex(/^[A-Z_][A-Z0-9_]*$/)
   .max(128);
 // Exact public HTTPS endpoint, with no userinfo, port, query, fragment or wildcard.
-export const proxyRoute = z
+export const proxyEndpoint = z
   .string()
   .max(2048)
   .refine((text) => {
@@ -27,6 +27,32 @@ export const proxyRoute = z
       return false;
     }
   }, "Use an exact HTTPS URL without query parameters.");
+// A trailing /* allows paths under a prefix on one exact HTTPS host.
+export const proxyRoute = z
+  .string()
+  .max(2048)
+  .refine((text) => {
+    return proxyEndpoint.safeParse(text.endsWith("/*") ? text.slice(0, -1) : text).success;
+  }, "Use an exact HTTPS endpoint or end the path with /*.");
+
+export function approvedProxyEndpoint(route: string, requested?: string): string | undefined {
+  if (!route.endsWith("/*"))
+    return requested === undefined || requested === route ? route : undefined;
+  if (!requested || !proxyEndpoint.safeParse(requested).success) return undefined;
+  const prefix = new URL(route.slice(0, -1));
+  const endpoint = new URL(requested);
+  if (endpoint.origin === prefix.origin && endpoint.pathname.startsWith(prefix.pathname)) {
+    return requested;
+  }
+}
+
+export function domainWildcard(route: string, name = ""): string | undefined {
+  if (proxyRoute.safeParse(route).success) return new URL(route).origin + "/*";
+  if (route) return undefined;
+  if (/^(?:CF|CLOUDFLARE)_/.test(name)) return "https://api.cloudflare.com/*";
+  if (/^(?:GH|GITHUB)_/.test(name)) return "https://api.github.com/*";
+}
+
 export const requestMethod = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 export const allowedRequest = z
   .object({

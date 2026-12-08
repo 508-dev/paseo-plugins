@@ -15,7 +15,13 @@ import {
 } from "./store";
 
 import { proxyRequest, ProxySetupError } from "./ironproxy";
-import { allowedRequest, type AllowedRequest, variableName } from "../shared/environment";
+import {
+  allowedRequest,
+  approvedProxyEndpoint,
+  proxyEndpoint,
+  type AllowedRequest,
+  variableName,
+} from "../shared/environment";
 
 const brokerState = z.object({
   port: z.number().int().min(1).max(65535),
@@ -122,7 +128,7 @@ export class EnvironmentBroker {
                       ...(requests ?? []),
                     ],
                     usage:
-                      "Use project_environment_request with this name and operation ID. To suggest another operation use project_environment_propose_request, then ask the user to approve it in Protected settings. IronProxy supplies the Authorization header.",
+                      "Use project_environment_request with this name and operation ID. For wildcard routes, pass the exact HTTPS URL as url. To suggest another operation use project_environment_propose_request, then ask the user to approve it in Protected settings. IronProxy supplies the Authorization header.",
                   }
                 : { name, description },
           );
@@ -184,16 +190,17 @@ export class EnvironmentBroker {
         "project_environment_request",
         {
           description:
-            "Call an approved operation by ID. Omit operation for a default GET. For write operations body may be a JSON string.",
+            "Call an approved operation by ID. Omit operation for a default GET. For a wildcard rule, pass the exact HTTPS endpoint as url. For write operations body may be a JSON string.",
           inputSchema: z
             .object({
               name: variableName,
               operation: z.string().max(64).optional(),
+              url: proxyEndpoint.optional(),
               body: z.string().max(65536).optional(),
             })
             .strict(),
         },
-        async ({ name, operation, body }, extra) => {
+        async ({ name, operation, url, body }, extra) => {
           try {
             const { variables, secrets } = await this.store.readEffective(binding.scope);
             const credential = variables.find((v) => v.name === name);
@@ -211,14 +218,15 @@ export class EnvironmentBroker {
               operation === "default" || (!operation && (credential.proxyMethod ?? "GET") === "GET")
                 ? { method: credential.proxyMethod ?? "GET", url: credential.proxyUrl }
                 : credential.requests?.find((r) => r.id === operation);
-            if (!selected || (selected.method === "GET" && body !== undefined))
+            const endpoint = selected && approvedProxyEndpoint(selected.url, url);
+            if (!endpoint || !selected || (selected.method === "GET" && body !== undefined))
               return {
                 isError: true,
                 content: [{ type: "text", text: "Request is outside the approved operation." }],
               };
             if (body !== undefined) JSON.parse(body);
             const result = await proxyRequest(
-              selected.url,
+              endpoint,
               credential.value,
               secrets,
               AbortSignal.any([extra.signal, this.lifetime.signal]),

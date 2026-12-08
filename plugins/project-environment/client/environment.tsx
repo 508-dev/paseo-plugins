@@ -276,6 +276,7 @@ function ScopedEnvironment({
             />
             {useProxy && (
               <ProxyRouteField
+                name={form.name}
                 method={method}
                 setMethod={setMethod}
                 theme={theme}

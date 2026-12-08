@@ -190,6 +190,7 @@ export function ProtectControl({
             ) : null}
             <View style={confirm ? styles.hide : styles.form}>
               <ProxyRouteField
+                name={name}
                 method={method}
                 setMethod={setMethod}
                 value={route}
