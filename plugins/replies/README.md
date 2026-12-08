@@ -10,7 +10,7 @@ paseo plugin install git:508-dev/paseo-plugins:plugins/replies
 
 Plugins must already be enabled under Settings → Plugins. Plugins are trusted, unsandboxed code on the daemon host and in the app.
 
-New installations use the runtime ID `replies`. Existing installations use their original ID, such as `replies-508`, for updates and keep their saved settings. Each runtime ID has its own settings.
+New installations use the runtime ID `smart-replies`. Existing installations use their original ID for updates and keep their saved settings. Each runtime ID has its own settings.
 
 ## Screenshots
 
@@ -50,7 +50,7 @@ npm run typecheck
 npm run lint
 npm test -- test/replies.test.ts test/insert-reply.test.ts test/suggestions.test.ts test/generation.test.ts
 npm run format
-paseo plugin reload replies
+paseo plugin reload smart-replies
 ```
 
 Paseo supplies runtime dependencies; installing from Git requires no preparation commands.
