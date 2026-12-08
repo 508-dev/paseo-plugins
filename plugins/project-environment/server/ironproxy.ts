@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { proxyRoute } from "../shared/environment";
+import { proxyEndpoint } from "../shared/environment";
 import { redact } from "./execute";
 
 const binary = path.join(homedir(), ".local/lib/paseo-project-environment/iron-proxy-v0.61.0");
@@ -111,7 +111,7 @@ export async function proxyRequest(
   method = "GET",
   body?: string,
 ) {
-  const url = new URL(proxyRoute.parse(route));
+  const url = new URL(proxyEndpoint.parse(route));
   await verifyProxy();
   const signal = AbortSignal.any([canceled, AbortSignal.timeout(30000)]);
   const dir = await mkdtemp(path.join(tmpdir(), "paseo-ironproxy-"));

@@ -1,8 +1,14 @@
-import { proxyRoute, requestMethod, type AllowedRequest } from "../shared/environment";
+import {
+  domainWildcard,
+  proxyRoute,
+  requestMethod,
+  type AllowedRequest,
+} from "../shared/environment";
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, type LayoutChangeEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { ActionButton } from "./action-button";
 import { Field } from "./field";
 
 const methods = requestMethod.options.map((value) => ({ label: value, value }));
@@ -27,8 +33,37 @@ const presets = [
   { label: "GitHub · List your repositories", value: "https://api.github.com/user/repos" },
 ];
 
+export function DomainWildcardAction({
+  value,
+  name,
+  onChangeText,
+  theme,
+  disabled,
+}: {
+  value: string;
+  name?: string;
+  onChangeText(value: string): void;
+  theme: PluginTheme;
+  disabled: boolean;
+}) {
+  const wildcard = domainWildcard(value, name);
+  const useWildcard = useCallback(() => {
+    if (wildcard) onChangeText(wildcard);
+  }, [wildcard, onChangeText]);
+  if (!wildcard || wildcard === value) return null;
+  return (
+    <ActionButton
+      label="Use domain wildcard"
+      onPress={useWildcard}
+      theme={theme}
+      disabled={disabled}
+    />
+  );
+}
+
 export function ProxyRouteField({
   value,
+  name,
   onChangeText,
   theme,
   disabled,
@@ -36,6 +71,7 @@ export function ProxyRouteField({
   setMethod,
 }: {
   value: string;
+  name?: string;
   onChangeText(value: string): void;
   theme: PluginTheme;
   disabled: boolean;
@@ -46,16 +82,17 @@ export function ProxyRouteField({
   const measure = useCallback((event: LayoutChangeEvent) => {
     setCompact(event.nativeEvent.layout.width < 560);
   }, []);
+  const wildcard = value.endsWith("/*");
   const valid = proxyRoute.safeParse(value).success;
   const detail = useMemo(
     () => ({
       color:
-        value && (!valid || method !== "GET")
+        value && (!valid || wildcard || method !== "GET")
           ? theme.colors.statusWarning
           : theme.colors.foregroundMuted,
       fontSize: 13,
     }),
-    [value, valid, method, theme],
+    [value, valid, wildcard, method, theme],
   );
   const group = useMemo(
     () => ({
@@ -80,9 +117,9 @@ export function ProxyRouteField({
     method === "GET"
       ? "Agents can read from this endpoint."
       : `Agents can send ${method} requests to this endpoint with their own JSON bodies.`;
-  if (!value) hint = "Choose a preset or enter an exact HTTPS URL.";
-  else if (!valid)
-    hint = "Use an exact public HTTPS URL without a query string, fragment, or wildcard.";
+  if (!value) hint = "Enter an HTTPS endpoint or append /* to allow all paths below it.";
+  else if (!valid) hint = "Use a public HTTPS URL. A wildcard is allowed only as the final /*.";
+  else if (wildcard) hint = `Agents can send ${method} requests to any matching path on this host.`;
   const presetPicker = (
     <View style={picker}>
       <SettingsSelect
@@ -107,7 +144,7 @@ export function ProxyRouteField({
         />
         <View style={compact ? undefined : endpoint}>
           <Field
-            label="HTTPS endpoint"
+            label="HTTPS endpoint or wildcard"
             value={value}
             onChangeText={onChangeText}
             theme={theme}
@@ -117,6 +154,9 @@ export function ProxyRouteField({
         </View>
       </View>
       {!compact && presetPicker}
+      <View style={requestRow}>
+        <DomainWildcardAction {...{ value, name, onChangeText, theme, disabled }} />
+      </View>
       <Text style={detail}>{hint}</Text>
     </View>
   );

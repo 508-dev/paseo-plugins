@@ -11,6 +11,7 @@ import {
   type AllowedRequest,
 } from "../shared/environment";
 import { ActionButton } from "./action-button";
+import { DomainWildcardAction } from "./proxy-route-field";
 import { Field } from "./field";
 
 const actions = { flexDirection: "row", flexWrap: "wrap", gap: 6 } as const;
@@ -119,13 +120,19 @@ export function AllowedRequests({
         disabled={disabled}
       />
       <Field
-        label="Exact HTTPS endpoint"
+        label="HTTPS endpoint or wildcard"
         value={url}
         onChangeText={setUrl}
         theme={theme}
         disabled={disabled}
       />
       <View style={actions}>
+        <DomainWildcardAction
+          value={url}
+          name={name}
+          onChangeText={setUrl}
+          {...{ theme, disabled }}
+        />
         <ActionButton
           label="Allow request"
           variant="primary"

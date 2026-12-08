@@ -14,6 +14,9 @@ import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
 import { buildVariableCatalogue } from "./catalogue";
 import {
+  approvedProxyEndpoint,
+  domainWildcard,
+  proxyRoute,
   filterVariableCatalogue,
   variableCatalogue,
   readVariableValue,
@@ -868,3 +871,44 @@ test.each([undefined, "PUT"] as const)(
     ]);
   },
 );
+
+test("an HTTPS wildcard allows only concrete paths on its exact host and prefix", () => {
+  const wildcard = "https://api.example.com/v1/*";
+  expect(proxyRoute.safeParse(wildcard).success).toBe(true);
+  expect(proxyRoute.safeParse("https://api.example.com/*").success).toBe(true);
+  expect(proxyRoute.safeParse("https://*.example.com/v1/*").success).toBe(false);
+  expect(proxyRoute.safeParse("https://api.example.com/*/items").success).toBe(false);
+  expect(approvedProxyEndpoint(wildcard, "https://api.example.com/v1/items/123")).toBe(
+    "https://api.example.com/v1/items/123",
+  );
+  expect(approvedProxyEndpoint("https://api.example.com/*", "https://api.example.com/other")).toBe(
+    "https://api.example.com/other",
+  );
+  for (const endpoint of [
+    undefined,
+    "https://api.example.com.evil.test/v1/items",
+    "https://nested.api.example.com/v1/items",
+    "https://api.example.com/v10/items",
+    "https://api.example.com/v1/../admin",
+    "https://api.example.com/v1/%2e%2e/admin",
+    "https://api.example.com/v1/items?other=true",
+    "https://api.example.com/v1/*",
+    "https://api.example.com:444/v1/items",
+  ]) {
+    expect(approvedProxyEndpoint(wildcard, endpoint)).toBeUndefined();
+  }
+  const exact = "https://api.example.com/v1/items";
+  expect(approvedProxyEndpoint(exact)).toBe(exact);
+  expect(approvedProxyEndpoint(exact, exact)).toBe(exact);
+  expect(approvedProxyEndpoint(exact, exact + "/123")).toBeUndefined();
+});
+
+test("domain suggestions prefer the configured or proposed endpoint over the credential name", () => {
+  expect(domainWildcard("", "CF_TOKEN")).toBe("https://api.cloudflare.com/*");
+  expect(domainWildcard("", "GITHUB_TOKEN")).toBe("https://api.github.com/*");
+  expect(domainWildcard("https://other.example.com/v1/items", "CF_TOKEN")).toBe(
+    "https://other.example.com/*",
+  );
+  expect(domainWildcard("https://other", "CF_TOKEN")).toBeUndefined();
+  expect(domainWildcard("", "UNKNOWN_TOKEN")).toBeUndefined();
+});
