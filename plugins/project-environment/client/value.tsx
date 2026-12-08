@@ -95,7 +95,7 @@ export function ValueControls({
       },
       heading: {
         flexDirection: "row" as const,
-        gap: compact ? 0 : 4,
+        gap: 0,
         alignItems: "center" as const,
       },
     }),
@@ -117,15 +117,15 @@ export function ValueControls({
             <ActionButton
               label={t(revealed ? "hideValueFor" : "revealValueFor", { name })}
               icon={revealed ? "EyeOff" : "Eye"}
-              compact={compact}
+              compact
               disabled={busy}
               onPress={reveal}
               theme={theme}
             />
             <ActionButton
               label={t("copyValueFor", { name })}
-              icon="Clipboard"
-              compact={compact}
+              icon="Copy"
+              compact
               disabled={busy}
               onPress={copy}
               theme={theme}
