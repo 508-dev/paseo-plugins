@@ -10,7 +10,7 @@ An opt-in [Paseo](https://paseo.sh) plugin that watches a GitHub PR and sends it
 4. Install with `paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher`. The daemon needs Node and npm on its command path; the manifest installs the locked SDK and validation dependencies with lifecycle scripts disabled.
 5. Open **Watch PR** in the workspace header, or the pill above an agent's composer. On compact layouts, the header action is in the workspace's **···** menu.
 6. Confirm the pull request and recipient, then choose **Watch PR**. If several PRs match, pick one. Use **Enter URL** to watch a different PR. The URL field opens automatically if discovery finds no match. The agent-tab pill preselects that agent, and the workspace header defaults to the focused agent in that workspace or its only agent. Use **Change agent** to pick a different recipient when several agents are available.
-7. The control changes to **Watching #123**. Open it to see the recipient, last check, follow-up count, errors, and **Stop watching**. Paused or uncertain watches have their own labels and recovery actions. **Watched pull requests** in Command Center still lists every watch on this host.
+7. The control changes to **Watching #123**. Open it to see the recipient, last check, follow-up count, and errors. Use the **⋯** button beside a PR to see exact timestamps or choose **Stop watching**. Paused or uncertain watches have their own labels and recovery actions. **Watched pull requests** in Command Center still lists every watch on this host.
 
 The `/watch-pr https://github.com/owner/repo/pull/123` and `/watch-pr owner/repo#123` shortcuts remain available in agent chat.
 

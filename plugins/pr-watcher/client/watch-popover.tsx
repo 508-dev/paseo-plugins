@@ -135,11 +135,17 @@ function WorkspaceWatchForm(props: WatchPopoverProps) {
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 13 };
   const sectionLabel = { ...foreground, fontSize: 13, fontWeight: "600" as const };
-  const title = configuring ? t("configure") : t("watched");
+  const title = configuring ? t("configure") : t("prWatches");
 
   return (
     <View
-      style={{ gap: 8, width: props.layout.compact ? undefined : 344, maxWidth: "100%" }}
+      style={{
+        gap: 10,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        width: props.layout.compact ? undefined : 344,
+        maxWidth: "100%",
+      }}
       testID="workspace-pr-watcher"
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -157,12 +163,23 @@ function WorkspaceWatchForm(props: WatchPopoverProps) {
             onPress={() => setSetupRequested(false)}
           />
         ) : null}
-        <TextAction
+        <PopoverAction
           theme={theme}
           label={t("refresh")}
+          icon="RefreshCw"
+          iconOnly
           disabled={busy || loading}
           onPress={refresh}
         />
+        {!configuring ? (
+          <PopoverAction
+            theme={theme}
+            label={t("add")}
+            icon="Plus"
+            disabled={busy}
+            onPress={() => setSetupRequested(true)}
+          />
+        ) : null}
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
@@ -317,12 +334,6 @@ function WorkspaceWatchForm(props: WatchPopoverProps) {
               onResolve={(action) => void run(() => resolve({ id: watch.id, action }))}
             />
           ))}
-          <WatchAction
-            theme={theme}
-            label={t("add")}
-            disabled={busy}
-            onPress={() => setSetupRequested(true)}
-          />
         </>
       )}
     </View>
@@ -431,6 +442,67 @@ function AgentChoice({
   );
 }
 
+function PopoverAction({
+  theme,
+  label,
+  icon,
+  iconOnly = false,
+  expanded,
+  disabled,
+  onPress,
+}: {
+  theme: PluginHostProps["theme"];
+  label: string;
+  icon?: string;
+  iconOnly?: boolean;
+  expanded?: boolean;
+  disabled: boolean;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, expanded }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 32,
+        minWidth: 32,
+        paddingHorizontal: iconOnly ? 4 : 8,
+        gap: 4,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 6,
+        backgroundColor:
+          pressed || expanded
+            ? theme.colors.surface2
+            : iconOnly
+              ? "transparent"
+              : theme.colors.surface1,
+        borderWidth: iconOnly ? 0 : 1,
+        borderColor: theme.colors.border,
+        opacity: disabled ? 0.45 : 1,
+      })}
+    >
+      {icon ? <Icon name={icon} size={16} color={theme.colors.foreground} /> : null}
+      {!iconOnly ? (
+        <Text style={{ fontSize: 13, color: theme.colors.foreground }}>{label}</Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function relativeTime(timestamp: string, locale: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(timestamp)) / 60000));
+  const format = new Intl.RelativeTimeFormat(locale, { style: "narrow", numeric: "auto" });
+  if (minutes === 0) return format.format(0, "second");
+  if (minutes < 60) return format.format(-minutes, "minute");
+  if (minutes < 1440) return format.format(-Math.floor(minutes / 60), "hour");
+  return format.format(-Math.floor(minutes / 1440), "day");
+}
+
 function WatchDetails({
   watch,
   theme,
@@ -448,50 +520,96 @@ function WatchDetails({
 }) {
   const { t, locale } = useTranslation(messages);
   const agent = useAgent(watch.agentId, ({ title }) => title);
+  const [expanded, setExpanded] = useState(false);
+  const fullName = `${watch.repository}#${watch.number}`;
+  const statusColor = {
+    watching: theme.colors.statusSuccess,
+    paused: theme.colors.statusWarning,
+    uncertain: theme.colors.statusWarning,
+    closed: theme.colors.foregroundMuted,
+  }[watch.status];
+  const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
   return (
-    <View style={{ gap: 8, borderTopWidth: 1, borderColor: theme.colors.border, paddingTop: 12 }}>
-      <ExternalLink href={watch.url}>
-        {watch.repository}#{watch.number}
-      </ExternalLink>
-      <Text style={{ color: theme.colors.foreground }}>
-        {t(watch.status)} · {agent ?? watch.agentId.slice(0, 8)}
+    <View style={{ gap: 4, borderTopWidth: 1, borderColor: theme.colors.border, paddingTop: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <ExternalLink href={watch.url} accessibilityLabel={fullName}>
+            <Text style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>
+              {watch.repository.split("/").pop()}#{watch.number}
+            </Text>
+          </ExternalLink>
+        </View>
+        <PopoverAction
+          theme={theme}
+          label={t("watchOptions", { pr: fullName })}
+          icon="Ellipsis"
+          iconOnly
+          expanded={expanded}
+          disabled={busy}
+          onPress={() => setExpanded(!expanded)}
+        />
+      </View>
+      <Text style={muted}>
+        <Text style={{ color: statusColor }}>{t(watch.status)}</Text>
+        {watch.lastPollAt
+          ? ` · ${t("checkedBrief", { date: relativeTime(watch.lastPollAt, locale) })}`
+          : ""}{" "}
+        · {t("followupsBrief", { count: watch.followupsSent, limit: 5 })}
       </Text>
-      <Text style={{ color: theme.colors.foregroundMuted }}>
-        {t("followups", { count: watch.followupsSent, limit: 5 })}
+      <Text numberOfLines={1} style={muted}>
+        {t("sendTo", { agent: agent ?? watch.agentId.slice(0, 8) })}
       </Text>
-      {watch.lastPollAt ? (
-        <Text style={{ color: theme.colors.foregroundMuted }}>
-          {t("checked", { date: new Date(watch.lastPollAt).toLocaleString(locale) })}
-        </Text>
-      ) : null}
-      {watch.lastSentAt ? (
-        <Text style={{ color: theme.colors.foregroundMuted }}>
-          {t("lastFollowup", { date: new Date(watch.lastSentAt).toLocaleString(locale) })}
-        </Text>
-      ) : null}
       {watch.lastError ? (
         <Text style={{ color: theme.colors.statusWarning }}>{watch.lastError}</Text>
       ) : null}
       {watch.status === "uncertain" ? (
-        <>
-          <WatchAction
-            theme={theme}
-            label={t("handled")}
-            disabled={busy}
-            onPress={() => onResolve("mark_sent")}
-          />
-          <WatchAction
-            theme={theme}
-            label={t("retry")}
-            disabled={busy}
-            onPress={() => onResolve("retry")}
-          />
-        </>
+        <View style={{ gap: 6 }}>
+          {!watch.lastError ? (
+            <Text style={{ color: theme.colors.statusWarning }}>{t("uncertain")}</Text>
+          ) : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            <PopoverAction
+              theme={theme}
+              label={t("handled")}
+              disabled={busy}
+              onPress={() => onResolve("mark_sent")}
+            />
+            <PopoverAction
+              theme={theme}
+              label={t("retry")}
+              disabled={busy}
+              onPress={() => onResolve("retry")}
+            />
+          </View>
+        </View>
       ) : null}
-      {watch.status === "paused" && (
-        <WatchAction theme={theme} label={t("resumeWatch")} disabled={busy} onPress={onResume} />
-      )}
-      <WatchAction theme={theme} label={t("stop")} disabled={busy} onPress={onRemove} />
+      {watch.status === "paused" ? (
+        <PopoverAction theme={theme} label={t("resumeWatch")} disabled={busy} onPress={onResume} />
+      ) : null}
+      {expanded ? (
+        <View
+          style={{
+            gap: 4,
+            padding: 8,
+            borderWidth: 1,
+            borderRadius: 6,
+            borderColor: theme.colors.border,
+          }}
+        >
+          <Text style={muted}>{fullName}</Text>
+          {watch.lastPollAt ? (
+            <Text style={muted}>
+              {t("checked", { date: new Date(watch.lastPollAt).toLocaleString(locale) })}
+            </Text>
+          ) : null}
+          {watch.lastSentAt ? (
+            <Text style={muted}>
+              {t("lastFollowup", { date: new Date(watch.lastSentAt).toLocaleString(locale) })}
+            </Text>
+          ) : null}
+          <PopoverAction theme={theme} label={t("stop")} disabled={busy} onPress={onRemove} />
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -43,7 +43,12 @@
   "noAgent": "Open an agent in this workspace to start watching.",
   "starting": "Starting watch…",
   "already": "Already watching",
-  "add": "Add a watch",
+  "add": "Add watch",
   "stop": "Stop watching",
-  "resumeWatch": "Resume now"
+  "resumeWatch": "Resume now",
+  "prWatches": "PR watches",
+  "watchOptions": "More options for {{pr}}",
+  "checkedBrief": "Checked {{date}}",
+  "followupsBrief": "{{count, number}}/{{limit, number}} follow-ups",
+  "sendTo": "Send to: {{agent}}"
 }
