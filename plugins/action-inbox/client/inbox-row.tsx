@@ -1,6 +1,5 @@
 import { useTranslation } from "@getpaseo/plugin/client";
 import { messages } from "./messages";
-import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -53,9 +52,6 @@ export function InboxRow({
   onRespond(action: PermissionAction): void;
 }) {
   const { t, locale } = useTranslation(messages);
-  const [expandedRevision, setExpandedRevision] = useState<string | null>(null);
-  const revision = readToken(card);
-  const expanded = expandedRevision === revision;
   const pending = approval?.pending ?? null;
   const error = approval?.error;
   const progress = useInboxProgress(card);
@@ -163,7 +159,7 @@ export function InboxRow({
         </View>
       ) : null}
       {card.kind === "approval" && card.permission ? (
-        <Text numberOfLines={expanded ? undefined : 2} selectable style={foreground}>
+        <Text numberOfLines={inlineApproval ? undefined : 2} selectable style={foreground}>
           {card.permission.detail?.type === "edit"
             ? t("editFile", {
                 file:
@@ -259,9 +255,9 @@ export function InboxRow({
       )}
       {!openRow || inlineApproval ? (
         <View style={{ gap: 6, ...(openRow ? { paddingHorizontal: 12, paddingBottom: 12 } : {}) }}>
-          {expanded && card.permission && card.kind === "approval" ? (
+          {inlineApproval && card.permission ? (
             <ApprovalPreview
-              key={revision}
+              key={readToken(card)}
               theme={theme}
               compact={compact}
               permission={card.permission}
@@ -284,18 +280,7 @@ export function InboxRow({
               paddingTop: 4,
             }}
           >
-            {inlineApproval ? (
-              <InboxButton
-                theme={theme}
-                compact={compact}
-                variant={expanded ? "ghost" : "solid"}
-                icon="ShieldCheck"
-                onPress={() => setExpandedRevision(expanded ? null : revision)}
-              >
-                {expanded ? t("hideDetails") : t("reviewRequest")}
-              </InboxButton>
-            ) : null}
-            {expanded
+            {inlineApproval
               ? actions.map((action) => (
                   <InboxButton
                     key={action.id}
