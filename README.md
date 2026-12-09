@@ -15,6 +15,8 @@ Paseo plugins maintained by [508.dev](https://508.dev). Install each plugin sepa
 
 [Latest turn changes](plugins/latest-turn-changes) is an installable preview for Paseo 0.17.0-beta.1 and later.
 
+[Office preview](plugins/document-preview) is an installable preview for DOCX, XLSX, and PPTX files in Paseo 0.20.2 and later.
+
 ## Install
 
 Enable plugins in Paseo Settings on the target host. Use the command for the plugin you want from the Paseo registry.
@@ -34,6 +36,7 @@ paseo plugin install git:508-dev/paseo-plugins:plugins/remote-browser
 paseo plugin install git:508-dev/paseo-plugins:plugins/replies
 paseo plugin install git:508-dev/paseo-plugins:plugins/worktreeinclude
 paseo plugin install git:508-dev/paseo-plugins:plugins/latest-turn-changes
+paseo plugin install git:508-dev/paseo-plugins:plugins/document-preview
 ```
 
 See the selected plugin’s README for setup, platform support, and data access. Minimum Paseo versions are listed in [plugins.json](plugins.json). Some require beta SDK features on both the host and app. A collection checkout does not install every plugin.
