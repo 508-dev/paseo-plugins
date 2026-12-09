@@ -33,6 +33,7 @@ jobs:
             action-inbox,
             remote-browser,
             replies,
+            try-two-ways,
             worktreeinclude,
             latest-turn-changes,
           ]
