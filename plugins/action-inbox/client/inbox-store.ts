@@ -13,8 +13,19 @@ export type LoadHost = (
   host: PluginHostSummary,
 ) => Promise<{ cards: InboxCard[]; truncated: boolean }>;
 
-/** One polling loop shared by the sidebar badge and the inbox screen. */
-export function createInboxStore(loadHost: LoadHost) {
+type WatchHost = (hostId: string, invalidate: () => void) => (() => void) | undefined;
+
+type HostFeed = {
+  host: PluginHostSummary;
+  result?: PromiseSettledResult<Awaited<ReturnType<LoadHost>>>;
+  pending?: Promise<void>;
+  revision?: symbol;
+  invalidated: boolean;
+  unwatch?: () => void;
+};
+
+/** One set of host observations and one fallback poll shared by the badge and screen. */
+export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
   let snapshot: InboxSnapshot = {
     cards: [],
     errors: [],
@@ -22,53 +33,71 @@ export function createInboxStore(loadHost: LoadHost) {
     loading: true,
     refreshing: false,
   };
-  let hosts: readonly PluginHostSummary[] = [];
-  let hostKey = "";
-  let generation = 0;
+  const feeds = new Map<string, HostFeed>();
+  const listeners = new Set<() => void>();
   let consumers = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let pending: Promise<void> | null = null;
-  const listeners = new Set<() => void>();
-  const publish = (next: InboxSnapshot) => {
+
+  function publish() {
+    const next: InboxSnapshot = {
+      cards: [],
+      errors: [],
+      truncatedHosts: [],
+      loading: false,
+      refreshing: false,
+    };
+    for (const { host, result, pending } of feeds.values()) {
+      next.loading ||= !result;
+      next.refreshing ||= Boolean(pending);
+      if (result?.status === "rejected") {
+        next.errors.push({
+          hostId: host.serverId,
+          host: host.label,
+          detail: result.reason instanceof Error ? result.reason.message : String(result.reason),
+        });
+      } else if (result) {
+        next.cards.push(...result.value.cards);
+        if (result.value.truncated) next.truncatedHosts.push(host.label);
+      }
+    }
+    next.cards = sortCards(next.cards);
     snapshot = next;
     listeners.forEach((listener) => listener());
-  };
+  }
 
-  function refresh(force = false): Promise<void> {
-    if (pending && !force) return pending;
-    const version = ++generation;
-    const online = hosts.filter((host) => host.status === "online");
-    publish({ ...snapshot, refreshing: true });
+  function refreshHost(feed: HostFeed, mode: "poll" | "event" | "force" = "poll") {
+    const retained = () => feeds.get(feed.host.serverId) === feed;
+    if (!retained()) return;
+    if (feed.pending && mode !== "force") {
+      if (mode === "event") feed.invalidated = true;
+      return feed.pending;
+    }
+
+    const revision = Symbol();
+    feed.revision = revision;
     const task = (async () => {
-      const results = await Promise.allSettled(online.map(loadHost));
-      if (version !== generation) return;
-      const cards: InboxCard[] = [];
-      const errors: { hostId: string; host: string; detail: string }[] = [];
-      const truncatedHosts: string[] = [];
-      results.forEach((result, index) => {
-        const host = online[index];
-        if (result.status === "rejected") {
-          errors.push({
-            hostId: host.serverId,
-            host: host.label,
-            detail: result.reason instanceof Error ? result.reason.message : String(result.reason),
-          });
-        } else {
-          cards.push(...result.value.cards);
-          if (result.value.truncated) truncatedHosts.push(host.label);
-        }
-      });
-      pending = null;
-      publish({
-        cards: sortCards(cards),
-        errors,
-        truncatedHosts,
-        loading: false,
-        refreshing: false,
-      });
+      for (;;) {
+        feed.invalidated = false;
+        const request = (async () => loadHost(feed.host))();
+        const [result] = await Promise.allSettled([request]);
+        if (!retained() || feed.revision !== revision) return;
+        // A decision can arrive after the in-flight list took its snapshot.
+        if (feed.invalidated) continue;
+        feed.result = result;
+        feed.pending = undefined;
+        publish();
+        return;
+      }
     })();
-    pending = task;
+    feed.pending = task;
+    publish();
     return task;
+  }
+
+  async function refresh(force = false) {
+    await Promise.all(
+      [...feeds.values()].map((feed) => refreshHost(feed, force ? "force" : "poll")),
+    );
   }
 
   return {
@@ -80,30 +109,33 @@ export function createInboxStore(loadHost: LoadHost) {
       };
     },
     refresh,
-    retain(nextHosts: readonly PluginHostSummary[]) {
+    retain(hosts: readonly PluginHostSummary[]) {
       consumers += 1;
-      const key = JSON.stringify(nextHosts);
-      if (key !== hostKey) {
-        hostKey = key;
-        hosts = nextHosts;
-        generation += 1;
-        pending = null;
-        publish({
-          ...snapshot,
-          cards: snapshot.cards.filter((card) =>
-            hosts.some((host) => host.serverId === card.hostId && host.status === "online"),
-          ),
-        });
-        void refresh();
-      } else if (consumers === 1) void refresh();
+      const online = hosts.filter((host) => host.status === "online");
+      let changed = false;
+      for (const [id, feed] of feeds) {
+        if (online.some((host) => host.serverId === id && host.label === feed.host.label)) continue;
+        feeds.delete(id);
+        feed.unwatch?.();
+        changed = true;
+      }
+      for (const host of online) {
+        if (feeds.has(host.serverId)) continue;
+        const feed: HostFeed = { host, invalidated: false };
+        feeds.set(host.serverId, feed);
+        feed.unwatch = watchHost?.(host.serverId, () => void refreshHost(feed, "event"));
+        void refreshHost(feed);
+      }
+      if (changed || !feeds.size) publish();
       timer ??= setInterval(() => void refresh(), 20_000);
       return () => {
         consumers -= 1;
         if (consumers === 0) {
           clearInterval(timer);
           timer = undefined;
-          generation += 1;
-          pending = null;
+          const stopped = [...feeds.values()];
+          feeds.clear();
+          for (const feed of stopped) feed.unwatch?.();
         }
       };
     },
