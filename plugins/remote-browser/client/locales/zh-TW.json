@@ -13,6 +13,8 @@
   "forward": "下一頁",
   "reload": "重新載入",
   "reconnect": "重新連線",
+  "devicePresets": "裝置預設",
+  "desktop": "桌面",
   "viewport": "可互動的主機瀏覽器",
   "connectingChrome": "正在連線至主機上的 Chrome…",
   "keyboardPlaceholder": "點一下即可在網頁目前的輸入欄位輸入",

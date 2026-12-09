@@ -1,17 +1,28 @@
 import {
   launch,
+  KnownDevices,
   type Browser,
   type BrowserContext,
   type Page,
   type KeyInput,
+  type TouchHandle,
 } from "puppeteer-core";
-import { normalizeUrl, VIEWPORT, type BrowserAction } from "../shared/browser";
+import { normalizeUrl, DEVICES, type BrowserAction, type DevicePreset } from "../shared/browser";
 
 interface Session {
   context: BrowserContext;
   page: Page | null;
   pages: Set<Page>;
+  device: DevicePreset;
 }
+
+const mobileDevices = {
+  iphone: KnownDevices["iPhone 13"],
+  pixel: KnownDevices["Pixel 5"],
+  ipad: KnownDevices["iPad Mini"],
+} as const;
+const { width: desktopWidth, height: desktopHeight } = DEVICES.desktop;
+const desktopViewport = { width: desktopWidth, height: desktopHeight };
 
 /** Each workspace gets its own cookies and page; Chromium is shared by the plugin process. */
 export class RemoteBrowser {
@@ -20,6 +31,9 @@ export class RemoteBrowser {
   private readonly sessions = new Map<string, Session>();
   private readonly opening = new Map<string, Promise<Session>>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly devices = new WeakMap<Page, DevicePreset>();
+  private readonly emulating = new WeakMap<Page, Promise<void>>();
+  private readonly touches = new WeakMap<Page, TouchHandle>();
   private stopped = false;
 
   constructor(private readonly startBrowser: typeof launch = launch) {}
@@ -27,7 +41,7 @@ export class RemoteBrowser {
   async control(
     input: BrowserAction,
     capture = true,
-  ): Promise<{ url: string; title: string; image: string }> {
+  ): Promise<{ url: string; title: string; image: string; device: DevicePreset }> {
     if (this.stopped) throw new Error("Remote browser is stopping");
     const previous = this.queues.get(input.workspaceId) ?? Promise.resolve();
     const pending = previous.catch(() => {}).then(() => this.perform(input, capture));
@@ -42,21 +56,50 @@ export class RemoteBrowser {
   private async perform(input: BrowserAction, capture: boolean) {
     const session = await this.session(input.workspaceId);
     const page = await this.activePage(session);
+    const { width, height } = DEVICES[session.device];
     switch (input.action) {
+      case "device": {
+        const previous = session.device;
+        session.device = input.device;
+        try {
+          await this.applyDevice(session, page);
+        } catch (error) {
+          session.device = previous;
+          throw error;
+        }
+        break;
+      }
       case "navigate":
         await page.goto(normalizeUrl(input.url), {
           waitUntil: "domcontentloaded",
           timeout: 20_000,
         });
         break;
-      case "click":
-        await page.mouse.click(clamp(input.x, VIEWPORT.width), clamp(input.y, VIEWPORT.height));
+      case "click": {
+        if (input.device && input.device !== session.device) break;
+        const x = clamp(input.x, width);
+        const y = clamp(input.y, height);
+        if (session.device === "desktop") await page.mouse.click(x, y);
+        else await page.touchscreen.tap(x, y);
         break;
-      case "pointer":
-        await page.mouse.move(clamp(input.x, VIEWPORT.width), clamp(input.y, VIEWPORT.height));
-        if (input.phase === "down") await page.mouse.down({ button: input.button });
-        if (input.phase === "up") await page.mouse.up({ button: input.button });
+      }
+      case "pointer": {
+        if (input.device && input.device !== session.device) break;
+        const x = clamp(input.x, width);
+        const y = clamp(input.y, height);
+        if (session.device !== "desktop" && input.button === "left") {
+          const touch = this.touches.get(page);
+          if (input.phase === "down" && !touch)
+            this.touches.set(page, await page.touchscreen.touchStart(x, y));
+          if (input.phase === "move") await touch?.move(x, y);
+          if (input.phase === "up") await this.endTouch(page);
+        } else {
+          await page.mouse.move(x, y);
+          if (input.phase === "down") await page.mouse.down({ button: input.button });
+          if (input.phase === "up") await page.mouse.up({ button: input.button });
+        }
         break;
+      }
       case "type":
         await page.keyboard.sendCharacter(input.text);
         break;
@@ -80,12 +123,18 @@ export class RemoteBrowser {
       case "snapshot":
         break;
     }
-    if (!capture) return { url: page.url(), title: await page.title(), image: "" };
+    if (!capture)
+      return { url: page.url(), title: await page.title(), image: "", device: session.device };
     // Diagnostic snapshots wait for immediate DOM updates; interactive clients use the stream.
     await new Promise((resolve) => setTimeout(resolve, 80));
     const capturePage = await this.activePage(session);
     const image = await capturePage.screenshot({ type: "jpeg", quality: 68, encoding: "base64" });
-    return { url: capturePage.url(), title: await capturePage.title(), image };
+    return {
+      url: capturePage.url(),
+      title: await capturePage.title(),
+      image,
+      device: session.device,
+    };
   }
 
   async page(workspaceId: string): Promise<Page> {
@@ -99,7 +148,7 @@ export class RemoteBrowser {
       headless: true,
       pipe: true,
       protocolTimeout: 20_000,
-      defaultViewport: VIEWPORT,
+      defaultViewport: desktopViewport,
       ...(process.env.PASEO_BROWSER_EXECUTABLE
         ? { executablePath: process.env.PASEO_BROWSER_EXECUTABLE }
         : { channel: "chrome" }),
@@ -136,7 +185,7 @@ export class RemoteBrowser {
   private async createSession(workspaceId: string): Promise<Session> {
     const browser = await this.launchBrowser();
     const context = await browser.createBrowserContext();
-    const session: Session = { context, page: null, pages: new Set() };
+    const session: Session = { context, page: null, pages: new Set(), device: "desktop" };
     try {
       await this.activePage(session);
       this.sessions.set(workspaceId, session);
@@ -148,14 +197,17 @@ export class RemoteBrowser {
   }
 
   private async activePage(session: Session): Promise<Page> {
-    if (session.page && !session.page.isClosed()) return session.page;
-    const page = await session.context.newPage();
-    await this.trackPage(session, page);
+    const page =
+      session.page && !session.page.isClosed() ? session.page : await session.context.newPage();
+    if (!session.pages.has(page)) await this.trackPage(session, page);
+    await this.applyDevice(session, page);
     return page;
   }
 
   private async trackPage(session: Session, page: Page): Promise<void> {
     await configurePage(page);
+    this.devices.set(page, "desktop");
+    await this.applyDevice(session, page);
     if (page.isClosed()) return;
     session.pages.add(page);
     session.page = page;
@@ -170,6 +222,53 @@ export class RemoteBrowser {
           void popup.close().catch(() => {});
         });
     });
+  }
+
+  device(page: Page): DevicePreset | undefined {
+    return this.emulating.has(page) ? undefined : this.devices.get(page);
+  }
+
+  private async applyDevice(session: Session, page: Page): Promise<void> {
+    // A stream and an action can both reach this page during the same emulation change.
+    while (this.devices.get(page) !== session.device || this.emulating.has(page)) {
+      const existing = this.emulating.get(page);
+      if (existing) {
+        await existing;
+        continue;
+      }
+      const next = session.device;
+      const pending = this.emulate(page, next);
+      this.emulating.set(page, pending);
+      try {
+        await pending;
+        this.devices.set(page, next);
+      } catch (error) {
+        this.devices.delete(page);
+        throw error;
+      } finally {
+        this.emulating.delete(page);
+      }
+    }
+  }
+
+  private async emulate(page: Page, device: DevicePreset) {
+    await this.endTouch(page);
+    await page.mouse.reset();
+    const previous = page.viewport();
+    const mobile = device === "desktop" ? undefined : mobileDevices[device];
+    const { width, height } = DEVICES[device];
+    await page.setUserAgent({ userAgent: mobile?.userAgent ?? "" });
+    await page.setViewport({ ...mobile?.viewport, width, height });
+    // Puppeteer reloads when switching touch or mobile mode. Refresh between mobile
+    // presets too so the server sees the new user agent.
+    if (previous?.isMobile && mobile && page.url() !== "about:blank")
+      await page.reload({ waitUntil: "domcontentloaded" });
+  }
+
+  private async endTouch(page: Page) {
+    const touch = this.touches.get(page);
+    this.touches.delete(page);
+    await touch?.end();
   }
 
   async closeWorkspace(workspaceId: string): Promise<void> {

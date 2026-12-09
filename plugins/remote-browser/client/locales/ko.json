@@ -13,6 +13,8 @@
   "forward": "앞으로",
   "reload": "새로고침",
   "reconnect": "다시 연결",
+  "devicePresets": "기기 프리셋",
+  "desktop": "데스크톱",
   "viewport": "조작 가능한 호스트 브라우저",
   "connectingChrome": "호스트의 Chrome에 연결 중…",
   "keyboardPlaceholder": "탭하여 페이지에서 활성화된 필드에 입력",
