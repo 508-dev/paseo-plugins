@@ -13,6 +13,8 @@
   "forward": "進む",
   "reload": "再読み込み",
   "reconnect": "再接続",
+  "devicePresets": "デバイスプリセット",
+  "desktop": "デスクトップ",
   "viewport": "操作可能なホストブラウザー",
   "connectingChrome": "ホストの Chrome に接続中…",
   "keyboardPlaceholder": "タップしてフォーカス中の入力欄に入力",

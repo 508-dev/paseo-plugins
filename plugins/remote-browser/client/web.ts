@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { jpegUri, VIEWPORT, type BrowserInput } from "../shared/browser";
+import { jpegUri, DEVICES, type BrowserInput } from "../shared/browser";
 
 interface BrowserEvent {
   clientX: number;
@@ -23,6 +23,7 @@ interface BrowserEvent {
 interface Surface {
   contentEditable: string;
   tabIndex: number;
+  style: { touchAction: string };
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
   setPointerCapture(id: number): void;
   focus(): void;
@@ -35,9 +36,15 @@ interface Surface {
 }
 
 /** Browser APIs are isolated here; native uses RN responders and a keyboard input. */
-export function bindBrowserSurface(ref: unknown, send: (input: BrowserInput) => void): () => void {
+export function bindBrowserSurface(
+  ref: unknown,
+  send: (input: BrowserInput) => void,
+  viewport: { width: number; height: number } = DEVICES.desktop,
+): () => void {
   if (Platform.OS !== "web" || !ref) return () => {};
   const node = ref as Surface;
+  const previousTouchAction = node.style.touchAction;
+  node.style.touchAction = "none";
   node.contentEditable = "true";
   node.tabIndex = 0;
   const held = new Set<string>();
@@ -45,11 +52,12 @@ export function bindBrowserSurface(ref: unknown, send: (input: BrowserInput) => 
   let pasted = false;
   const pointer = (event: BrowserEvent, phase: "move" | "down" | "up") => {
     const rect = node.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     send({
       action: "pointer",
       phase,
-      x: ((event.clientX - rect.left) / rect.width) * VIEWPORT.width,
-      y: ((event.clientY - rect.top) / rect.height) * VIEWPORT.height,
+      x: ((event.clientX - rect.left) / rect.width) * viewport.width,
+      y: ((event.clientY - rect.top) / rect.height) * viewport.height,
       button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left",
     });
   };
@@ -82,7 +90,7 @@ export function bindBrowserSurface(ref: unknown, send: (input: BrowserInput) => 
     },
     wheel: (event) => {
       event.preventDefault();
-      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? VIEWPORT.height : 1;
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
       send({ action: "scroll", x: event.deltaX * scale, y: event.deltaY * scale });
     },
     keydown: (event) => {
@@ -135,6 +143,7 @@ export function bindBrowserSurface(ref: unknown, send: (input: BrowserInput) => 
   for (const [type, listener] of Object.entries(listeners))
     node.addEventListener(type, listener, { passive: false });
   return () => {
+    node.style.touchAction = previousTouchAction;
     if (timer) clearTimeout(timer);
     listeners.blur!({} as BrowserEvent);
     for (const [type, listener] of Object.entries(listeners))
