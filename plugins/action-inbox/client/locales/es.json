@@ -132,5 +132,13 @@
   "prStopWatchFor": "Dejar de seguir con {{agent}}",
   "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts.",
   "inboxView": "Vista de la bandeja",
-  "resumeWatch": "Reanudar ahora"
+  "resumeWatch": "Reanudar ahora",
+  "workingDirectory": "Directorio de trabajo",
+  "showRaw": "Ver solicitud original",
+  "hideRaw": "Ocultar solicitud original",
+  "editFile": "Editar {{file}}",
+  "didAllow": "Permitido",
+  "didDeny": "Denegado",
+  "didRead": "Marcado como leído",
+  "didUnread": "Marcado como no leído"
 }

@@ -127,5 +127,13 @@
   "prStopWatchFor": "Stop watch for {{agent}}",
   "prUpgradeClient": "Update the Paseo client for cross-host PRs.",
   "inboxView": "Inbox view",
-  "resumeWatch": "Resume now"
+  "resumeWatch": "Resume now",
+  "workingDirectory": "Working directory",
+  "showRaw": "Show raw request",
+  "hideRaw": "Hide raw request",
+  "editFile": "Edit {{file}}",
+  "didAllow": "Allowed",
+  "didDeny": "Denied",
+  "didRead": "Marked read",
+  "didUnread": "Marked unread"
 }

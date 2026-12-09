@@ -6,13 +6,14 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   directActions,
-  permissionDetails,
+  readToken,
   permissionSummary,
   questionPreview,
   type InboxCard,
   type InboxKind,
   type PermissionAction,
 } from "./inbox-model";
+import { ApprovalPreview } from "./approval-preview";
 import { InboxButton } from "./inbox-controls";
 import type { ApprovalState } from "./inbox-approvals";
 import { useInboxProgress } from "./use-inbox";
@@ -52,7 +53,9 @@ export function InboxRow({
   onRespond(action: PermissionAction): void;
 }) {
   const { t, locale } = useTranslation(messages);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedRevision, setExpandedRevision] = useState<string | null>(null);
+  const revision = readToken(card);
+  const expanded = expandedRevision === revision;
   const pending = approval?.pending ?? null;
   const error = approval?.error;
   const progress = useInboxProgress(card);
@@ -161,7 +164,15 @@ export function InboxRow({
       ) : null}
       {card.kind === "approval" && card.permission ? (
         <Text numberOfLines={expanded ? undefined : 2} selectable style={foreground}>
-          {permissionSummary(card.permission) ?? t("reviewInAgent")}
+          {card.permission.detail?.type === "edit"
+            ? t("editFile", {
+                file:
+                  card.permission.detail.filePath.split(/[\\/]/).pop() ||
+                  card.permission.detail.filePath,
+              })
+            : card.permission.description ||
+              permissionSummary(card.permission) ||
+              t("reviewInAgent")}
         </Text>
       ) : null}
       {card.kind === "failed" && card.error ? (
@@ -212,6 +223,8 @@ export function InboxRow({
         padding: openRow ? 0 : compact ? 12 : 14,
         gap: openRow ? 0 : 6,
         backgroundColor: unread ? theme.colors.surface1 : theme.colors.surface0,
+        borderLeftWidth: 3,
+        borderLeftColor: unread ? theme.colors.accent : "transparent",
         borderBottomWidth: 1,
         borderBottomColor: theme.colors.border,
       }}
@@ -247,20 +260,12 @@ export function InboxRow({
       {!openRow || inlineApproval ? (
         <View style={{ gap: 6, ...(openRow ? { paddingHorizontal: 12, paddingBottom: 12 } : {}) }}>
           {expanded && card.permission && card.kind === "approval" ? (
-            <Text
-              selectable
-              style={[
-                muted,
-                {
-                  fontFamily: "monospace",
-                  padding: 10,
-                  backgroundColor: theme.colors.surface2,
-                  borderRadius: 6,
-                },
-              ]}
-            >
-              {permissionDetails(card.permission).slice(0, 4000)}
-            </Text>
+            <ApprovalPreview
+              key={revision}
+              theme={theme}
+              compact={compact}
+              permission={card.permission}
+            />
           ) : null}
           {error ? (
             <Text
@@ -285,7 +290,7 @@ export function InboxRow({
                 compact={compact}
                 variant={expanded ? "ghost" : "solid"}
                 icon="ShieldCheck"
-                onPress={() => setExpanded(!expanded)}
+                onPress={() => setExpandedRevision(expanded ? null : revision)}
               >
                 {expanded ? t("hideDetails") : t("reviewRequest")}
               </InboxButton>
