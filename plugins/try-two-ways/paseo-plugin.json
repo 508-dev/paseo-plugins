@@ -1,0 +1,19 @@
+{
+  "id": "try-two-ways",
+  "name": "Try two ways",
+  "description": "Compare two agents starting from the same Git commit",
+  "requirements": {
+    "paseo": ">=0.20.2"
+  },
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--include=dev",
+      "--legacy-peer-deps",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund"
+    ]
+  ]
+}
