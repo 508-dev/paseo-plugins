@@ -31,6 +31,21 @@ export interface PermissionAction {
   variant?: "primary" | "secondary" | "danger";
 }
 
+/** A running agent can have a pending question without a permission attention reason. */
+export function canReceivePrFix(
+  agent: { id: string; hostId: string; status: string; attentionReason: string | null },
+  cards: readonly InboxCard[],
+): boolean {
+  return (
+    (agent.status === "idle" || agent.status === "running") &&
+    agent.attentionReason !== "permission" &&
+    !cards.some(
+      (card) =>
+        card.hostId === agent.hostId && card.agentId === agent.id && card.permission !== null,
+    )
+  );
+}
+
 export function cardsForAgent(
   agent: PaseoAgent,
   location: {
