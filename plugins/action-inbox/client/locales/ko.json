@@ -107,13 +107,12 @@
   "prWatch": "PR 감시",
   "prStopWatch": "감시 중지",
   "prOpenLink": "PR 열기",
-  "prFixHint": "대기 중인 에이전트에 현재 PR 문제를 해결하도록 한 번 요청합니다.",
+  "prFixHint": "현재 PR 문제를 해결하도록 한 번 요청합니다.",
   "prWatchHint": "PR이 변경되면 이 에이전트에 후속 요청을 보냅니다. 기존 문제는 요청을 보내지 않습니다.",
   "prChooseAgent": "작업 공간의 에이전트 선택",
   "prNoAgents": "선택 가능한 작업 공간 에이전트가 없습니다.",
   "prFixAgain": "다시 보내기…",
   "prFixIssues": "해결할 문제: {{issues}}",
-  "prNoIdleAgents": "에이전트가 대기 상태가 되면 수정 요청을 보내세요.",
   "prAgentUnavailable": "사용 불가",
   "prHost": "{{host}}에서",
   "prWatchAnother": "다른 에이전트로 감시",
@@ -122,5 +121,7 @@
   "prStopWatchFor": "{{agent}}의 감시 중지",
   "prUpgradeClient": "다른 호스트의 PR을 보려면 Paseo 클라이언트를 업데이트하세요.",
   "inboxView": "받은 편지함 보기",
-  "resumeWatch": "지금 재개"
+  "resumeWatch": "지금 재개",
+  "prSteer": "에이전트에 지시",
+  "prSteerHint": "공급자가 실행 중 지시를 지원하지 않으면 Paseo가 현재 턴을 교체할 수 있습니다."
 }
