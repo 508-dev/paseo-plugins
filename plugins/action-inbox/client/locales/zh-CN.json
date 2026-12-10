@@ -122,5 +122,13 @@
   "prStopWatchFor": "停止 {{agent}} 的关注",
   "prUpgradeClient": "请更新 Paseo 客户端以查看其他主机的 PR。",
   "inboxView": "收件箱视图",
-  "resumeWatch": "立即恢复"
+  "resumeWatch": "立即恢复",
+  "workingDirectory": "工作目录",
+  "showRaw": "查看原始请求",
+  "hideRaw": "隐藏原始请求",
+  "editFile": "编辑 {{file}}",
+  "didAllow": "已允许",
+  "didDeny": "已拒绝",
+  "didRead": "已标为已读",
+  "didUnread": "已标为未读"
 }

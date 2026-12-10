@@ -3,6 +3,7 @@ import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { describe, expect, it, vi } from "vitest";
 import { inboxPreferences } from "../shared/preferences";
 import {
+  approvalPreviewDetail,
   cardsForAgent,
   directActions,
   filterCards,
@@ -601,4 +602,30 @@ describe("shared inbox observation", () => {
     expect(store.getSnapshot().cards).toEqual([]);
     release();
   });
+});
+
+it("previews complete edits and commands, and falls back for extra or conflicting parameters", () => {
+  const edit = {
+    type: "edit" as const,
+    filePath: "src/app.tsx",
+    unifiedDiff: "@@ -1 +1 @@\n-old\n+new",
+  };
+  expect(approvalPreviewDetail(permission({ input: undefined, detail: edit }))).toEqual(edit);
+  const shell = { type: "shell" as const, command: "npm test", cwd: "/project" };
+  expect(
+    approvalPreviewDetail(
+      permission({ detail: shell, input: { command: "npm test", cwd: "/project" } }),
+    ),
+  ).toEqual(shell);
+  expect(
+    approvalPreviewDetail(permission({ detail: shell, input: { command: "different" } })),
+  ).toBeNull();
+  expect(
+    approvalPreviewDetail(permission({ detail: shell, metadata: { network: true } })),
+  ).toBeNull();
+  expect(
+    approvalPreviewDetail(
+      permission({ detail: { ...edit, oldString: "extra" }, input: undefined }),
+    ),
+  ).toBeNull();
 });

@@ -7,6 +7,26 @@ import { InboxRow } from "./inbox-row";
 import { useInbox } from "./use-inbox";
 
 export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
+  const [receipt, setReceipt] = useState<{
+    label: "didAllow" | "didDeny" | "didRead" | "didUnread";
+    item: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = setTimeout(() => setReceipt(null), 6000);
+    return () => clearTimeout(timer);
+  }, [receipt]);
+  function confirm(card: InboxCard, label: NonNullable<typeof receipt>["label"]) {
+    const detail = card.permission?.detail;
+    const request =
+      detail?.type === "edit"
+        ? detail.filePath.split(/[\\/]/).pop()
+        : card.permission?.description || card.permission?.title;
+    setReceipt({
+      label,
+      item: [card.workspaceName ?? card.agentTitle, request].filter(Boolean).join(" · "),
+    });
+  }
   const inbox = useInbox();
   const preferences = useSettings(inboxPreferences);
   const [approvalStore] = useState(createApprovalStore);
@@ -29,7 +49,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
       ? markRead(preferences.values.readTokens, cards)
       : { ...preferences.values.readTokens };
     if (!value) for (const card of cards) delete next[card.key];
-    await preferences.save({ ...preferences.values, readTokens: next }, preferences.revision);
+    return preferences.save({ ...preferences.values, readTokens: next }, preferences.revision);
   }
 
   function renderAgent(card: InboxCard) {
@@ -41,7 +61,10 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
         tapToOpen={layout.compact || layout.platform === "ios" || layout.platform === "android"}
         unread={readReady ? isUnread(card, read) : null}
         readDisabled={!readReady || preferences.saving}
-        onToggleRead={() => void setRead([card], isUnread(card, read))}
+        onToggleRead={async () => {
+          const value = isUnread(card, read);
+          if (await setRead([card], value)) confirm(card, value ? "didRead" : "didUnread");
+        }}
         onOpen={
           navigation?.openAgent
             ? () => {
@@ -57,6 +80,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
               await respondToCard(card, action, () =>
                 getPaseoClient(card.hostId).agents.ref(card.agentId),
               );
+              confirm(card, action.behavior === "allow" ? "didAllow" : "didDeny");
             } finally {
               await inbox.refresh();
             }
@@ -66,6 +90,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
     );
   }
   return {
+    receipt,
     inbox,
     preferences,
     readReady,

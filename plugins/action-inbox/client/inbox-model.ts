@@ -199,6 +199,30 @@ export function permissionSummary(permission: Permission): string | null {
   return permission.title || null;
 }
 
+export function approvalPreviewDetail(permission: Permission) {
+  const detail = permission.detail;
+  const edit =
+    detail?.type === "edit" &&
+    typeof detail.unifiedDiff === "string" &&
+    detail.unifiedDiff.length > 0;
+  const shell = detail?.type === "shell";
+  // Use the complete provider payload when additional execution parameters would be hidden.
+  const supported =
+    detail &&
+    (edit || shell) &&
+    Object.keys(detail).every((key) =>
+      (edit ? ["type", "filePath", "unifiedDiff"] : ["type", "command", "cwd"]).includes(key),
+    ) &&
+    Object.entries(permission.input ?? {}).every(
+      ([key, value]) => key in detail && value === Reflect.get(detail, key),
+    ) &&
+    Object.keys(permission.metadata ?? {}).every((key) =>
+      ["itemId", "threadId", "turnId"].includes(key),
+    ) &&
+    !permission.suggestions?.length;
+  return supported ? detail : null;
+}
+
 export function permissionDetails(permission: Permission): string {
   const fields = {
     kind: permission.kind,

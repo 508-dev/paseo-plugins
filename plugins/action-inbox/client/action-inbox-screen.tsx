@@ -482,6 +482,24 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           );
         }}
       />
+      {agents.receipt && (
+        <View
+          style={{
+            backgroundColor: theme.colors.surface2,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+          }}
+        >
+          <Text
+            accessibilityLiveRegion="polite"
+            numberOfLines={2}
+            style={{ color: theme.colors.foreground }}
+          >
+            <Text style={{ fontWeight: "600" }}>{t(agents.receipt.label)}</Text> ·{" "}
+            {agents.receipt.item}
+          </Text>
+        </View>
+      )}
       {managed && !selection ? (
         <WatchModal
           {...buttons}
