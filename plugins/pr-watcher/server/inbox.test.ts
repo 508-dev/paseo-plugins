@@ -121,9 +121,20 @@ it("rejects a stale or already resolved pull request and a busy recipient", asyn
   await expect(runCommand(fix, paseo, watcher)).rejects.toThrow(
     "no longer has an actionable issue",
   );
-  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "fix-retries", pullRequests: [] });
-  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("no longer matches");
   expect(send).not.toHaveBeenCalled();
+});
+
+it("sends a fix for the selected PR after the workspace changes branch", async () => {
+  const { paseo, watcher, send } = setup();
+  vi.mocked(readBranch).mockResolvedValue("other");
+  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "other", pullRequests: [] });
+  await runCommand({ ...selection, operation: "fix", messageId: "fix-2" }, paseo, watcher);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
+    messageId: "fix-2",
+    activeTurnBehavior: "steer",
+  });
+  expect(readBranch).not.toHaveBeenCalled();
+  expect(discoverPullRequests).not.toHaveBeenCalled();
 });
 
 it("steers only when confirmed and keeps pending decisions intact", async () => {
