@@ -92,7 +92,6 @@
   "loadingDestinations": "Cargando destinos…",
   "loadDestinationsError": "No se pudieron cargar los destinos.",
   "noDestinations": "No hay destinos que coincidan.",
-  "showMoreDestinations": "Mostrar más",
   "overwriteVariable": "Sobrescribir variable",
   "overwrittenTo": "Se sobrescribió la variable en {{destination}}.",
   "cancelCopy": "Cancelar copia",

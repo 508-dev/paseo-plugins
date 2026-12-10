@@ -88,7 +88,6 @@
   "loadingDestinations": "コピー先を読み込み中…",
   "loadDestinationsError": "コピー先を読み込めませんでした。",
   "noDestinations": "一致するコピー先はありません。",
-  "showMoreDestinations": "もっと表示",
   "overwriteVariable": "変数を上書き",
   "overwrittenTo": "{{destination}} の変数を上書きしました。",
   "cancelCopy": "コピーを中止",

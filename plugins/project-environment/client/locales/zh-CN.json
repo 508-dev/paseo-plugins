@@ -88,7 +88,6 @@
   "loadingDestinations": "正在加载目标…",
   "loadDestinationsError": "无法加载目标。",
   "noDestinations": "没有匹配的目标。",
-  "showMoreDestinations": "显示更多",
   "overwriteVariable": "覆盖变量",
   "overwrittenTo": "已覆盖 {{destination}} 中的变量。",
   "cancelCopy": "取消复制",
