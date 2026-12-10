@@ -27,7 +27,7 @@ import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions
 import { useAgentRows } from "./use-agent-rows";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
-import { filterCards, type InboxCard } from "./inbox-model";
+import { canReceivePrFix, filterCards, type InboxCard } from "./inbox-model";
 
 type CallHost = <C extends PluginRpcContract>(
   id: string,
@@ -502,6 +502,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       {selection ? (
         <RecipientModal
           selection={selection}
+          inboxCards={agents.inbox.cards}
           {...buttons}
           sentBefore={Boolean(sent[prKey(selection.pullRequest)])}
           hostId={selection.pullRequest.hostId}
@@ -728,6 +729,7 @@ function WatchRow({
 
 function RecipientModal({
   selection,
+  inboxCards,
   sentBefore,
   hostId,
   theme,
@@ -736,6 +738,7 @@ function RecipientModal({
   onSubmit,
 }: {
   selection: Selection;
+  inboxCards: readonly InboxCard[];
   sentBefore: boolean;
   hostId: string;
   theme: PluginScreenProps["theme"];
@@ -765,10 +768,7 @@ function RecipientModal({
   const eligible = useAgents({
     hosts: [hostId],
     where: (agent) =>
-      matchesWorkspace(agent) &&
-      (operation === "watch" ||
-        (agent.attentionReason !== "permission" &&
-          (agent.status === "idle" || agent.status === "running"))),
+      matchesWorkspace(agent) && (operation === "watch" || canReceivePrFix(agent, inboxCards)),
   });
   const selectedRef =
     eligible.find((agent) => agent.id === chosen) ??

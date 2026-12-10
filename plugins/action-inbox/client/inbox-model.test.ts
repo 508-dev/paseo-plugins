@@ -3,6 +3,7 @@ import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { describe, expect, it, vi } from "vitest";
 import { inboxPreferences } from "../shared/preferences";
 import {
+  canReceivePrFix,
   cardsForAgent,
   directActions,
   filterCards,
@@ -264,6 +265,27 @@ function permission(overrides: Partial<Permission> = {}): Permission {
     ...overrides,
   } as Permission;
 }
+
+describe("PR fix recipient eligibility", () => {
+  const running = { id: "agent-a", hostId: "host-a", status: "running", attentionReason: null };
+
+  it("blocks a running agent with a pending question even without an attention reason", () => {
+    const cards = cardsForAgent(
+      agent({ status: "running", pendingPermissions: [permission({ kind: "question" })] }),
+      location,
+    );
+    expect(canReceivePrFix(running, cards)).toBe(false);
+    expect(canReceivePrFix({ ...running, id: "agent-b" }, cards)).toBe(true);
+    expect(canReceivePrFix({ ...running, hostId: "host-b" }, cards)).toBe(true);
+    expect(canReceivePrFix(running, [])).toBe(true);
+  });
+
+  it("keeps the status and permission attention checks", () => {
+    expect(canReceivePrFix({ ...running, status: "idle" }, [])).toBe(true);
+    expect(canReceivePrFix({ ...running, status: "error" }, [])).toBe(false);
+    expect(canReceivePrFix({ ...running, attentionReason: "permission" }, [])).toBe(false);
+  });
+});
 
 describe("cross-host inbox classification", () => {
   it("shows individual questions and approvals before a generic attention item", () => {
