@@ -90,7 +90,6 @@
   "loadingDestinations": "Loading destinations…",
   "loadDestinationsError": "Could not load destinations.",
   "noDestinations": "No matching destinations.",
-  "showMoreDestinations": "Show more",
   "overwriteVariable": "Overwrite variable",
   "overwrittenTo": "Overwrote the variable in {{destination}}.",
   "cancelCopy": "Cancel copy",
