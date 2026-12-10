@@ -75,19 +75,18 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
 
     const revision = Symbol();
     feed.revision = revision;
+    feed.invalidated = false;
     const task = (async () => {
-      for (;;) {
-        feed.invalidated = false;
-        const request = (async () => loadHost(feed.host))();
-        const [result] = await Promise.allSettled([request]);
-        if (!retained() || feed.revision !== revision) return;
-        // A decision can arrive after the in-flight list took its snapshot.
-        if (feed.invalidated) continue;
-        feed.result = result;
-        feed.pending = undefined;
-        publish();
-        return;
-      }
+      const request = (async () => loadHost(feed.host))();
+      const [result] = await Promise.allSettled([request]);
+      if (!retained() || feed.revision !== revision) return;
+      const reread = feed.invalidated;
+      feed.result = result;
+      feed.pending = undefined;
+      publish();
+      // A decision may have arrived after the read took its snapshot.
+      // Let callers finish while a follow-up reconciles that decision.
+      if (reread && feed.revision === revision) void refreshHost(feed, "event");
     })();
     feed.pending = task;
     publish();

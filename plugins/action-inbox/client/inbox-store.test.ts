@@ -60,6 +60,36 @@ it("rereads only the reporting host and coalesces events during an in-flight rea
   expect(stop).toHaveBeenCalledTimes(2);
 });
 
+it("publishes completed reads and releases refresh callers during repeated invalidations", async () => {
+  let invalidate!: () => void;
+  let finish!: (result: Awaited<ReturnType<LoadHost>>) => void;
+  const load = vi.fn<LoadHost>(() => new Promise((resolve) => (finish = resolve)));
+  const store = createInboxStore(load, (_id, notify) => {
+    invalidate = notify;
+    return undefined;
+  });
+  const release = store.retain([alpha]);
+  try {
+    const refresh = store.refresh(true);
+    invalidate();
+    finish({ ...empty, cards: [decision] });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+    expect(store.getSnapshot()).toMatchObject({ cards: [decision], refreshing: true });
+    await refresh;
+
+    invalidate();
+    finish(empty);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(4));
+    expect(store.getSnapshot()).toMatchObject({ cards: [], refreshing: true });
+
+    finish(empty);
+    await store.refresh();
+    expect(store.getSnapshot().refreshing).toBe(false);
+  } finally {
+    release();
+  }
+});
+
 it("recreates only the disconnected host's observation and ignores the retired callback", async () => {
   const invalidate = new Map<string, () => void>();
   const stop = vi.fn();
