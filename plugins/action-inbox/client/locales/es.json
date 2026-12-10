@@ -117,13 +117,12 @@
   "prWatch": "Seguir PR",
   "prStopWatch": "Dejar de seguir",
   "prOpenLink": "Abrir PR",
-  "prFixHint": "Envía una solicitud a un agente disponible para corregir los problemas actuales.",
+  "prFixHint": "Envía una solicitud para corregir los problemas actuales del PR.",
   "prWatchHint": "Envía avisos a este agente cuando cambie la PR. Los problemas actuales no generan avisos.",
   "prChooseAgent": "Elige el agente del espacio de trabajo",
   "prNoAgents": "No hay agentes elegibles en el espacio de trabajo.",
   "prFixAgain": "Volver a enviar…",
   "prFixIssues": "Problemas que se deben resolver: {{issues}}",
-  "prNoIdleAgents": "Espera a que un agente esté inactivo antes de enviar la solicitud.",
   "prAgentUnavailable": "No disponible",
   "prHost": "En {{host}}",
   "prWatchAnother": "Seguir con otro agente",
@@ -132,5 +131,7 @@
   "prStopWatchFor": "Dejar de seguir con {{agent}}",
   "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts.",
   "inboxView": "Vista de la bandeja",
-  "resumeWatch": "Reanudar ahora"
+  "resumeWatch": "Reanudar ahora",
+  "prSteer": "Redirigir agente",
+  "prSteerHint": "Paseo puede reemplazar el turno activo si el proveedor no admite la redirección."
 }

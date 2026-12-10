@@ -107,13 +107,12 @@
   "prWatch": "关注 PR",
   "prStopWatch": "停止关注",
   "prOpenLink": "打开 PR",
-  "prFixHint": "向空闲代理发送一次请求，以处理当前 PR 的问题。",
+  "prFixHint": "发送一次请求以处理当前 PR 的问题。",
   "prWatchHint": "PR 发生变化时向此代理发送后续请求。当前问题不会触发后续请求。",
   "prChooseAgent": "选择工作区代理",
   "prNoAgents": "没有可用的工作区代理。",
   "prFixAgain": "重新发送…",
   "prFixIssues": "需要解决的问题：{{issues}}",
-  "prNoIdleAgents": "请等到有空闲的代理后再发送修复请求。",
   "prAgentUnavailable": "不可用",
   "prHost": "主机：{{host}}",
   "prWatchAnother": "使用其他代理关注",
@@ -122,5 +121,7 @@
   "prStopWatchFor": "停止 {{agent}} 的关注",
   "prUpgradeClient": "请更新 Paseo 客户端以查看其他主机的 PR。",
   "inboxView": "收件箱视图",
-  "resumeWatch": "立即恢复"
+  "resumeWatch": "立即恢复",
+  "prSteer": "引导代理",
+  "prSteerHint": "如果提供商不支持引导，Paseo 可能会替换当前轮次。"
 }

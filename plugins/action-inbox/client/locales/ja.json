@@ -107,13 +107,12 @@
   "prWatch": "PR を監視",
   "prStopWatch": "監視を停止",
   "prOpenLink": "PR を開く",
-  "prFixHint": "待機中のエージェントに、現在の PR の問題について一度だけ修正を依頼します。",
+  "prFixHint": "現在の PR の問題について一度だけ修正を依頼します。",
   "prWatchHint": "PR に変更があるとこのエージェントに通知します。既存の問題については通知しません。",
   "prChooseAgent": "ワークスペースのエージェントを選択",
   "prNoAgents": "選択できるエージェントがいません。",
   "prFixAgain": "もう一度送信…",
   "prFixIssues": "修正対象: {{issues}}",
-  "prNoIdleAgents": "エージェントが待機状態になってから修正を依頼してください。",
   "prAgentUnavailable": "利用不可",
   "prHost": "{{host}} 上",
   "prWatchAnother": "別のエージェントで監視",
@@ -122,5 +121,7 @@
   "prStopWatchFor": "{{agent}} の監視を停止",
   "prUpgradeClient": "他のホストの PR を表示するには Paseo クライアントを更新してください。",
   "inboxView": "受信トレイの表示",
-  "resumeWatch": "今すぐ再開"
+  "resumeWatch": "今すぐ再開",
+  "prSteer": "エージェントに指示",
+  "prSteerHint": "プロバイダーが実行中のターンへの指示に対応していない場合、Paseo はターンを置き換えることがあります。"
 }

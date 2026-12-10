@@ -107,13 +107,12 @@
   "prWatch": "追蹤 PR",
   "prStopWatch": "停止追蹤",
   "prOpenLink": "開啟 PR",
-  "prFixHint": "向閒置代理程式傳送一次要求，以處理目前 PR 的問題。",
+  "prFixHint": "傳送一次要求以處理目前 PR 的問題。",
   "prWatchHint": "PR 有變更時向此代理程式傳送後續要求。現有問題不會觸發後續要求。",
   "prChooseAgent": "選擇工作區代理程式",
   "prNoAgents": "沒有可用的工作區代理程式。",
   "prFixAgain": "重新傳送…",
   "prFixIssues": "需要解決的問題：{{issues}}",
-  "prNoIdleAgents": "請等到有閒置的代理程式後再傳送修正請求。",
   "prAgentUnavailable": "無法使用",
   "prHost": "主機：{{host}}",
   "prWatchAnother": "使用其他代理程式追蹤",
@@ -122,5 +121,7 @@
   "prStopWatchFor": "停止 {{agent}} 的追蹤",
   "prUpgradeClient": "請更新 Paseo 用戶端以查看其他主機的 PR。",
   "inboxView": "收件匣檢視",
-  "resumeWatch": "立即恢復"
+  "resumeWatch": "立即恢復",
+  "prSteer": "引導代理程式",
+  "prSteerHint": "如果供應商不支援引導，Paseo 可能會替換目前的回合。"
 }
