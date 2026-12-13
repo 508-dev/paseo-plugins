@@ -1,4 +1,8 @@
-import { execFile } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import { briefingProviders } from "./briefing-providers";
 import type { z } from "zod";
 import { briefingInput, highlights } from "../shared/briefing";
 
@@ -18,52 +22,81 @@ export function parseHighlights(text: string, count: number) {
   return entries;
 }
 
-function infer(input: Input): Promise<ReturnType<typeof parseHighlights>> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "claude",
-      [
-        "-p",
-        "--model",
-        "haiku",
-        "--safe-mode",
-        "--tools",
-        "",
-        "--strict-mcp-config",
-        "--no-session-persistence",
-        "--output-format",
-        "text",
-        "--max-budget-usd",
-        "0.05",
-        "--system-prompt",
-        prompt,
-      ],
-      { cwd: "/", timeout: 30000, killSignal: "SIGKILL", maxBuffer: 32768 },
-      (err, stdout) => {
-        try {
-          if (err) throw err;
-          resolve(parseHighlights(stdout, input.items.length));
-        } catch {
-          reject(new Error("Claude briefing unavailable"));
-        }
-      },
-    );
-    child.stdin?.on("error", () => {}); // execFile reports early process exits.
-    child.stdin?.end(JSON.stringify(input));
-  });
+async function infer(input: Input, { paseo }: PluginHandlerContext) {
+  const cwd = join(
+    process.env.PASEO_HOME || join(homedir(), ".paseo"),
+    "plugins",
+    "action-inbox-briefing",
+  );
+  await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const [catalog, preferences] = await Promise.all([
+    paseo.providers.snapshot({ cwd }),
+    paseo.config
+      .get()
+      .then(({ config }) => config.metadataGeneration.providers)
+      .catch(() => []),
+  ]);
+  let choices = briefingProviders(catalog.entries, preferences);
+  if (
+    !choices.length &&
+    (!catalog.entries.length || catalog.entries.some((e) => e.enabled && e.status === "loading"))
+  ) {
+    const ready = await paseo.providers.waitForReady({ cwd, timeoutMs: 5000 });
+    choices = briefingProviders(ready.entries, preferences);
+  }
+  for (const choice of choices.slice(0, 2)) {
+    const provider = choice.provider + "/" + choice.model;
+    const agent = await paseo.agents
+      .create({
+        cwd,
+        background: true,
+        autoArchive: true,
+        title: "Action Inbox briefing",
+        config: {
+          provider,
+          modeId: choice.modeId,
+          thinkingOptionId: choice.thinkingOptionId,
+          systemPrompt: prompt + " Answer only from the supplied metadata. Never use tools.",
+          mcpServers: {},
+          toolPolicy: { preapproved: [] },
+        },
+        prompt: JSON.stringify(input),
+      })
+      .catch(() => null);
+    if (!agent) continue;
+    try {
+      const result = await agent.waitForFinish(25000);
+      if (result.status === "idle" && result.lastMessage)
+        return { model: provider, picks: parseHighlights(result.lastMessage, input.items.length) };
+    } catch {
+      // Try one alternate if the provider fails or returns invalid references.
+    } finally {
+      await agent.archive();
+    }
+  }
+  throw new Error("No available briefing model completed the request");
 }
 
 // Share identical requests between clients, and bound usage on the daemon.
-let previous: { key: string; result: ReturnType<typeof infer>; time: number } | undefined;
-export function brief(input: Input) {
+let previous:
+  | { key: string; result: ReturnType<typeof infer>; time: number; pending: boolean }
+  | undefined;
+export function brief(input: Input, context: PluginHandlerContext) {
   const key = JSON.stringify(input);
   const age = Date.now() - (previous?.time ?? 0);
-  if (previous && previous.key === key && age < 300000) return previous.result;
-  if (previous && age < 30000) throw new Error("Briefing rate limit reached");
-  previous = { key, result: infer(input), time: Date.now() };
+  if (previous && previous.key === key && (previous.pending || age < 300000))
+    return previous.result;
+  if (previous && (previous.pending || age < 30000)) throw new Error("Briefing rate limit reached");
+  previous = { key, result: infer(input, context), time: Date.now(), pending: true };
   const current = previous;
-  void current.result.catch(() => {
-    if (previous === current) current.key = "";
-  });
+  void current.result.then(
+    () => {
+      current.pending = false;
+    },
+    () => {
+      current.pending = false;
+      current.key = "";
+    },
+  );
   return current.result;
 }

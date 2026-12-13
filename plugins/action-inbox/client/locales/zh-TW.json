@@ -135,11 +135,11 @@
   "briefHeading": "優先事項",
   "briefWaiting_one": "有一項決定等你處理。",
   "briefWaiting_other": "有 {{count, number}} 項決定等你處理。",
-  "briefDisclosure": "在 {{host}} 上使用 Claude 為最多 12 個可見項目排序。會傳送工作區名稱、標題和狀態，並使用 Claude 配額。",
+  "briefDisclosure": "使用 {{host}} 上的供應商根據可見工作區名稱、標題和狀態排序。會使用供應商配額。",
   "briefGenerate": "分析優先事項",
   "briefGenerating": "正在確認優先事項…",
-  "briefFailed": "Claude 暫時無法使用。你仍可查看項目，或稍後重試。",
+  "briefFailed": "AI 優先事項暫時無法使用。仍可檢視上方項目。",
   "briefBack": "返回所有優先事項",
-  "briefAttribution": "由 Claude Haiku 選擇",
+  "briefAttribution": "由 {{model}} 選擇",
   "briefAuto": "開啟時用 AI 排序"
 }

@@ -135,11 +135,11 @@
   "briefHeading": "优先事项",
   "briefWaiting_one": "有一项决定等你处理。",
   "briefWaiting_other": "有 {{count, number}} 项决定等你处理。",
-  "briefDisclosure": "在 {{host}} 上使用 Claude 为最多 12 个可见项目排序。将发送工作区名、标题和状态，并消耗 Claude 配额。",
+  "briefDisclosure": "使用 {{host}} 上的提供商根据可见工作区名称、标题和状态排序。消耗提供商配额。",
   "briefGenerate": "分析优先事项",
   "briefGenerating": "正在确定优先事项…",
-  "briefFailed": "Claude 暂不可用。你仍可查看项目，或稍后重试。",
+  "briefFailed": "AI 优先事项暂不可用。仍可查看上方项目。",
   "briefBack": "返回全部优先事项",
-  "briefAttribution": "由 Claude Haiku 选择",
+  "briefAttribution": "由 {{model}} 选择",
   "briefAuto": "打开时用 AI 排序"
 }

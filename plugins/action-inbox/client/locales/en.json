@@ -140,11 +140,11 @@
   "briefHeading": "Your priorities",
   "briefWaiting_one": "One decision is waiting for you.",
   "briefWaiting_other": "{{count, number}} decisions are waiting for you.",
-  "briefDisclosure": "Ask Claude on {{host}} to rank up to 12 visible items. Sends workspace and item titles and status. Uses Claude quota.",
+  "briefDisclosure": "Ranks visible workspace names, titles and status using a provider on {{host}}. Uses provider quota.",
   "briefGenerate": "Find priorities",
   "briefGenerating": "Finding priorities…",
-  "briefFailed": "Claude is unavailable. You can still review the items above or try again shortly.",
+  "briefFailed": "AI priorities are unavailable. You can still review the items above.",
   "briefBack": "Back to all priorities",
-  "briefAttribution": "Selected by Claude Haiku",
+  "briefAttribution": "Selected by {{model}}",
   "briefAuto": "Prioritize with AI on open"
 }

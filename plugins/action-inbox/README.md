@@ -102,10 +102,10 @@ The lockfile pins development dependencies. The plugin has no daemon-side networ
 
 ### Priority briefing
 
-**Needs attention** shows the pending decision count and links to individual inbox cards. Enable **Prioritize with AI on open** on this device to ask Claude to pick up to three highlights and explain each in one sentence. Opening a highlight shows its existing card, including the usual approval or PR controls.
+**Needs attention** automatically highlights up to three items on opening. Tap a highlight to review its original inbox card. Turn off **Prioritize with AI on open** on any device to keep the plain decision list.
 
-Generation runs once when the foreground Needs attention view loads with visible items, or when switching host filters. Background polling and badge updates never start inference. Changed entries lose stale highlights and can be reprioritized manually. It requires a signed-in Claude CLI on the selected Paseo host. That host sends up to twelve visible items’ workspace or repository names, agent or PR titles, and status categories to Claude. The plugin omits transcripts, permission payloads, commands, and diffs from the model input. A title can itself contain sensitive information. Host filters apply before selection.
+Once the foreground view loads, the plugin sends up to twelve visible workspace or repository names, agent or PR titles, and status categories to the selected host’s Paseo provider. Host filters apply first. A background agent runs in a dedicated briefing directory and is archived after use. Provider quota or charges depend on the host account. The attribution shows the provider and model that answered.
 
-Each call uses Claude Code’s rolling `haiku` model alias, which follows the host provider’s Haiku updates, with a $0.05 CLI budget and a 30-second timeout. Claude subscription limits or API charges depend on the host’s authentication. The host reuses the most recent identical briefing for five minutes and starts at most one request every thirty seconds. The ordinary inbox remains usable during generation or if Claude is unavailable.
+Action Inbox honors available models in the host’s metadata-generation preferences first. Otherwise it selects a lightweight model from the current enabled provider catalog, including Terra, Haiku, Flash and Mini families. If generation fails it can try one alternative. Sidebar badges and background polls never start generation. Reopening the same briefing within five minutes reuses the most recent result.
 
-<img src="docs/screenshots/priority-briefing.png" alt="Generated Haiku briefing with links to a pending Storefront approval and a failing payments PR" width="390">
+<img src="docs/screenshots/priority-briefing.png" alt="Generated AI briefing with links to a pending Storefront approval and a failing payments PR" width="390">

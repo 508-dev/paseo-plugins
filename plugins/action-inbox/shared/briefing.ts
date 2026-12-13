@@ -29,5 +29,5 @@ export const highlights = z
 export const generateBriefing = defineRpc({
   name: "briefing.generate",
   input: briefingInput,
-  output: highlights,
+  output: z.object({ model: z.string(), picks: highlights }),
 });

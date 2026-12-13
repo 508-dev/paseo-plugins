@@ -1,3 +1,4 @@
+import { briefingProviders } from "../server/briefing-providers";
 import { candidates, facts } from "./briefing-model";
 import type { ActionRow } from "./next-actions";
 import { describe, expect, it } from "vitest";
@@ -42,5 +43,40 @@ it("includes the oldest pending decisions and reserves space for other work", ()
     state: "approval",
     title: "Deploy",
     workspace: "Demo",
+  });
+});
+
+describe("briefing provider selection", () => {
+  const entry = (provider: string, ids: string[]) => ({
+    provider,
+    status: "ready" as const,
+    enabled: true,
+    models: ids.map((id) => ({ provider, id, label: id })),
+  });
+  const terra = entry("codex", ["gpt-6.1-terra", "gpt-6.10-terra", "gpt-premium"]);
+  const flash = entry("custom-gateway", ["gemini-3-flash"]);
+  const haiku = entry("claude", ["claude-haiku-5-5"]);
+  it("discovers current lightweight models across providers and skips unavailable hosts' models", () => {
+    const entries = [
+      terra,
+      flash,
+      { ...haiku, enabled: false },
+      { ...haiku, status: "error" as const },
+    ];
+    expect(briefingProviders(entries, []).map((c) => [c.provider, c.model])).toEqual([
+      ["codex", "gpt-6.10-terra"],
+      ["custom-gateway", "gemini-3-flash"],
+    ]);
+  });
+  it("honors a configured model ahead of detected defaults, skipping stale preferences", () => {
+    const prefs = [
+      { provider: "unknown" },
+      { provider: "codex", model: "gone" },
+      { provider: "custom-gateway", model: "gemini-3-flash" },
+    ];
+    expect(briefingProviders([haiku, flash], prefs).map((c) => c.model)).toEqual([
+      "gemini-3-flash",
+      "claude-haiku-5-5",
+    ]);
   });
 });

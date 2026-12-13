@@ -145,11 +145,11 @@
   "briefHeading": "Tus prioridades",
   "briefWaiting_one": "Tienes una decisión pendiente.",
   "briefWaiting_other": "Tienes {{count, number}} decisiones pendientes.",
-  "briefDisclosure": "Claude en {{host}} puede priorizar hasta 12 elementos visibles. Envía títulos, espacios de trabajo y estados. Consume cuota de Claude.",
+  "briefDisclosure": "Prioriza nombres de espacios, títulos y estados con un proveedor de {{host}}. Consume cuota.",
   "briefGenerate": "Buscar prioridades",
   "briefGenerating": "Buscando prioridades…",
-  "briefFailed": "Claude no está disponible. Puedes revisar los elementos o volver a intentarlo.",
+  "briefFailed": "Las prioridades de IA no están disponibles. Puedes revisar los elementos.",
   "briefBack": "Volver a las prioridades",
-  "briefAttribution": "Selección de Claude Haiku",
+  "briefAttribution": "Selección de {{model}}",
   "briefAuto": "Priorizar con IA al abrir"
 }

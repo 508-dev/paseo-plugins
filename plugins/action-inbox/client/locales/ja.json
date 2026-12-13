@@ -135,11 +135,11 @@
   "briefHeading": "優先項目",
   "briefWaiting_one": "判断待ちが1件あります。",
   "briefWaiting_other": "判断待ちが{{count, number}}件あります。",
-  "briefDisclosure": "{{host}} の Claude に表示中の最大12件の優先順位を依頼します。ワークスペース名、件名、状態を送信し、Claude の利用枠を消費します。",
+  "briefDisclosure": "{{host}} のプロバイダーが表示中のワークスペース名、件名、状態から選択します。利用枠を消費します。",
   "briefGenerate": "優先順位を付ける",
   "briefGenerating": "優先順位を確認中…",
-  "briefFailed": "Claude を利用できません。項目を確認するか、後でもう一度お試しください。",
+  "briefFailed": "AI の優先順位を利用できません。項目は引き続き確認できます。",
   "briefBack": "優先項目一覧に戻る",
-  "briefAttribution": "Claude Haiku による選択",
+  "briefAttribution": "{{model}} による選択",
   "briefAuto": "開いたときに AI で優先順位を付ける"
 }

@@ -37,6 +37,7 @@ export function PriorityBriefing({
   const [response, setResponse] = useState<{
     key: string;
     picks?: { index: number; sentence: string }[];
+    model?: string;
     failed?: boolean;
   }>();
   const [pending, setPending] = useState(false);
@@ -49,7 +50,7 @@ export function PriorityBriefing({
     const snapshot = request.current;
     setPending(true);
     try {
-      setResponse({ key: snapshot.key, picks: await snapshot.generate(snapshot.input) });
+      setResponse({ key: snapshot.key, ...(await snapshot.generate(snapshot.input)) });
     } catch {
       setResponse({ key: snapshot.key, failed: true });
     } finally {
@@ -151,7 +152,7 @@ export function PriorityBriefing({
       </View>
       {current?.picks && (
         <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
-          {t("briefAttribution")}
+          {t("briefAttribution", { model: current.model ?? "" })}
         </Text>
       )}
     </View>
