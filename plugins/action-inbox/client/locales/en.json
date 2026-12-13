@@ -140,11 +140,12 @@
   "briefHeading": "Your priorities",
   "briefWaiting_one": "One decision is waiting for you.",
   "briefWaiting_other": "{{count, number}} decisions are waiting for you.",
-  "briefDisclosure": "Ranks visible workspace names, titles and status using a provider on {{host}}. Uses provider quota.",
+  "briefDisclosure": "For AI priorities, send up to 12 visible items’ workspace names, titles and statuses to the model provider via {{host}}. Provider quota applies.",
   "briefGenerate": "Find priorities",
   "briefGenerating": "Finding priorities…",
   "briefFailed": "AI priorities are unavailable. You can still review the items above.",
   "briefBack": "Back to all priorities",
   "briefAttribution": "Selected by {{model}}",
-  "briefAuto": "Prioritize with AI on open"
+  "briefAuto": "Prioritize with AI on open",
+  "briefDisclosureAll": "Send up to 12 visible items from across your hosts to {{host}}. Its model provider receives workspace names, titles and statuses and uses provider quota."
 }

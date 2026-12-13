@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, Text, View } from "react-native";
-import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { generateBriefing } from "../shared/briefing";
+import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
+import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import type { generateBriefing } from "../shared/briefing";
 import type { ActionRow } from "./next-actions";
 import { messages } from "./messages";
 import { InboxButton, InboxSwitch } from "./inbox-controls";
@@ -11,6 +12,8 @@ import { candidates, decision, facts } from "./briefing-model";
 export function PriorityBriefing({
   rows,
   hostName,
+  allHosts,
+  generate,
   enabled,
   ready,
   saving,
@@ -21,6 +24,8 @@ export function PriorityBriefing({
 }: {
   rows: ActionRow[];
   hostName: string;
+  allHosts: boolean;
+  generate(input: RpcInput<typeof generateBriefing>): Promise<RpcOutput<typeof generateBriefing>>;
   enabled: boolean;
   ready: boolean;
   saving: boolean;
@@ -30,7 +35,6 @@ export function PriorityBriefing({
   focus(key: string): void;
 }) {
   const { t, locale } = useTranslation(messages);
-  const generate = useRpc(generateBriefing);
   const items = candidates(rows);
   const input = { locale, items: items.map(facts) };
   const key = JSON.stringify([hostName, items.map((r) => r.key), input]);
@@ -41,20 +45,24 @@ export function PriorityBriefing({
     failed?: boolean;
   }>();
   const [pending, setPending] = useState(false);
-  const current = enabled && response?.key === key ? response : undefined;
+  const current = response?.key === key ? response : undefined;
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const attempted = useRef(false);
   const request = useRef({ key, input, generate });
   request.current = { key, input, generate };
+  const sequence = useRef(0);
   async function run() {
+    const id = ++sequence.current;
+    attempted.current = true;
     const snapshot = request.current;
     setPending(true);
     try {
-      setResponse({ key: snapshot.key, ...(await snapshot.generate(snapshot.input)) });
+      const result = await snapshot.generate(snapshot.input);
+      if (id === sequence.current) setResponse({ key: snapshot.key, ...result });
     } catch {
-      setResponse({ key: snapshot.key, failed: true });
+      if (id === sequence.current) setResponse({ key: snapshot.key, failed: true });
     } finally {
-      setPending(false);
+      if (id === sequence.current) setPending(false);
     }
   }
   useEffect(() => {
@@ -68,8 +76,7 @@ export function PriorityBriefing({
     }
     if (!foreground || !ready || !items.length || attempted.current) return;
     const timer = setTimeout(() => {
-      attempted.current = true;
-      void run();
+      if (!attempted.current) void run();
     }, 500);
     return () => clearTimeout(timer);
   }, [enabled, foreground, ready, key, items.length]);
@@ -129,6 +136,9 @@ export function PriorityBriefing({
         </Text>
       )}
       <View style={{ alignItems: "flex-start" }}>
+        <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
+          {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
+        </Text>
         <InboxSwitch
           {...buttons}
           label={t("briefAuto")}
@@ -136,16 +146,16 @@ export function PriorityBriefing({
           disabled={saving}
           onValueChange={toggle}
         />
-        {!enabled && (
-          <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
-            {t("briefDisclosure", { host: hostName })}
-          </Text>
-        )}
-        {pending && enabled && (
+        {pending && (
           <Text style={{ color: theme.colors.foregroundMuted }}>{t("briefGenerating")}</Text>
         )}
-        {enabled && attempted.current && !pending && !current?.picks && (
-          <InboxButton {...buttons} onPress={() => void run()}>
+        {!current?.picks && (
+          <InboxButton
+            {...buttons}
+            variant="outline"
+            disabled={pending || !ready || !foreground}
+            onPress={() => void run()}
+          >
             {t("briefGenerate")}
           </InboxButton>
         )}

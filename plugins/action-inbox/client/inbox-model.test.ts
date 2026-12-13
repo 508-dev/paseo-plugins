@@ -422,15 +422,15 @@ describe("direct permission actions", () => {
 describe("inbox read state and filters", () => {
   it("defaults to hiding failures for existing preferences and preserves read markers", () => {
     const readTokens = { "existing-card": "existing-token" };
-    expect(inboxPreferences.schema.parse({ readTokens })).toEqual({
+    expect(inboxPreferences.schema.parse({ readTokens, autoBriefing: true })).toEqual({
       readTokens,
-      autoBriefing: true,
+      briefingScopes: {},
       showFailures: false,
       showSubagents: false,
     });
     expect(inboxPreferences.schema.parse({ readTokens, showFailures: true })).toEqual({
       readTokens,
-      autoBriefing: true,
+      briefingScopes: {},
       showFailures: true,
       showSubagents: false,
     });

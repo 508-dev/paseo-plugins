@@ -102,10 +102,10 @@ The lockfile pins development dependencies. The plugin has no daemon-side networ
 
 ### Priority briefing
 
-**Needs attention** automatically highlights up to three items on opening. Tap a highlight to review its original inbox card. Turn off **Prioritize with AI on open** on any device to keep the plain decision list.
+**Find priorities** sends a single request. **Prioritize with AI on open** separately enables automatic sharing on this device for the current host filter. It starts off, including for users of earlier previews. The notice above both controls identifies what is shared and where. Background polling and sidebar badges never start a briefing.
 
-Once the foreground view loads, the plugin sends up to twelve visible workspace or repository names, agent or PR titles, and status categories to the selected host’s Paseo provider. Host filters apply first. A background agent runs in a dedicated briefing directory and is archived after use. Provider quota or charges depend on the host account. The attribution shows the provider and model that answered.
+With one host selected, its visible items go to that host for generation. With **All hosts**, up to twelve visible items from connected hosts go to the host shown in the screen header. That host sends workspace or repository names, titles and status categories to a model provider. Provider quota applies. Clients without remote RPC support cannot generate on a different host.
 
-Action Inbox honors available models in the host’s metadata-generation preferences first. Otherwise it selects a lightweight model from the current enabled provider catalog, including Terra, Haiku, Flash and Mini families. If generation fails it can try one alternative. Sidebar badges and background polls never start generation. Reopening the same briefing within five minutes reuses the most recent result.
+The host uses Paseo’s catalog and metadata-generation preferences to select an eligible model. The current tool-free runners use the host’s Claude CLI (with safe mode, an empty tool set and strict MCP configuration) or Pi CLI (with tools and extensions disabled). The CLI must support all isolation flags. Native Codex and other agent-only runners are skipped. The plain inbox is available if neither runner can generate. Distinct filters can generate concurrently, and matching results are reused for five minutes.
 
-<img src="docs/screenshots/priority-briefing.png" alt="Generated AI briefing with links to a pending Storefront approval and a failing payments PR" width="390">
+<img src="docs/screenshots/priority-briefing.png" alt="Manual generation and automatic sharing controls with a host-specific disclosure" width="390">

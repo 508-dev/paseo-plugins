@@ -1,6 +1,5 @@
-import { mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { briefingProviders } from "./briefing-providers";
 import type { z } from "zod";
@@ -22,13 +21,65 @@ export function parseHighlights(text: string, count: number) {
   return entries;
 }
 
+// Only accept backends with an explicit, empty tool set. The generic agent
+// permission API in our minimum SDK cannot disable provider-native tools.
+export function briefingCommand(provider: string, model: string) {
+  if (provider === "claude")
+    return {
+      file: "claude",
+      args: [
+        "-p",
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--model",
+        model,
+        "--system-prompt",
+        prompt,
+      ],
+    };
+  if (provider === "pi")
+    return {
+      file: "pi",
+      args: [
+        "-p",
+        "--no-tools",
+        "--no-extensions",
+        "--no-skills",
+        "--no-context-files",
+        "--no-prompt-templates",
+        "--no-session",
+        "--model",
+        model,
+        "--system-prompt",
+        prompt,
+      ],
+    };
+  return null;
+}
+
+function generate(command: NonNullable<ReturnType<typeof briefingCommand>>, input: Input) {
+  return new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      command.file,
+      command.args,
+      { cwd: tmpdir(), timeout: 25000, killSignal: "SIGKILL", maxBuffer: 32768 },
+      (error, stdout) => {
+        if (error) reject(new Error("Tool-free generation unavailable"));
+        else resolve(stdout);
+      },
+    );
+    child.stdin?.on("error", () => {}); // An early exit is reported by execFile.
+    child.stdin?.end(JSON.stringify(input));
+  });
+}
+
 async function infer(input: Input, { paseo }: PluginHandlerContext) {
-  const cwd = join(
-    process.env.PASEO_HOME || join(homedir(), ".paseo"),
-    "plugins",
-    "action-inbox-briefing",
-  );
-  await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const cwd = tmpdir();
   const [catalog, preferences] = await Promise.all([
     paseo.providers.snapshot({ cwd }),
     paseo.config
@@ -36,67 +87,53 @@ async function infer(input: Input, { paseo }: PluginHandlerContext) {
       .then(({ config }) => config.metadataGeneration.providers)
       .catch(() => []),
   ]);
-  let choices = briefingProviders(catalog.entries, preferences);
+  const eligible = (entries: typeof catalog.entries) =>
+    briefingProviders(
+      entries.filter((e) => e.provider === "claude" || e.provider === "pi"),
+      preferences,
+    );
+  let choices = eligible(catalog.entries);
   if (
     !choices.length &&
     (!catalog.entries.length || catalog.entries.some((e) => e.enabled && e.status === "loading"))
   ) {
     const ready = await paseo.providers.waitForReady({ cwd, timeoutMs: 5000 });
-    choices = briefingProviders(ready.entries, preferences);
+    choices = eligible(ready.entries);
   }
-  for (const choice of choices.slice(0, 2)) {
-    const provider = choice.provider + "/" + choice.model;
-    const agent = await paseo.agents
-      .create({
-        cwd,
-        background: true,
-        autoArchive: true,
-        title: "Action Inbox briefing",
-        config: {
-          provider,
-          modeId: choice.modeId,
-          thinkingOptionId: choice.thinkingOptionId,
-          systemPrompt: prompt + " Answer only from the supplied metadata. Never use tools.",
-          mcpServers: {},
-          toolPolicy: { preapproved: [] },
-        },
-        prompt: JSON.stringify(input),
-      })
-      .catch(() => null);
-    if (!agent) continue;
+  const supported = choices.flatMap(({ provider, model }) => {
+    const command = briefingCommand(provider, model);
+    return command ? [{ command, model: provider + "/" + model }] : [];
+  });
+  for (const { command, model } of supported.slice(0, 2)) {
     try {
-      const result = await agent.waitForFinish(25000);
-      if (result.status === "idle" && result.lastMessage)
-        return { model: provider, picks: parseHighlights(result.lastMessage, input.items.length) };
+      return { model, picks: parseHighlights(await generate(command, input), input.items.length) };
     } catch {
-      // Try one alternate if the provider fails or returns invalid references.
-    } finally {
-      await agent.archive();
+      /* Try one other tool-free model. */
     }
   }
-  throw new Error("No available briefing model completed the request");
+  throw new Error("No available tool-free briefing model completed the request");
 }
 
-// Share identical requests between clients, and bound usage on the daemon.
-let previous:
-  | { key: string; result: ReturnType<typeof infer>; time: number; pending: boolean }
-  | undefined;
-export function brief(input: Input, context: PluginHandlerContext) {
-  const key = JSON.stringify(input);
-  const age = Date.now() - (previous?.time ?? 0);
-  if (previous && previous.key === key && (previous.pending || age < 300000))
-    return previous.result;
-  if (previous && (previous.pending || age < 30000)) throw new Error("Briefing rate limit reached");
-  previous = { key, result: infer(input, context), time: Date.now(), pending: true };
-  const current = previous;
-  void current.result.then(
-    () => {
-      current.pending = false;
-    },
-    () => {
-      current.pending = false;
-      current.key = "";
-    },
-  );
-  return current.result;
+// Different filters can overlap. Share identical work and cap simultaneous calls.
+export function createBriefingHandler(generateBrief = infer) {
+  const pending = new Map<string, ReturnType<typeof infer>>();
+  const cache = new Map<string, { result: Awaited<ReturnType<typeof infer>>; expires: number }>();
+  return function brief(input: Input, context: PluginHandlerContext) {
+    const key = JSON.stringify(input);
+    const cached = cache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.result;
+    const active = pending.get(key);
+    if (active) return active;
+    if (pending.size >= 4) throw new Error("Briefing host is busy");
+    const result = generateBrief(input, context)
+      .then((value) => {
+        cache.delete(key);
+        if (cache.size >= 12) cache.delete(cache.keys().next().value!);
+        cache.set(key, { result: value, expires: Date.now() + 300000 });
+        return value;
+      })
+      .finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+  };
 }

@@ -9,20 +9,10 @@ const economical =
   /(?:^|[^a-z])(terra|haiku|flash|mini|nano|small|lite|minimax|nemotron)(?:[^a-z]|$)/i;
 export function briefingProviders(entries: Entry[], preferences: Preference[]) {
   const ready = entries.filter((e) => e.enabled && e.status === "ready");
-  const choices: { provider: string; model: string; modeId?: string; thinkingOptionId?: string }[] =
-    [];
-  function add(entry: Entry, model: NonNullable<Entry["models"]>[number], thinking?: string) {
-    if (choices.some((c) => c.provider === entry.provider && c.model === model.id)) return;
-    const mode = ["plan", "read-only", "ask", "default", "auto"]
-      .map((id) => entry.modes?.find((m) => m.id === id))
-      .find(Boolean);
-    if (!mode && entry.modes?.length) return;
-    choices.push({
-      provider: entry.provider,
-      model: model.id,
-      modeId: mode?.id,
-      thinkingOptionId: thinking ?? model.thinkingOptions?.find((o) => o.id === "low")?.id,
-    });
+  const choices: { provider: string; model: string }[] = [];
+  function add(entry: Entry, model: NonNullable<Entry["models"]>[number]) {
+    if (!choices.some((c) => c.provider === entry.provider && c.model === model.id))
+      choices.push({ provider: entry.provider, model: model.id });
   }
   for (const pref of preferences) {
     const entry = ready.find((e) => e.provider === pref.provider);
@@ -31,7 +21,7 @@ export function briefingProviders(entries: Entry[], preferences: Preference[]) {
     const model = requested
       ? models.find((m) => m.id === requested || m.aliases?.includes(requested))
       : (models.find((m) => m.isDefault) ?? models[0]);
-    if (entry && model) add(entry, model, pref.thinkingOptionId);
+    if (entry && model) add(entry, model);
   }
   for (const entry of ready) {
     const models = (entry.models ?? []).filter(

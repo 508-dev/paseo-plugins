@@ -1,8 +1,8 @@
 import { briefingProviders } from "../server/briefing-providers";
 import { candidates, facts } from "./briefing-model";
 import type { ActionRow } from "./next-actions";
-import { describe, expect, it } from "vitest";
-import { parseHighlights } from "../server/briefing";
+import { describe, expect, it, vi } from "vitest";
+import { briefingCommand, createBriefingHandler, parseHighlights } from "../server/briefing";
 
 describe("generated briefing", () => {
   it("preserves ranked selections and binds them to actual candidates", () => {
@@ -79,4 +79,34 @@ describe("briefing provider selection", () => {
       "claude-haiku-5-5",
     ]);
   });
+});
+
+it("requires a tool-free runner before submitting inbox data", () => {
+  expect(briefingCommand("codex", "gpt-6.1-terra")).toBeNull();
+  expect(briefingCommand("custom", "test")).toBeNull();
+  const claude = briefingCommand("claude", "haiku")!;
+  expect(
+    claude.args.slice(claude.args.indexOf("--tools"), claude.args.indexOf("--tools") + 2),
+  ).toEqual(["--tools", ""]);
+  expect(claude.args).toEqual(expect.arrayContaining(["--safe-mode", "--strict-mcp-config"]));
+  expect(briefingCommand("pi", "google/gemini-flash")?.args).toEqual(
+    expect.arrayContaining(["--no-tools", "--no-extensions"]),
+  );
+});
+
+it("allows a filter switch during generation and reuses each filter's result", async () => {
+  const result = { model: "fixture", picks: [{ index: 0, sentence: "Review the release." }] };
+  const generate = vi.fn(async () => result);
+  const brief = createBriefingHandler(generate);
+  const context = {} as Parameters<typeof brief>[1];
+  const first = {
+    locale: "en",
+    items: [{ kind: "approval" as const, workspace: "Demo", title: "Release", state: "waiting" }],
+  };
+  const second = { ...first, items: [{ ...first.items[0], workspace: "Storefront" }] };
+  const inFlight = brief(first, context);
+  expect(brief(first, context)).toBe(inFlight);
+  await Promise.all([inFlight, brief(second, context)]);
+  expect(await brief(first, context)).toEqual(result);
+  expect(generate).toHaveBeenCalledTimes(2);
 });

@@ -25,6 +25,7 @@ import { collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
 import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
 import { useAgentRows } from "./use-agent-rows";
+import { generateBriefing } from "../shared/briefing";
 import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
@@ -85,8 +86,10 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const showAgents = view !== "pullRequests";
   const showPrs = view !== "agents";
   const list = useRpc(listPullRequests);
+  const localBrief = useRpc(generateBriefing);
   const localAction = useRpc(pullRequestAction);
   const [hostFilter, setHostFilter] = useState<string | null>(null);
+  const briefingScope = JSON.stringify([host.id, hostFilter]);
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [error, setError] = useState("");
   const local = useRef({ id: host.id, list, t });
@@ -250,20 +253,35 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 )}
                 <View style={{ display: focusRow ? "none" : "flex" }}>
                   <PriorityBriefing
-                    key={JSON.stringify([host.id, hostFilter])}
+                    key={briefingScope}
                     enabled={
                       agents.preferences.status === "ready" &&
-                      agents.preferences.values.autoBriefing
+                      agents.preferences.values.briefingScopes[briefingScope] === true
                     }
                     ready={!focusRow && !loading && !agents.inbox.loading}
                     saving={agents.preferences.status !== "ready" || agents.preferences.saving}
                     toggle={(value) => {
                       const pref = agents.preferences;
                       if (pref.status === "ready" && !pref.saving)
-                        void pref.save({ ...pref.values, autoBriefing: value }, pref.revision);
+                        void pref.save(
+                          {
+                            ...pref.values,
+                            briefingScopes: {
+                              ...pref.values.briefingScopes,
+                              [briefingScope]: value,
+                            },
+                          },
+                          pref.revision,
+                        );
                     }}
                     rows={data}
-                    hostName={host.label}
+                    allHosts={!hostFilter}
+                    hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
+                    generate={(input) => {
+                      if (!hostFilter || hostFilter === host.id) return localBrief(input);
+                      if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                      return callHost(hostFilter, generateBriefing, input);
+                    }}
                     theme={theme}
                     compact={layout.compact}
                     focus={setFocused}
