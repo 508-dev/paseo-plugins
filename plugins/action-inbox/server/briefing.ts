@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { briefingProviders } from "./briefing-providers";
 import type { z } from "zod";
@@ -63,11 +64,26 @@ export function briefingCommand(provider: string, model: string) {
 }
 
 function generate(command: NonNullable<ReturnType<typeof briefingCommand>>, input: Input) {
+  // Desktop-launched daemons commonly lack the shell's native installer and Homebrew paths.
+  const path = [
+    process.env.PATH,
+    join(homedir(), ".local", "bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+  ]
+    .filter(Boolean)
+    .join(delimiter);
   return new Promise<string>((resolve, reject) => {
     const child = execFile(
       command.file,
       command.args,
-      { cwd: tmpdir(), timeout: 25000, killSignal: "SIGKILL", maxBuffer: 32768 },
+      {
+        env: { ...process.env, PATH: path },
+        cwd: tmpdir(),
+        timeout: 25000,
+        killSignal: "SIGKILL",
+        maxBuffer: 32768,
+      },
       (error, stdout) => {
         if (error) reject(new Error("Tool-free generation unavailable"));
         else resolve(stdout);
