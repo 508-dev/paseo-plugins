@@ -27,7 +27,7 @@ import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions
 import { useAgentRows } from "./use-agent-rows";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
-import { filterCards, type InboxCard } from "./inbox-model";
+import { canReceivePrFix, filterCards, type InboxCard } from "./inbox-model";
 
 type CallHost = <C extends PluginRpcContract>(
   id: string,
@@ -520,11 +520,12 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       {selection ? (
         <RecipientModal
           selection={selection}
+          inboxCards={agents.inbox.cards}
           {...buttons}
           sentBefore={Boolean(sent[prKey(selection.pullRequest)])}
           hostId={selection.pullRequest.hostId}
           onClose={() => setSelection(null)}
-          onSubmit={async (agentId, name, target) => {
+          onSubmit={async (agentId, name, target, steer) => {
             const input = {
               agentId,
               workspaceId: target.workspaceId,
@@ -535,7 +536,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               selection.pullRequest.hostId,
               selection.operation === "watch"
                 ? { ...input, operation: "watch" }
-                : { ...input, operation: "fix", messageId: selection.messageId },
+                : { ...input, operation: "fix", messageId: selection.messageId, steer },
             );
             if (result.watch) {
               const watch = result.watch;
@@ -746,6 +747,7 @@ function WatchRow({
 
 function RecipientModal({
   selection,
+  inboxCards,
   sentBefore,
   hostId,
   theme,
@@ -754,6 +756,7 @@ function RecipientModal({
   onSubmit,
 }: {
   selection: Selection;
+  inboxCards: readonly InboxCard[];
   sentBefore: boolean;
   hostId: string;
   theme: PluginScreenProps["theme"];
@@ -763,6 +766,7 @@ function RecipientModal({
     agentId: string,
     name: string,
     target: InboxPullRequest["targets"][number],
+    steer: boolean,
   ): Promise<void>;
 }) {
   const { t } = useTranslation(messages);
@@ -781,7 +785,8 @@ function RecipientModal({
   const agents = useAgents({ hosts: [hostId], where: matchesWorkspace });
   const eligible = useAgents({
     hosts: [hostId],
-    where: (agent) => matchesWorkspace(agent) && (operation === "watch" || agent.status === "idle"),
+    where: (agent) =>
+      matchesWorkspace(agent) && (operation === "watch" || canReceivePrFix(agent, inboxCards)),
   });
   const selectedRef =
     eligible.find((agent) => agent.id === chosen) ??
@@ -790,6 +795,7 @@ function RecipientModal({
   const selectedTarget = pullRequest.targets.find(
     (target) => target.workspaceId === selected?.workspaceId,
   );
+  const steer = operation === "fix" && selected?.status === "running";
   const button = operation === "fix" ? t(sentBefore ? "prFixAgain" : "prFix") : t("prWatch");
   async function submit() {
     if (!selected || !selectedTarget || inFlight.current) return;
@@ -797,7 +803,7 @@ function RecipientModal({
     setBusy(true);
     setError("");
     try {
-      await onSubmit(selected.id, selected.title || selected.id.slice(0, 8), selectedTarget);
+      await onSubmit(selected.id, selected.title || selected.id.slice(0, 8), selectedTarget, steer);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -830,9 +836,7 @@ function RecipientModal({
         {eligible.length > 0 ? (
           <Text style={{ color: theme.colors.foreground }}>{t("prChooseAgent")}</Text>
         ) : (
-          <Text style={{ color: theme.colors.foregroundMuted }}>
-            {t(agents.length && operation === "fix" ? "prNoIdleAgents" : "prNoAgents")}
-          </Text>
+          <Text style={{ color: theme.colors.foregroundMuted }}>{t("prNoAgents")}</Text>
         )}
         {agents.map((agent) => {
           const unavailable = !eligible.some((item) => item.id === agent.id);
@@ -850,6 +854,7 @@ function RecipientModal({
             />
           );
         })}
+        {steer && <Text style={{ color: theme.colors.foregroundMuted }}>{t("prSteerHint")}</Text>}
         {error ? (
           <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
             {error}
@@ -862,7 +867,7 @@ function RecipientModal({
           disabled={busy || !selectedTarget}
           onPress={() => void submit()}
         >
-          {busy ? t("sending") : button}
+          {busy ? t("sending") : steer ? t("prSteer") : button}
         </InboxButton>
       </Modal.Content>
     </Modal>

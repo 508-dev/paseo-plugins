@@ -35,7 +35,7 @@ const base = {
 };
 const failure = { name: "CI", conclusion: "FAILURE", completedAt: null, detailsUrl: null };
 
-function setup(status = "idle") {
+function setup(status = "idle", pendingPermissions: object[] = []) {
   const send = vi.fn(async (_message: string, _options: { messageId: string }) => {});
   const workspaces = {
     list: vi.fn(async () => ({
@@ -50,7 +50,7 @@ function setup(status = "idle") {
       ref: () => ({
         send,
         refresh: async () => ({
-          agent: { workspaceId: "work", status, pendingPermissions: [] },
+          agent: { workspaceId: "work", status, pendingPermissions },
         }),
       }),
     },
@@ -107,6 +107,7 @@ it("sends a one-time message with the confirmed recipient, verified URL and stab
   await runCommand({ ...selection, operation: "fix", messageId: "fix-1" }, paseo, watcher);
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
     messageId: "fix-1",
+    activeTurnBehavior: "steer",
   });
   expect(send.mock.calls[0]?.[0]).toContain("Do not merge");
   expect(watcher.add).not.toHaveBeenCalled();
@@ -115,14 +116,39 @@ it("sends a one-time message with the confirmed recipient, verified URL and stab
 it("rejects a stale or already resolved pull request and a busy recipient", async () => {
   const { paseo, watcher, send } = setup("running");
   const fix = { ...selection, operation: "fix", messageId: "fix-1" } as const;
-  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("idle agent");
+  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("Steer agent");
   vi.mocked(readPullRequest).mockResolvedValue(base);
   await expect(runCommand(fix, paseo, watcher)).rejects.toThrow(
     "no longer has an actionable issue",
   );
-  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "fix-retries", pullRequests: [] });
-  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("no longer matches");
   expect(send).not.toHaveBeenCalled();
+});
+
+it("sends a fix for the selected PR after the workspace changes branch", async () => {
+  const { paseo, watcher, send } = setup();
+  vi.mocked(readBranch).mockResolvedValue("other");
+  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "other", pullRequests: [] });
+  await runCommand({ ...selection, operation: "fix", messageId: "fix-2" }, paseo, watcher);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
+    messageId: "fix-2",
+    activeTurnBehavior: "steer",
+  });
+  expect(readBranch).not.toHaveBeenCalled();
+  expect(discoverPullRequests).not.toHaveBeenCalled();
+});
+
+it("steers only when confirmed and keeps pending decisions intact", async () => {
+  const { paseo, watcher, send } = setup("running");
+  const fix = { ...selection, operation: "fix", steer: true, messageId: "steer-1" } as const;
+  await runCommand(fix, paseo, watcher);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
+    messageId: "steer-1",
+    activeTurnBehavior: "steer",
+  });
+
+  const blocked = setup("running", [{ id: "permission" }]);
+  await expect(runCommand(fix, blocked.paseo, blocked.watcher)).rejects.toThrow("pending decision");
+  expect(blocked.send).not.toHaveBeenCalled();
 });
 
 it("delegates watch enrollment, resume and removal to the existing watcher", async () => {

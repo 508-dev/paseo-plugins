@@ -16,7 +16,6 @@ import { Field } from "./field";
 import { messages } from "./messages";
 
 type Destination = z.infer<typeof variableDestinations.output>["destinations"][number];
-const PAGE_SIZE = 6;
 const failures = {
   "same-scope": "sameDestination",
   missing: "sourceMissing",
@@ -48,7 +47,6 @@ export function CopyDestination({
   const [open, setOpen] = useState(compact);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Destination["target"]["kind"]>("project");
-  const [visible, setVisible] = useState(PAGE_SIZE);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [requiresOverwrite, setRequiresOverwrite] = useState(false);
   const destinations = useQuery({
@@ -81,7 +79,6 @@ export function CopyDestination({
     reset();
     setQuery("");
     setScope("project");
-    setVisible(PAGE_SIZE);
     setRequiresOverwrite(false);
     setDestination(null);
     setOpen(true);
@@ -114,17 +111,8 @@ export function CopyDestination({
     setRequiresOverwrite(false);
     setDestination(null);
   }, [reset]);
-  const search = useCallback((value: string) => {
-    setQuery(value);
-    setVisible(PAGE_SIZE);
-  }, []);
-  const selectScope = useCallback((next: typeof scope) => {
-    setScope(next);
-    setVisible(PAGE_SIZE);
-  }, []);
-  const showProjects = useCallback(() => selectScope("project"), [selectScope]);
-  const showWorkspaces = useCallback(() => selectScope("workspace"), [selectScope]);
-  const showMore = useCallback(() => setVisible((count) => count + PAGE_SIZE), []);
+  const showProjects = useCallback(() => setScope("project"), []);
+  const showWorkspaces = useCallback(() => setScope("workspace"), []);
   const { refetch } = destinations;
   const retry = useCallback(() => {
     void refetch();
@@ -149,7 +137,6 @@ export function CopyDestination({
         overflow: "hidden" as const,
       },
       selection: { backgroundColor: theme.colors.surface0, borderRadius: 8, padding: 12, gap: 4 },
-      more: { alignSelf: "flex-start" as const },
       success: { color: theme.colors.statusSuccess, fontSize: 13 },
       error: { color: theme.colors.statusDanger, fontSize: 13 },
       actions: {
@@ -264,7 +251,7 @@ export function CopyDestination({
           <Field
             label={t(scope === "project" ? "searchProjects" : "searchWorkspaces")}
             value={query}
-            onChangeText={search}
+            onChangeText={setQuery}
             theme={theme}
           />
           {destinations.isPending ? (
@@ -281,7 +268,7 @@ export function CopyDestination({
           ) : null}
           {matches.length ? (
             <View style={styles.results}>
-              {matches.slice(0, visible).map((option, index) => (
+              {matches.map((option, index) => (
                 <DestinationRow
                   key={
                     option.target.kind === "project"
@@ -294,11 +281,6 @@ export function CopyDestination({
                   divider={index > 0}
                 />
               ))}
-            </View>
-          ) : null}
-          {matches.length > visible ? (
-            <View style={styles.more}>
-              <ActionButton label={t("showMoreDestinations")} onPress={showMore} theme={theme} />
             </View>
           ) : null}
         </>

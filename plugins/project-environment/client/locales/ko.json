@@ -88,7 +88,6 @@
   "loadingDestinations": "복사 대상을 불러오는 중…",
   "loadDestinationsError": "복사 대상을 불러오지 못했습니다.",
   "noDestinations": "일치하는 복사 대상이 없습니다.",
-  "showMoreDestinations": "더 보기",
   "overwriteVariable": "변수 덮어쓰기",
   "overwrittenTo": "{{destination}}의 변수를 덮어썼습니다.",
   "cancelCopy": "복사 취소",

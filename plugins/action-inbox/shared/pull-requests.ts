@@ -48,7 +48,11 @@ export const pullRequestAction = defineRpc({
   name: "pull_requests.action",
   input: z.discriminatedUnion("operation", [
     selection.extend({ operation: z.literal("watch") }),
-    selection.extend({ operation: z.literal("fix"), messageId: z.string() }),
+    selection.extend({
+      operation: z.literal("fix"),
+      messageId: z.string(),
+      steer: z.boolean().optional(),
+    }),
     z.object({ operation: z.literal("stop"), id: z.string() }),
     z.object({ operation: z.literal("resume"), id: z.string() }),
   ]),
