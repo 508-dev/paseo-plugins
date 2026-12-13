@@ -35,6 +35,12 @@ Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-hos
 
 ## Screenshots
 
+### Approval read receipt
+
+After marking a pending approval as read, the inbox shows a receipt with its workspace and request. This isolated fixture uses a synthetic request and omits PR Watcher.
+
+<img src="docs/screenshots/approval-read-receipt.png" alt="Action Inbox approval marked read with a workspace receipt" width="850">
+
 ### Needs attention
 
 These browser fixtures show a question from Review host and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
