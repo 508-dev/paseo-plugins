@@ -35,6 +35,12 @@ Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-hos
 
 ## Screenshots
 
+### Approval read receipt
+
+After marking a pending approval as read, the inbox shows a receipt with its workspace and request. This isolated fixture uses a synthetic request and omits PR Watcher.
+
+<img src="docs/screenshots/approval-read-receipt.png" alt="Action Inbox approval marked read with a workspace receipt" width="850">
+
 ### Needs attention
 
 These browser fixtures show a question from Review host and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
@@ -73,7 +79,7 @@ The desktop preview shows PRs from two hosts. The compact preview filters to the
 - **Show failures** is off by default and remembers your choice on this device. The switch counts unread failures for the selected host and project in either position. Hidden failures are excluded from the sidebar badge and **Mark all read**.
 - **Show subagents** is off by default and remembers your choice on this device. Subagents hidden by the switch stay unread and are excluded from the sidebar badge and **Mark all read**.
 - A **question** shows the question text and a short preview of its choices. **Answer question** opens Paseo's native form for the full structured or freeform answer.
-- A **tool approval** starts with a short summary. **Review request** expands the payload; direct provider actions appear only when the entire detail fits within 4,000 characters. The plugin rechecks the pending request and rejects changed payloads before sending a response. Long tool requests, plans, modes, and other permission kinds open in the native agent view for review.
+- A **tool approval** starts with a short summary. Review the diff or exact shell command and working directory directly on the card, then choose **Allow** or **Deny**. **Show raw request** opens the provider payload. Other request shapes show the full payload directly. Unread rows have an accent stripe, and a short confirmation identifies each successful response or read toggle. As before, direct provider actions appear only when the entire detail fits within 4,000 characters. The plugin rechecks the pending request and rejects changed payloads before sending a response. Long tool requests, plans, modes, and other permission kinds open in the native agent view for review.
 - **Ready to review** means Paseo marked a finished agent as needing attention. It does not mean a pull request or CI check is ready to merge.
 - Marking an item read does not clear workspace attention or answer a request. The plugin does not resume failed runs or queue actions for offline hosts. Its unread count is an inbox indicator, not an OS push notification badge.
 

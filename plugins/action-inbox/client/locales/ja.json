@@ -122,6 +122,14 @@
   "prUpgradeClient": "他のホストの PR を表示するには Paseo クライアントを更新してください。",
   "inboxView": "受信トレイの表示",
   "resumeWatch": "今すぐ再開",
+  "workingDirectory": "作業ディレクトリ",
+  "showRaw": "元のリクエストを表示",
+  "hideRaw": "元のリクエストを隠す",
+  "editFile": "{{file}} を編集",
+  "didAllow": "許可しました",
+  "didDeny": "拒否しました",
+  "didRead": "既読にしました",
+  "didUnread": "未読にしました",
   "prSteer": "エージェントに指示",
   "prSteerHint": "プロバイダーが実行中のターンへの指示に対応していない場合、Paseo はターンを置き換えることがあります。"
 }

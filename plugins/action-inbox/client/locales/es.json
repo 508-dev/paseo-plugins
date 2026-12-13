@@ -132,6 +132,14 @@
   "prUpgradeClient": "Actualiza el cliente de Paseo para ver PR de otros hosts.",
   "inboxView": "Vista de la bandeja",
   "resumeWatch": "Reanudar ahora",
+  "workingDirectory": "Directorio de trabajo",
+  "showRaw": "Ver solicitud original",
+  "hideRaw": "Ocultar solicitud original",
+  "editFile": "Editar {{file}}",
+  "didAllow": "Permitido",
+  "didDeny": "Denegado",
+  "didRead": "Marcado como leído",
+  "didUnread": "Marcado como no leído",
   "prSteer": "Redirigir agente",
   "prSteerHint": "Paseo puede reemplazar el turno activo si el proveedor no admite la redirección."
 }

@@ -122,6 +122,14 @@
   "prUpgradeClient": "다른 호스트의 PR을 보려면 Paseo 클라이언트를 업데이트하세요.",
   "inboxView": "받은 편지함 보기",
   "resumeWatch": "지금 재개",
+  "workingDirectory": "작업 디렉터리",
+  "showRaw": "원본 요청 보기",
+  "hideRaw": "원본 요청 숨기기",
+  "editFile": "{{file}} 편집",
+  "didAllow": "허용됨",
+  "didDeny": "거부됨",
+  "didRead": "읽음으로 표시",
+  "didUnread": "읽지 않음으로 표시",
   "prSteer": "에이전트에 지시",
   "prSteerHint": "공급자가 실행 중 지시를 지원하지 않으면 Paseo가 현재 턴을 교체할 수 있습니다."
 }
