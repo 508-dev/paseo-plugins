@@ -99,3 +99,13 @@ npm run test
 ```
 
 The lockfile pins development dependencies. The plugin has no daemon-side network service or background process.
+
+### Priority briefing
+
+**Needs attention** shows the pending decision count and links to individual inbox cards. Enable **Prioritize with AI on open** on this device to ask Claude to pick up to three highlights and explain each in one sentence. Opening a highlight shows its existing card, including the usual approval or PR controls.
+
+Generation runs once when the foreground Needs attention view loads with visible items, or when switching host filters. Background polling and badge updates never start inference. Changed entries lose stale highlights and can be reprioritized manually. It requires a signed-in Claude CLI on the selected Paseo host. That host sends up to twelve visible items’ workspace or repository names, agent or PR titles, and status categories to Claude. The plugin omits transcripts, permission payloads, commands, and diffs from the model input. A title can itself contain sensitive information. Host filters apply before selection.
+
+Each call uses Claude Code’s rolling `haiku` model alias, which follows the host provider’s Haiku updates, with a $0.05 CLI budget and a 30-second timeout. Claude subscription limits or API charges depend on the host’s authentication. The host reuses the most recent identical briefing for five minutes and starts at most one request every thirty seconds. The ordinary inbox remains usable during generation or if Claude is unavailable.
+
+<img src="docs/screenshots/priority-briefing.png" alt="Generated Haiku briefing with links to a pending Storefront approval and a failing payments PR" width="390">

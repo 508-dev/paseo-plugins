@@ -25,6 +25,7 @@ import { collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
 import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
 import { useAgentRows } from "./use-agent-rows";
+import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
 import { canReceivePrFix, filterCards, type InboxCard } from "./inbox-model";
@@ -162,6 +163,8 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       : view === "agents"
         ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
         : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
+  const [focused, setFocused] = useState<string | null>(null);
+  const focusRow = view === "attention" ? data.find((row) => row.key === focused) : undefined;
   return (
     <>
       <View
@@ -233,11 +236,41 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           maxWidth: 920,
           alignSelf: "center",
         }}
-        data={data}
+        data={focusRow ? [focusRow] : data}
         extraData={sent}
         keyExtractor={(row) => row.key}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
+            {view === "attention" && (
+              <>
+                {focusRow && (
+                  <InboxButton {...buttons} onPress={() => setFocused(null)}>
+                    {t("briefBack")}
+                  </InboxButton>
+                )}
+                <View style={{ display: focusRow ? "none" : "flex" }}>
+                  <PriorityBriefing
+                    key={JSON.stringify([host.id, hostFilter])}
+                    enabled={
+                      agents.preferences.status === "ready" &&
+                      agents.preferences.values.autoBriefing
+                    }
+                    ready={!focusRow && !loading && !agents.inbox.loading}
+                    saving={agents.preferences.status !== "ready" || agents.preferences.saving}
+                    toggle={(value) => {
+                      const pref = agents.preferences;
+                      if (pref.status === "ready" && !pref.saving)
+                        void pref.save({ ...pref.values, autoBriefing: value }, pref.revision);
+                    }}
+                    rows={data}
+                    hostName={host.label}
+                    theme={theme}
+                    compact={layout.compact}
+                    focus={setFocused}
+                  />
+                </View>
+              </>
+            )}
             {view === "agents" && (
               <AgentFilters
                 {...props}

@@ -1,8 +1,11 @@
+import { brief } from "./server/briefing";
+import { generateBriefing } from "./shared/briefing";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { listPullRequests, pullRequestAction } from "./shared/pull-requests";
 import { callPrWatcher } from "./server/pull-requests";
 
 export default function contribute(server: PluginServerContext) {
+  server.handle(generateBriefing, brief);
   server.handle(listPullRequests, (input) =>
     callPrWatcher({ operation: "list", ...input }, listPullRequests.output),
   );

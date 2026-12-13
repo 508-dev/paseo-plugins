@@ -131,5 +131,15 @@
   "didRead": "已標為已讀",
   "didUnread": "已標為未讀",
   "prSteer": "引導代理程式",
-  "prSteerHint": "如果供應商不支援引導，Paseo 可能會替換目前的回合。"
+  "prSteerHint": "如果供應商不支援引導，Paseo 可能會替換目前的回合。",
+  "briefHeading": "優先事項",
+  "briefWaiting_one": "有一項決定等你處理。",
+  "briefWaiting_other": "有 {{count, number}} 項決定等你處理。",
+  "briefDisclosure": "在 {{host}} 上使用 Claude 為最多 12 個可見項目排序。會傳送工作區名稱、標題和狀態，並使用 Claude 配額。",
+  "briefGenerate": "分析優先事項",
+  "briefGenerating": "正在確認優先事項…",
+  "briefFailed": "Claude 暫時無法使用。你仍可查看項目，或稍後重試。",
+  "briefBack": "返回所有優先事項",
+  "briefAttribution": "由 Claude Haiku 選擇",
+  "briefAuto": "開啟時用 AI 排序"
 }

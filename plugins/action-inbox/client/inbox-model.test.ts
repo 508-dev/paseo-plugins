@@ -424,11 +424,13 @@ describe("inbox read state and filters", () => {
     const readTokens = { "existing-card": "existing-token" };
     expect(inboxPreferences.schema.parse({ readTokens })).toEqual({
       readTokens,
+      autoBriefing: false,
       showFailures: false,
       showSubagents: false,
     });
     expect(inboxPreferences.schema.parse({ readTokens, showFailures: true })).toEqual({
       readTokens,
+      autoBriefing: false,
       showFailures: true,
       showSubagents: false,
     });
