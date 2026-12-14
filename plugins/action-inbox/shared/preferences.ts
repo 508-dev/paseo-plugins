@@ -7,7 +7,15 @@ export const inboxPreferences = defineSettings({
   version: 1,
   schema: z.object({
     readTokens: z.record(z.string(), z.string()).default({}),
+    autoBriefing: z.boolean().optional(),
+    briefingScopes: z.record(z.string(), z.boolean()).default({}),
     showFailures: z.boolean().default(false),
     showSubagents: z.boolean().default(false),
   }),
 });
+
+// A previous preview saved per-filter preferences. Carry any opt-out forward
+// until the user explicitly chooses a device-wide setting.
+export function automaticBriefing(values: z.infer<typeof inboxPreferences.schema>) {
+  return values.autoBriefing ?? !Object.values(values.briefingScopes).includes(false);
+}

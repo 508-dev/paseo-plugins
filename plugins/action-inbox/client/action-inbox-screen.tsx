@@ -25,6 +25,9 @@ import { collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
 import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
 import { useAgentRows } from "./use-agent-rows";
+import { automaticBriefing } from "../shared/preferences";
+import { generateBriefing } from "../shared/briefing";
+import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
 import { canReceivePrFix, filterCards, type InboxCard } from "./inbox-model";
@@ -84,8 +87,10 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const showAgents = view !== "pullRequests";
   const showPrs = view !== "agents";
   const list = useRpc(listPullRequests);
+  const localBrief = useRpc(generateBriefing);
   const localAction = useRpc(pullRequestAction);
   const [hostFilter, setHostFilter] = useState<string | null>(null);
+  const briefingScope = JSON.stringify([host.id, hostFilter]);
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [error, setError] = useState("");
   const local = useRef({ id: host.id, list, t });
@@ -162,6 +167,8 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       : view === "agents"
         ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
         : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
+  const [focused, setFocused] = useState<string | null>(null);
+  const focusRow = view === "attention" ? data.find((row) => row.key === focused) : undefined;
   return (
     <>
       <View
@@ -233,11 +240,54 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           maxWidth: 920,
           alignSelf: "center",
         }}
-        data={data}
+        data={focusRow ? [focusRow] : data}
         extraData={sent}
         keyExtractor={(row) => row.key}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
+            {view === "attention" && (
+              <>
+                {focusRow && (
+                  <InboxButton {...buttons} onPress={() => setFocused(null)}>
+                    {t("briefBack")}
+                  </InboxButton>
+                )}
+                <View style={{ display: focusRow ? "none" : "flex" }}>
+                  <PriorityBriefing
+                    key={briefingScope}
+                    enabled={
+                      agents.preferences.status === "ready" &&
+                      automaticBriefing(agents.preferences.values)
+                    }
+                    ready={!focusRow && !loading && !agents.inbox.loading}
+                    saving={agents.preferences.status !== "ready" || agents.preferences.saving}
+                    toggle={(value) => {
+                      const pref = agents.preferences;
+                      if (pref.status === "ready" && !pref.saving)
+                        void pref.save(
+                          {
+                            ...pref.values,
+                            autoBriefing: value,
+                            briefingScopes: {},
+                          },
+                          pref.revision,
+                        );
+                    }}
+                    rows={data}
+                    allHosts={!hostFilter}
+                    hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
+                    generate={(input) => {
+                      if (!hostFilter || hostFilter === host.id) return localBrief(input);
+                      if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                      return callHost(hostFilter, generateBriefing, input);
+                    }}
+                    theme={theme}
+                    compact={layout.compact}
+                    focus={setFocused}
+                  />
+                </View>
+              </>
+            )}
             {view === "agents" && (
               <AgentFilters
                 {...props}

@@ -141,5 +141,17 @@
   "didRead": "Marcado como leído",
   "didUnread": "Marcado como no leído",
   "prSteer": "Redirigir agente",
-  "prSteerHint": "Paseo puede reemplazar el turno activo si el proveedor no admite la redirección."
+  "prSteerHint": "Paseo puede reemplazar el turno activo si el proveedor no admite la redirección.",
+  "briefHeading": "Tus prioridades",
+  "briefWaiting_one": "Tienes una decisión pendiente.",
+  "briefWaiting_other": "Tienes {{count, number}} decisiones pendientes.",
+  "briefDisclosure": "Para priorizar con IA, envía los nombres de espacios, títulos y estados de hasta 12 elementos visibles al proveedor a través de {{host}}. Consume cuota.",
+  "briefGenerate": "Buscar prioridades",
+  "briefGenerating": "Buscando prioridades…",
+  "briefFailed": "Las prioridades de IA no están disponibles. Puedes revisar los elementos.",
+  "briefBack": "Volver a las prioridades",
+  "briefAttribution": "Selección de {{model}}",
+  "briefAuto": "Priorizar con IA al abrir",
+  "briefWaiting_many": "Tienes {{count, number}} decisiones pendientes.",
+  "briefDisclosureAll": "Envía hasta 12 elementos visibles de tus hosts a {{host}}. Su proveedor recibe nombres de espacios, títulos y estados y consume cuota."
 }

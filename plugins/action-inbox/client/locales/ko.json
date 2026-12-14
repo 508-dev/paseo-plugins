@@ -131,5 +131,15 @@
   "didRead": "읽음으로 표시",
   "didUnread": "읽지 않음으로 표시",
   "prSteer": "에이전트에 지시",
-  "prSteerHint": "공급자가 실행 중 지시를 지원하지 않으면 Paseo가 현재 턴을 교체할 수 있습니다."
+  "prSteerHint": "공급자가 실행 중 지시를 지원하지 않으면 Paseo가 현재 턴을 교체할 수 있습니다.",
+  "briefHeading": "우선순위",
+  "briefWaiting_other": "결정 {{count, number}}건이 기다리고 있습니다.",
+  "briefDisclosure": "AI 우선순위를 위해 최대 12개 항목의 작업 공간 이름, 제목, 상태를 {{host}} 경유로 모델 제공자에게 보냅니다. 사용량이 차감됩니다.",
+  "briefGenerate": "우선순위 정하기",
+  "briefGenerating": "우선순위 확인 중…",
+  "briefFailed": "AI 우선순위를 사용할 수 없습니다. 항목은 계속 검토할 수 있습니다.",
+  "briefBack": "전체 우선순위로 돌아가기",
+  "briefAttribution": "{{model}}가 선정",
+  "briefAuto": "열 때 AI로 우선순위 정하기",
+  "briefDisclosureAll": "연결된 여러 호스트의 항목 최대 12개를 {{host}}에 보냅니다. 모델 제공자는 작업 공간 이름, 제목, 상태를 받으며 사용량이 차감됩니다."
 }

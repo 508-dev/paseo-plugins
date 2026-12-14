@@ -131,5 +131,15 @@
   "didRead": "已标为已读",
   "didUnread": "已标为未读",
   "prSteer": "引导代理",
-  "prSteerHint": "如果提供商不支持引导，Paseo 可能会替换当前轮次。"
+  "prSteerHint": "如果提供商不支持引导，Paseo 可能会替换当前轮次。",
+  "briefHeading": "优先事项",
+  "briefWaiting_other": "有 {{count, number}} 项决定等你处理。",
+  "briefDisclosure": "AI 排序会通过 {{host}} 将最多 12 个可见项目的工作区名、标题和状态发送给模型提供商，并消耗配额。",
+  "briefGenerate": "分析优先事项",
+  "briefGenerating": "正在确定优先事项…",
+  "briefFailed": "AI 优先事项暂不可用。仍可查看上方项目。",
+  "briefBack": "返回全部优先事项",
+  "briefAttribution": "由 {{model}} 选择",
+  "briefAuto": "打开时用 AI 排序",
+  "briefDisclosureAll": "将各主机的最多 12 个可见项目发送至 {{host}}。其模型提供商将收到工作区名、标题和状态，并消耗配额。"
 }

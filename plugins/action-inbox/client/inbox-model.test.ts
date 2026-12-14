@@ -1,7 +1,7 @@
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { describe, expect, it, vi } from "vitest";
-import { inboxPreferences } from "../shared/preferences";
+import { automaticBriefing, inboxPreferences } from "../shared/preferences";
 import {
   approvalPreviewDetail,
   canReceivePrFix,
@@ -420,15 +420,25 @@ describe("direct permission actions", () => {
 });
 
 describe("inbox read state and filters", () => {
+  it("prioritizes on open unless this device or an earlier preview opted out", () => {
+    const enabled = (values: unknown) => automaticBriefing(inboxPreferences.schema.parse(values));
+    expect(enabled({})).toBe(true);
+    expect(enabled({ autoBriefing: false })).toBe(false);
+    expect(enabled({ briefingScopes: { one: true, two: false } })).toBe(false);
+    expect(enabled({ autoBriefing: true, briefingScopes: {} })).toBe(true);
+  });
+
   it("defaults to hiding failures for existing preferences and preserves read markers", () => {
     const readTokens = { "existing-card": "existing-token" };
     expect(inboxPreferences.schema.parse({ readTokens })).toEqual({
       readTokens,
+      briefingScopes: {},
       showFailures: false,
       showSubagents: false,
     });
     expect(inboxPreferences.schema.parse({ readTokens, showFailures: true })).toEqual({
       readTokens,
+      briefingScopes: {},
       showFailures: true,
       showSubagents: false,
     });
