@@ -25,6 +25,7 @@ import { collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
 import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
 import { useAgentRows } from "./use-agent-rows";
+import { automaticBriefing } from "../shared/preferences";
 import { generateBriefing } from "../shared/briefing";
 import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
@@ -256,7 +257,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                     key={briefingScope}
                     enabled={
                       agents.preferences.status === "ready" &&
-                      agents.preferences.values.briefingScopes[briefingScope] === true
+                      automaticBriefing(agents.preferences.values)
                     }
                     ready={!focusRow && !loading && !agents.inbox.loading}
                     saving={agents.preferences.status !== "ready" || agents.preferences.saving}
@@ -266,10 +267,8 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                         void pref.save(
                           {
                             ...pref.values,
-                            briefingScopes: {
-                              ...pref.values.briefingScopes,
-                              [briefingScope]: value,
-                            },
+                            autoBriefing: value,
+                            briefingScopes: {},
                           },
                           pref.revision,
                         );
