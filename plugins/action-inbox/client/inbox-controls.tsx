@@ -296,18 +296,21 @@ export function HostCoverage({
           })}
         >
           <Icon name="Server" size={14} color={muted.color} />
-          <Text style={muted}>{t("partialResults")}</Text>
+          <Text style={muted}>{t("hostIssues", { count: offline.length + limited.length })}</Text>
           <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={muted.color} />
         </Pressable>
       )}
       {(alwaysShow || open) && (
         <>
           {offline.length > 0 && (
-            <Text style={muted}>{t("offlineHosts", { hosts: offline.join(", ") })}</Text>
+            <Text style={muted}>
+              <Text style={{ fontWeight: "600" }}>{offline.join(", ")}</Text> · {t("offline")}
+            </Text>
           )}
           {limited.length > 0 && (
             <Text style={muted}>
-              {limited.join(", ")} · {t("prUpgradeClient")}
+              <Text style={{ fontWeight: "600" }}>{limited.join(", ")}</Text> ·{" "}
+              {t("prUpgradeClient")}
             </Text>
           )}
         </>

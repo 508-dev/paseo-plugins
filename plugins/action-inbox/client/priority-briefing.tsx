@@ -87,6 +87,7 @@ export function PriorityBriefing({
     }, 500);
     return () => clearTimeout(timer);
   }, [enabled, foreground, ready, key, items.length]);
+  const [sharing, setSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   if (!items.length) return null;
   const waiting = rows.filter(decision).length;
@@ -160,9 +161,6 @@ export function PriorityBriefing({
             marginBottom: 6,
           }}
         >
-          <Text style={muted}>
-            {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
-          </Text>
           <InboxSwitch
             {...buttons}
             label={t("briefAuto")}
@@ -170,14 +168,38 @@ export function PriorityBriefing({
             disabled={saving}
             onValueChange={toggle}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: sharing }}
+            onPress={() => setSharing((v) => !v)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              paddingHorizontal: 8,
+              minHeight: compact ? 44 : 32,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Text style={muted}>{t("briefSharing")}</Text>
+            <Icon name={sharing ? "ChevronUp" : "ChevronDown"} size={14} color={foregroundMuted} />
+          </Pressable>
+          {sharing && (
+            <>
+              <Text style={muted}>
+                {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
+              </Text>
+              {current?.picks && (
+                <Text style={muted}>{t("briefAttribution", { model: current.model ?? "" })}</Text>
+              )}
+            </>
+          )}
           {current?.failed && (
             <Text accessibilityRole="alert" style={muted}>
               {t("briefFailed")}
             </Text>
           )}
-          {current?.picks ? (
-            <Text style={muted}>{t("briefAttribution", { model: current.model ?? "" })}</Text>
-          ) : (
+          {!current?.picks && (
             <InboxButton
               {...buttons}
               variant="outline"
