@@ -19,7 +19,7 @@ import {
   pullRequestAction,
   type InboxPullRequest,
 } from "../shared/pull-requests";
-import { InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
+import { HostCoverage, InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
 import { messages } from "./messages";
 import { collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
@@ -106,16 +106,28 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const fallbackHost = callHost ? null : host.id;
   useEffect(() => () => feed.setHosts([]), [feed, fallbackHost]);
   useEffect(() => {
-    feed.setHosts(hosts.filter((h) => h.status === "online").map((h) => h.serverId));
+    feed.setHosts(
+      hosts
+        .filter(
+          (h) => h.status === "online" && (fallbackHost === null || h.serverId === fallbackHost),
+        )
+        .map((h) => h.serverId),
+    );
   }, [feed, hosts, fallbackHost]);
   const states = useSyncExternalStore(feed.subscribe, feed.snapshot, feed.snapshot);
   const scoped = hosts.filter((h) => !hostFilter || h.serverId === hostFilter);
-  const groups = scoped
-    .filter((h) => h.status === "online")
+  const online = scoped.filter((h) => h.status === "online");
+  const groups = online
+    .filter((h) => fallbackHost === null || h.serverId === fallbackHost)
     .map((h) => {
       const state = states.get(h.serverId);
       return { host: h, state, ...collectPullRequestPages(state?.pages ?? new Map()) };
     });
+  const offline = scoped.filter((h) => h.status !== "online").map((h) => h.label);
+  const limited =
+    showPrs && fallbackHost !== null
+      ? online.filter((h) => h.serverId !== fallbackHost).map((h) => h.label)
+      : [];
   const rows = groups.flatMap((g) =>
     g.rows.map((pr) => ({ ...pr, hostId: g.host.serverId, hostLabel: g.host.label })),
   );
@@ -322,16 +334,12 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 {t("truncated", { limit: 1000, hosts: agents.inbox.truncatedHosts.join(", ") })}
               </Text>
             )}
-            {scoped.some((h) => h.status !== "online") && (
-              <Text style={muted}>
-                {t("offlineHosts", {
-                  hosts: scoped
-                    .filter((h) => h.status !== "online")
-                    .map((h) => h.label)
-                    .join(", "),
-                })}
-              </Text>
-            )}
+            <HostCoverage
+              {...buttons}
+              offline={offline}
+              limited={limited}
+              alwaysShow={!!hostFilter || !data.length}
+            />
             {showPrs &&
               groups
                 .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
@@ -365,19 +373,21 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
           !(showAgents && agents.inbox.loading) ? (
             <View style={{ alignItems: "flex-start", gap: 8 }}>
-              <Text style={muted}>
-                {t(
-                  view === "agents" && unreadOnly
-                    ? "noUnread"
-                    : view === "agents" && (projectKey || hostFilter)
-                      ? "noItems"
-                      : showAgents
-                        ? "noAttention"
-                        : onlyAttention
-                          ? "prNothingActionable"
-                          : "prEmpty",
-                )}
-              </Text>
+              {!offline.length && !limited.length && (
+                <Text style={muted}>
+                  {t(
+                    view === "agents" && unreadOnly
+                      ? "noUnread"
+                      : view === "agents" && (projectKey || hostFilter)
+                        ? "noItems"
+                        : showAgents
+                          ? "noAttention"
+                          : onlyAttention
+                            ? "prNothingActionable"
+                            : "prEmpty",
+                  )}
+                </Text>
+              )}
               {view === "agents" && (hostFilter || projectKey || unreadOnly) && (
                 <InboxButton
                   {...buttons}

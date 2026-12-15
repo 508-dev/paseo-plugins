@@ -102,10 +102,14 @@ The lockfile pins development dependencies. The plugin has no daemon-side networ
 
 ### Priority briefing
 
-**Needs attention** generates one AI briefing by default when the foreground view loads or you change the host filter. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
+**Needs attention** generates one AI briefing by default when the foreground view loads or you change the host filter. Tap a priority to focus its inbox row. Open **AI picks** or **AI settings**, then **What’s shared?** to see the sharing destination and model. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
 
 With one host selected, its visible items go to that host for generation. With **All hosts**, up to twelve visible items from connected hosts go to the host shown in the screen header. That host sends workspace or repository names, titles and status categories to a model provider. Provider quota applies. Clients without remote RPC support cannot generate on a different host.
 
 The host uses Paseo’s catalog and metadata-generation preferences to select an eligible model. The current tool-free runners use the host’s Claude CLI (with safe mode, an empty tool set and strict MCP configuration) or Pi CLI (with tools and extensions disabled). The CLI must support all isolation flags. Native Codex and other agent-only runners are skipped. The plain inbox is available if neither runner can generate. Distinct filters can generate concurrently, and matching results are reused for five minutes.
 
-<img src="docs/screenshots/priority-briefing.png" alt="Automatic priorities with the sharing destination and opt-out switch" width="390">
+Open **Host status** to check which hosts are offline or need a client update for cross-host PRs. The details appear automatically when the list is empty or you select an affected host.
+
+<img src="docs/screenshots/priority-briefing.png" alt="Three review priorities with AI settings and host details collapsed" width="880">
+
+<img src="docs/screenshots/priority-settings.png" alt="Expanded AI preferences and partial host results on mobile" width="390">
