@@ -1,5 +1,5 @@
 import { briefingProviders } from "../server/briefing-providers";
-import { candidates, facts } from "./briefing-model";
+import { candidates, facts, priorityRows } from "./briefing-model";
 import type { ActionRow } from "./next-actions";
 import { describe, expect, it, vi } from "vitest";
 import { briefingCommand, createBriefingHandler, parseHighlights } from "../server/briefing";
@@ -109,4 +109,21 @@ it("allows a filter switch during generation and reuses each filter's result", a
   await Promise.all([inFlight, brief(second, context)]);
   expect(await brief(first, context)).toEqual(result);
   expect(generate).toHaveBeenCalledTimes(2);
+});
+
+it("pins a missing decision and keeps the briefing to three clickable rows", () => {
+  const items = ["question", "review", "review", "review"].map((kind, i) => ({
+    key: String(i),
+    agent: { kind },
+  })) as ActionRow[];
+  const picks = [3, 1, 2].map((index) => ({ index, sentence: String(index) }));
+  expect(priorityRows(items, picks).map(({ row, sentence }) => [row.key, sentence])).toEqual([
+    ["0", ""],
+    ["3", "3"],
+    ["1", "1"],
+  ]);
+  expect(
+    priorityRows(items, [picks[0], { index: 0, sentence: "Question" }]).map((x) => x.row.key),
+  ).toEqual(["0", "3"]);
+  expect(priorityRows(items.slice(1))).toHaveLength(3);
 });

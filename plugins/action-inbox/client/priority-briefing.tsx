@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { AppState, Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { generateBriefing } from "../shared/briefing";
 import type { ActionRow } from "./next-actions";
 import { messages } from "./messages";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { InboxButton, InboxSwitch } from "./inbox-controls";
 
-import { candidates, decision, facts } from "./briefing-model";
+import { candidates, decision, facts, priorityRows } from "./briefing-model";
+
+function workspaceLabel(row: ActionRow) {
+  return "agent" in row
+    ? row.agent.workspaceName || row.agent.projectName
+    : row.pr.repository + " #" + row.pr.number;
+}
 
 export function PriorityBriefing({
   rows,
@@ -80,91 +87,184 @@ export function PriorityBriefing({
     }, 500);
     return () => clearTimeout(timer);
   }, [enabled, foreground, ready, key, items.length]);
+  const [expanded, setExpanded] = useState(false);
   if (!items.length) return null;
-  const picks = current?.picks ?? items.slice(0, 2).map((_, index) => ({ index, sentence: "" }));
   const waiting = rows.filter(decision).length;
-  const oldest = items.find(decision);
-  const otherDecision = oldest && !picks.some((p) => decision(items[p.index])) ? oldest : null;
   const buttons = { theme, compact };
+  const {
+    foreground: ink,
+    foregroundMuted,
+    surface1,
+    surface2,
+    border,
+    accent,
+    statusDanger,
+  } = theme.colors;
+  const muted = { fontSize: 13, color: foregroundMuted };
+  const aiLabel = pending
+    ? t("briefGenerating")
+    : current?.failed
+      ? t("briefUnavailable")
+      : current?.picks
+        ? t("briefSorted")
+        : t("briefSettings");
   return (
     <View
       style={{
-        backgroundColor: theme.colors.surface1,
-        borderColor: theme.colors.border,
-        borderWidth: 1,
-        borderRadius: 8,
-        padding: 12,
-        gap: 6,
+        backgroundColor: surface1,
+        borderRadius: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
       }}
     >
-      <Text
-        accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}
-      >
-        {t("briefHeading")}
-      </Text>
-      <Text style={{ color: theme.colors.foreground }}>
-        {t("briefWaiting", { count: waiting })}
-      </Text>
-      {picks.map((pick) => {
-        const row = items[pick.index];
-        const label =
-          "agent" in row
-            ? t(row.agent.kind) + " · " + (row.agent.workspaceName || row.agent.projectName)
-            : row.pr.repository + " #" + row.pr.number;
-        return (
-          <View key={row.key} style={{ alignItems: "flex-start" }}>
-            {pick.sentence ? (
-              <Text style={{ color: theme.colors.foreground }}>{pick.sentence}</Text>
-            ) : null}
-            <InboxButton {...buttons} variant="outline" onPress={() => focus(row.key)}>
-              {label}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
+        <Text
+          accessibilityRole="header"
+          style={{ flex: 1, color: ink, fontSize: 15, fontWeight: "600" }}
+        >
+          {waiting
+            ? t("briefWaiting", { count: waiting })
+            : rows.every((r) => "agent" in r && r.agent.kind === "review")
+              ? t("review") + " · " + rows.length
+              : t("briefHeading")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={
+            aiLabel === t("briefSettings") ? aiLabel : aiLabel + " · " + t("briefSettings")
+          }
+          onPress={() => setExpanded((v) => !v)}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            minHeight: compact ? 44 : 34,
+            gap: 5,
+            maxWidth: "55%",
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Icon name="Sparkles" size={14} color={foregroundMuted} />
+          <Text style={{ ...muted, flexShrink: 1 }}>{aiLabel}</Text>
+          <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={foregroundMuted} />
+        </Pressable>
+      </View>
+      {expanded && (
+        <View
+          style={{
+            gap: 4,
+            alignItems: "flex-start",
+            padding: 10,
+            backgroundColor: surface2,
+            borderRadius: 6,
+            marginBottom: 6,
+          }}
+        >
+          <Text style={muted}>
+            {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
+          </Text>
+          <InboxSwitch
+            {...buttons}
+            label={t("briefAuto")}
+            value={enabled}
+            disabled={saving}
+            onValueChange={toggle}
+          />
+          {current?.failed && (
+            <Text accessibilityRole="alert" style={muted}>
+              {t("briefFailed")}
+            </Text>
+          )}
+          {current?.picks ? (
+            <Text style={muted}>{t("briefAttribution", { model: current.model ?? "" })}</Text>
+          ) : (
+            <InboxButton
+              {...buttons}
+              variant="outline"
+              disabled={pending || !ready || !foreground}
+              onPress={() => void run()}
+            >
+              {t("briefGenerate")}
             </InboxButton>
-          </View>
-        );
-      })}
-      {otherDecision && (
-        <View style={{ alignItems: "flex-start" }}>
-          <InboxButton {...buttons} variant="outline" onPress={() => focus(otherDecision.key)}>
-            {t("reviewRequest")}
-          </InboxButton>
+          )}
         </View>
       )}
-      {current?.failed && (
-        <Text accessibilityRole="alert" style={{ color: theme.colors.foregroundMuted }}>
-          {t("briefFailed")}
-        </Text>
-      )}
-      <View style={{ alignItems: "flex-start" }}>
-        <Text style={{ fontSize: 13, color: theme.colors.foregroundMuted }}>
-          {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
-        </Text>
-        <InboxSwitch
-          {...buttons}
-          label={t("briefAuto")}
-          value={enabled}
-          disabled={saving}
-          onValueChange={toggle}
-        />
-        {pending && (
-          <Text style={{ color: theme.colors.foregroundMuted }}>{t("briefGenerating")}</Text>
-        )}
-        {!current?.picks && (
-          <InboxButton
-            {...buttons}
-            variant="outline"
-            disabled={pending || !ready || !foreground}
-            onPress={() => void run()}
+      {priorityRows(items, current?.picks).map(({ row, sentence }) => {
+        const agent = "agent" in row ? row.agent : null;
+        const kind = agent?.kind ?? "pr";
+        const icon = {
+          question: "MessageCircle",
+          attention: "MessageCircle",
+          approval: "ShieldCheck",
+          review: "CheckCheck",
+          failed: "CircleAlert",
+          pr: "GitPullRequest",
+        }[kind];
+        const workspace = workspaceLabel(row);
+        const title = sentence || ("agent" in row ? row.agent.agentTitle : row.pr.title);
+        const source = "agent" in row ? row.agent : row.pr;
+        const duplicate =
+          allHosts &&
+          rows.some((other) => {
+            const peer = "agent" in other ? other.agent : other.pr;
+            return peer.hostId !== source.hostId && workspace === workspaceLabel(other);
+          });
+        const label = duplicate ? workspace + " · " + source.hostLabel : workspace;
+        return (
+          <Pressable
+            key={row.key}
+            accessibilityRole="button"
+            accessibilityLabel={[agent ? t(agent.kind) : t("pullRequestsTab"), label, title].join(
+              " · ",
+            )}
+            onPress={() => focus(row.key)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              borderTopWidth: 1,
+              borderColor: border,
+              paddingHorizontal: 4,
+              paddingVertical: compact ? 9 : 6,
+              minHeight: compact ? 48 : 38,
+              backgroundColor: pressed ? surface2 : "transparent",
+            })}
           >
-            {t("briefGenerate")}
-          </InboxButton>
-        )}
-      </View>
-      {current?.picks && (
-        <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
-          {t("briefAttribution", { model: current.model ?? "" })}
-        </Text>
-      )}
+            <Icon
+              name={icon}
+              size={16}
+              color={kind === "failed" ? statusDanger : decision(row) ? accent : foregroundMuted}
+            />
+            <View
+              style={{
+                flex: 1,
+                flexDirection: compact ? "column" : "row",
+                gap: compact ? 2 : 14,
+                alignItems: compact ? "stretch" : "center",
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: ink,
+                  fontSize: 14,
+                  fontWeight: "600",
+                  width: compact ? "100%" : "32%",
+                }}
+              >
+                {label}
+              </Text>
+              <Text
+                numberOfLines={compact ? 2 : 1}
+                style={{ color: foregroundMuted, fontSize: 14, ...(!compact && { flex: 1 }) }}
+              >
+                {title}
+              </Text>
+            </View>
+            <Icon name="ChevronRight" size={15} color={foregroundMuted} />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

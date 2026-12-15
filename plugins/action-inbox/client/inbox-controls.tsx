@@ -261,3 +261,57 @@ export function InboxFilter({
     </>
   );
 }
+
+export function HostCoverage({
+  offline,
+  limited,
+  alwaysShow,
+  theme,
+  compact,
+}: {
+  offline: string[];
+  limited: string[];
+  alwaysShow: boolean;
+  theme: PluginTheme;
+  compact: boolean;
+}) {
+  const { t } = useTranslation(messages);
+  const [open, setOpen] = useState(false);
+  if (!offline.length && !limited.length) return null;
+  const muted = { fontSize: 13, color: theme.colors.foregroundMuted };
+  return (
+    <View style={{ alignItems: "flex-start", gap: 4 }}>
+      {!alwaysShow && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((v) => !v)}
+          style={({ pressed }) => ({
+            minHeight: compact ? 44 : 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 8,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Icon name="Server" size={14} color={muted.color} />
+          <Text style={muted}>{t("partialResults")}</Text>
+          <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={muted.color} />
+        </Pressable>
+      )}
+      {(alwaysShow || open) && (
+        <>
+          {offline.length > 0 && (
+            <Text style={muted}>{t("offlineHosts", { hosts: offline.join(", ") })}</Text>
+          )}
+          {limited.length > 0 && (
+            <Text style={muted}>
+              {limited.join(", ")} · {t("prUpgradeClient")}
+            </Text>
+          )}
+        </>
+      )}
+    </View>
+  );
+}

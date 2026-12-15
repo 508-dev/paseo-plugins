@@ -133,7 +133,7 @@
   "prSteer": "エージェントに指示",
   "prSteerHint": "プロバイダーが実行中のターンへの指示に対応していない場合、Paseo はターンを置き換えることがあります。",
   "briefHeading": "優先項目",
-  "briefWaiting_other": "判断待ちが{{count, number}}件あります。",
+  "briefWaiting_other": "判断待ち {{count, number}} 件",
   "briefDisclosure": "AI による優先順位付けでは、表示中の最大12件のワークスペース名、件名、状態を {{host}} 経由でモデル提供元に送信し、利用枠を消費します。",
   "briefGenerate": "優先順位を付ける",
   "briefGenerating": "優先順位を確認中…",
@@ -141,5 +141,9 @@
   "briefBack": "優先項目一覧に戻る",
   "briefAttribution": "{{model}} による選択",
   "briefAuto": "開いたときに AI で優先順位を付ける",
-  "briefDisclosureAll": "各ホストから表示中の最大12件を {{host}} に送り、そのモデル提供元にワークスペース名、件名、状態を送信します。利用枠を消費します。"
+  "briefDisclosureAll": "各ホストから表示中の最大12件を {{host}} に送り、そのモデル提供元にワークスペース名、件名、状態を送信します。利用枠を消費します。",
+  "briefSettings": "AI 設定",
+  "briefSorted": "AI のおすすめ",
+  "briefUnavailable": "AI 利用不可",
+  "partialResults": "一部の結果のみ"
 }

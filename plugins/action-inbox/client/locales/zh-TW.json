@@ -133,7 +133,7 @@
   "prSteer": "引導代理程式",
   "prSteerHint": "如果供應商不支援引導，Paseo 可能會替換目前的回合。",
   "briefHeading": "優先事項",
-  "briefWaiting_other": "有 {{count, number}} 項決定等你處理。",
+  "briefWaiting_other": "{{count, number}} 項待決定",
   "briefDisclosure": "AI 排序會透過 {{host}} 將最多 12 個可見項目的工作區名稱、標題與狀態傳送給模型供應商，並使用配額。",
   "briefGenerate": "分析優先事項",
   "briefGenerating": "正在確認優先事項…",
@@ -141,5 +141,9 @@
   "briefBack": "返回所有優先事項",
   "briefAttribution": "由 {{model}} 選擇",
   "briefAuto": "開啟時用 AI 排序",
-  "briefDisclosureAll": "將各主機的最多 12 個可見項目傳送至 {{host}}。其模型供應商將收到工作區名稱、標題與狀態，並使用配額。"
+  "briefDisclosureAll": "將各主機的最多 12 個可見項目傳送至 {{host}}。其模型供應商將收到工作區名稱、標題與狀態，並使用配額。",
+  "briefSettings": "AI 設定",
+  "briefSorted": "AI 推薦",
+  "briefUnavailable": "AI 無法使用",
+  "partialResults": "僅顯示部分結果"
 }

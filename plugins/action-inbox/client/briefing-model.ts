@@ -33,3 +33,14 @@ export function facts(row: ActionRow) {
     state: (a.permission?.detail?.type || a.kind).slice(0, 100),
   };
 }
+
+export function priorityRows(items: ActionRow[], picks?: { index: number; sentence: string }[]) {
+  const selected =
+    picks?.map(({ index, sentence }) => ({ row: items[index], sentence })) ??
+    items.slice(0, 3).map((row) => ({ row, sentence: "" }));
+  const oldest = items.find(decision);
+  if (oldest && !selected.some(({ row }) => decision(row))) {
+    selected.unshift({ row: oldest, sentence: "" });
+  }
+  return selected.sort((a, b) => Number(decision(b.row)) - Number(decision(a.row))).slice(0, 3);
+}
