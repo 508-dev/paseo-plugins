@@ -179,8 +179,71 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       : view === "agents"
         ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
         : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
-  const [focused, setFocused] = useState<string | null>(null);
-  const focusRow = view === "attention" ? data.find((row) => row.key === focused) : undefined;
+  function openPr(pr: HostedPr) {
+    void openExternalUrl(pr.url).catch((failure) => setError(String(failure)));
+  }
+  function prControls(pr: HostedPr, priority = false) {
+    const fix = sent[prKey(pr)];
+    const open = () => openPr(pr);
+    return (
+      <>
+        {fix ? (
+          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
+            <Text accessibilityLiveRegion="polite" style={muted}>
+              {t("prFixSent", { agent: fix.name })}
+            </Text>
+            {navigation ? (
+              <InboxButton
+                {...buttons}
+                onPress={() => navigation.openAgent({ agentId: fix.agentId, serverId: pr.hostId })}
+              >
+                {t("openAgent")}
+              </InboxButton>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          {pr.issues.length > 0 &&
+          pr.targets.length > 0 &&
+          pr.status !== "draft" &&
+          pr.status !== "closed" ? (
+            <InboxButton {...buttons} variant="solid" onPress={() => choose(pr, "fix")}>
+              {t(fix ? "prFixAgain" : "prFix")}
+            </InboxButton>
+          ) : null}
+          {pr.watches.length > 0 ? (
+            <InboxButton
+              {...buttons}
+              variant="outline"
+              icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
+              danger={pr.watches.some(watchNeedsAttention)}
+              onPress={() => setManagedUrl(prKey(pr))}
+            >
+              {pr.watches.length > 1
+                ? `${t("prWatching")} · ${pr.watches.length}`
+                : pr.watches.some(watchNeedsAttention)
+                  ? t(watchKeys[pr.watches[0].status])
+                  : t("prWatching")}
+            </InboxButton>
+          ) : canAddWatch(pr) ? (
+            <InboxButton
+              {...buttons}
+              variant="outline"
+              icon="Bell"
+              onPress={() => choose(pr, "watch")}
+            >
+              {t("prWatch")}
+            </InboxButton>
+          ) : null}
+          {!priority && (
+            <InboxButton {...buttons} icon="ExternalLink" label={t("prOpenLink")} onPress={open}>
+              {layout.compact ? null : t("prOpenLink")}
+            </InboxButton>
+          )}
+        </View>
+      </>
+    );
+  }
   return (
     <>
       <View
@@ -252,53 +315,52 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           maxWidth: 920,
           alignSelf: "center",
         }}
-        data={focusRow ? [focusRow] : data}
+        data={data}
         extraData={sent}
         keyExtractor={(row) => row.key}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
             {view === "attention" && (
-              <>
-                {focusRow && (
-                  <InboxButton {...buttons} onPress={() => setFocused(null)}>
-                    {t("briefBack")}
-                  </InboxButton>
-                )}
-                <View style={{ display: focusRow ? "none" : "flex" }}>
-                  <PriorityBriefing
-                    key={briefingScope}
-                    enabled={
-                      agents.preferences.status === "ready" &&
-                      automaticBriefing(agents.preferences.values)
-                    }
-                    ready={!focusRow && !loading && !agents.inbox.loading}
-                    saving={agents.preferences.status !== "ready" || agents.preferences.saving}
-                    toggle={(value) => {
-                      const pref = agents.preferences;
-                      if (pref.status === "ready" && !pref.saving)
-                        void pref.save(
-                          {
-                            ...pref.values,
-                            autoBriefing: value,
-                            briefingScopes: {},
-                          },
-                          pref.revision,
-                        );
-                    }}
-                    rows={data}
-                    allHosts={!hostFilter}
-                    hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
-                    generate={(input) => {
-                      if (!hostFilter || hostFilter === host.id) return localBrief(input);
-                      if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
-                      return callHost(hostFilter, generateBriefing, input);
-                    }}
-                    theme={theme}
-                    compact={layout.compact}
-                    focus={setFocused}
-                  />
-                </View>
-              </>
+              <PriorityBriefing
+                key={briefingScope}
+                enabled={
+                  agents.preferences.status === "ready" &&
+                  automaticBriefing(agents.preferences.values)
+                }
+                ready={!loading && !agents.inbox.loading}
+                saving={agents.preferences.status !== "ready" || agents.preferences.saving}
+                toggle={(value) => {
+                  const pref = agents.preferences;
+                  if (pref.status === "ready" && !pref.saving)
+                    void pref.save(
+                      {
+                        ...pref.values,
+                        autoBriefing: value,
+                        briefingScopes: {},
+                      },
+                      pref.revision,
+                    );
+                }}
+                rows={data}
+                allHosts={!hostFilter}
+                hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
+                generate={(input) => {
+                  if (!hostFilter || hostFilter === host.id) return localBrief(input);
+                  if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                  return callHost(hostFilter, generateBriefing, input);
+                }}
+                theme={theme}
+                compact={layout.compact}
+                openAgent={agents.openAgent}
+                openPr={openPr}
+                renderControls={(row) =>
+                  "pr" in row
+                    ? prControls(row.pr, true)
+                    : row.agent.kind === "approval"
+                      ? agents.renderApproval(row.agent)
+                      : null
+                }
+              />
             )}
             {view === "agents" && (
               <AgentFilters
@@ -424,9 +486,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
         renderItem={({ item }) => {
           if ("agent" in item) return agents.renderAgent(item.agent);
           const { pr, completion } = item;
-          const fix = sent[prKey(pr)];
-          const open = () =>
-            void openExternalUrl(pr.url).catch((failure) => setError(String(failure)));
+          const open = () => openPr(pr);
           const rowLink = layout.compact || layout.platform !== "web";
           return (
             <View
@@ -477,67 +537,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 </Text>
               </Pressable>
               {completion && <CompletionSummary card={completion} {...props} />}
-              {fix ? (
-                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
-                  <Text accessibilityLiveRegion="polite" style={muted}>
-                    {t("prFixSent", { agent: fix.name })}
-                  </Text>
-                  {navigation ? (
-                    <InboxButton
-                      {...buttons}
-                      onPress={() =>
-                        navigation.openAgent({ agentId: fix.agentId, serverId: pr.hostId })
-                      }
-                    >
-                      {t("openAgent")}
-                    </InboxButton>
-                  ) : null}
-                </View>
-              ) : null}
-              <View
-                style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}
-              >
-                {pr.issues.length > 0 &&
-                pr.targets.length > 0 &&
-                pr.status !== "draft" &&
-                pr.status !== "closed" ? (
-                  <InboxButton {...buttons} variant="solid" onPress={() => choose(pr, "fix")}>
-                    {t(fix ? "prFixAgain" : "prFix")}
-                  </InboxButton>
-                ) : null}
-                {pr.watches.length > 0 ? (
-                  <InboxButton
-                    {...buttons}
-                    variant="outline"
-                    icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
-                    danger={pr.watches.some(watchNeedsAttention)}
-                    onPress={() => setManagedUrl(prKey(pr))}
-                  >
-                    {pr.watches.length > 1
-                      ? `${t("prWatching")} · ${pr.watches.length}`
-                      : pr.watches.some(watchNeedsAttention)
-                        ? t(watchKeys[pr.watches[0].status])
-                        : t("prWatching")}
-                  </InboxButton>
-                ) : canAddWatch(pr) ? (
-                  <InboxButton
-                    {...buttons}
-                    variant="outline"
-                    icon="Bell"
-                    onPress={() => choose(pr, "watch")}
-                  >
-                    {t("prWatch")}
-                  </InboxButton>
-                ) : null}
-                <InboxButton
-                  {...buttons}
-                  icon="ExternalLink"
-                  label={t("prOpenLink")}
-                  onPress={open}
-                >
-                  {layout.compact ? null : t("prOpenLink")}
-                </InboxButton>
-              </View>
+              {prControls(pr)}
             </View>
           );
         }}

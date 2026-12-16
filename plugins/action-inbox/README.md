@@ -102,7 +102,7 @@ The lockfile pins development dependencies. The plugin has no daemon-side networ
 
 ### Priority briefing
 
-**Needs attention** generates one AI briefing by default when the foreground view loads or you change the host filter. Tap a priority to focus its inbox row. Open **AI picks** or **AI settings**, then **What’s shared?** to see the sharing destination and model. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
+**Needs attention** generates one AI briefing by default when the foreground view loads or you change the host filter. Tap a priority to open its agent or PR directly. Eligible approvals show the request and response buttons inline. PRs offer the same fix and watch controls as the list. Open **AI picks** or **AI settings**, then **What’s shared?** to see the sharing destination and model. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
 
 With one host selected, its visible items go to that host for generation. With **All hosts**, up to twelve visible items from connected hosts go to the host shown in the screen header. That host sends workspace or repository names, titles and status categories to a model provider. Provider quota applies. Clients without remote RPC support cannot generate on a different host.
 
@@ -110,6 +110,6 @@ The host uses Paseo’s catalog and metadata-generation preferences to select an
 
 Open **Host status** to check which hosts are offline or need a client update for cross-host PRs. The details appear automatically when the list is empty or you select an affected host.
 
-<img src="docs/screenshots/priority-briefing.png" alt="Three review priorities with AI settings and host details collapsed" width="880">
+<img src="docs/screenshots/priority-briefing.png" alt="Three priorities with direct Review work links" width="880">
 
-<img src="docs/screenshots/priority-settings.png" alt="Expanded AI preferences and partial host results on mobile" width="390">
+<img src="docs/screenshots/priority-actions.png" alt="Mobile priorities with approval, PR, and review actions" width="390">

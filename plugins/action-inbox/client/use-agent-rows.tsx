@@ -1,9 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getPaseoClient, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { inboxPreferences } from "../shared/preferences";
-import { isUnread, markRead, respondToCard, type InboxCard } from "./inbox-model";
+import {
+  isUnread,
+  markRead,
+  respondToCard,
+  type PermissionAction,
+  type InboxCard,
+} from "./inbox-model";
 import { createApprovalStore } from "./inbox-approvals";
-import { InboxRow } from "./inbox-row";
+import { InboxRow, InboxActions, approvalActions } from "./inbox-row";
 import { useInbox } from "./use-inbox";
 
 export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
@@ -52,6 +58,40 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
     return preferences.save({ ...preferences.values, readTokens: next }, preferences.revision);
   }
 
+  function openAgent(card: InboxCard) {
+    if (!navigation?.openAgent) return;
+    void setRead([card], true);
+    navigation.openAgent({ agentId: card.agentId, serverId: card.hostId });
+  }
+
+  function approvalProps(card: InboxCard) {
+    return {
+      approval: approvals.get(card.key),
+      onRespond: (action: PermissionAction) =>
+        void approvalStore.run(card.key, action.id, async () => {
+          try {
+            await respondToCard(card, action, () =>
+              getPaseoClient(card.hostId).agents.ref(card.agentId),
+            );
+            confirm(card, action.behavior === "allow" ? "didAllow" : "didDeny");
+          } finally {
+            await inbox.refresh();
+          }
+        }),
+    };
+  }
+  function renderApproval(card: InboxCard) {
+    const actions = approvalActions(card);
+    return actions.length ? (
+      <InboxActions
+        card={card}
+        theme={theme}
+        compact={layout.compact}
+        actions={actions}
+        {...approvalProps(card)}
+      />
+    ) : null;
+  }
   function renderAgent(card: InboxCard) {
     return (
       <InboxRow
@@ -65,27 +105,8 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
           const value = isUnread(card, read);
           if (await setRead([card], value)) confirm(card, value ? "didRead" : "didUnread");
         }}
-        onOpen={
-          navigation?.openAgent
-            ? () => {
-                void setRead([card], true);
-                navigation.openAgent({ agentId: card.agentId, serverId: card.hostId });
-              }
-            : undefined
-        }
-        approval={approvals.get(card.key)}
-        onRespond={(action) =>
-          void approvalStore.run(card.key, action.id, async () => {
-            try {
-              await respondToCard(card, action, () =>
-                getPaseoClient(card.hostId).agents.ref(card.agentId),
-              );
-              confirm(card, action.behavior === "allow" ? "didAllow" : "didDeny");
-            } finally {
-              await inbox.refresh();
-            }
-          })
-        }
+        onOpen={navigation?.openAgent ? () => openAgent(card) : undefined}
+        {...approvalProps(card)}
       />
     );
   }
@@ -99,6 +120,8 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
     showFailures,
     showSubagents,
     setRead,
+    openAgent: navigation?.openAgent ? openAgent : undefined,
+    renderApproval,
     renderAgent,
   };
 }

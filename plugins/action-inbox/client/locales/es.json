@@ -148,7 +148,6 @@
   "briefGenerate": "Buscar prioridades",
   "briefGenerating": "Buscando prioridades…",
   "briefFailed": "Las prioridades de IA no están disponibles. Puedes revisar los elementos.",
-  "briefBack": "Volver a las prioridades",
   "briefAttribution": "Selección de {{model}}",
   "briefAuto": "Priorizar con IA al abrir",
   "briefWaiting_many": "{{count, number}} decisiones pendientes",

@@ -137,7 +137,6 @@
   "briefGenerate": "分析优先事项",
   "briefGenerating": "正在确定优先事项…",
   "briefFailed": "AI 优先事项暂不可用。仍可查看上方项目。",
-  "briefBack": "返回全部优先事项",
   "briefAttribution": "由 {{model}} 选择",
   "briefAuto": "打开时用 AI 排序",
   "briefDisclosureAll": "向 {{host}} 的 AI 提供商发送所有主机的工作区名、标题和状态，消耗配额。",

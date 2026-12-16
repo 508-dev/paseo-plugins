@@ -52,14 +52,12 @@ export function InboxRow({
   onRespond(action: PermissionAction): void;
 }) {
   const { t, locale } = useTranslation(messages);
-  const pending = approval?.pending ?? null;
-  const error = approval?.error;
   const progress = useInboxProgress(card);
   const kind = kinds[card.kind];
   const questions =
     card.permission && card.kind === "question" ? questionPreview(card.permission) : [];
-  const actions = card.permission ? directActions(card.permission) : [];
-  const inlineApproval = card.kind === "approval" && actions.length > 0;
+  const actions = approvalActions(card);
+  const inlineApproval = actions.length > 0;
   const openRow = tapToOpen ? onOpen : undefined;
   const foreground = { color: theme.colors.foreground, fontSize: 14, lineHeight: 20 };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 18 };
@@ -254,63 +252,107 @@ export function InboxRow({
         content
       )}
       {!openRow || inlineApproval ? (
-        <View style={{ gap: 6, ...(openRow ? { paddingHorizontal: 12, paddingBottom: 12 } : {}) }}>
-          {inlineApproval && card.permission ? (
-            <ApprovalPreview
-              key={readToken(card)}
+        <InboxActions
+          card={card}
+          actions={actions}
+          approval={approval}
+          onRespond={onRespond}
+          theme={theme}
+          compact={compact}
+          padded={!!openRow}
+        >
+          {!openRow && onOpen ? (
+            <InboxButton
               theme={theme}
               compact={compact}
-              permission={card.permission}
-            />
-          ) : null}
-          {error ? (
-            <Text
-              accessibilityRole="alert"
-              style={{ color: theme.colors.statusDanger, fontSize: 12 }}
+              variant={inlineApproval ? "outline" : "solid"}
+              icon={inlineApproval ? "ArrowUpRight" : kind.icon}
+              onPress={onOpen}
             >
-              {"key" in error ? t(error.key) : t("responseError", { detail: error.detail })}
-            </Text>
+              {card.kind === "approval" && !inlineApproval ? t("reviewRequest") : t(kind.action)}
+            </InboxButton>
           ) : null}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 6,
-              paddingTop: 4,
-            }}
-          >
-            {inlineApproval
-              ? actions.map((action) => (
-                  <InboxButton
-                    key={action.id}
-                    theme={theme}
-                    compact={compact}
-                    disabled={pending !== null}
-                    variant={action.behavior === "allow" ? "solid" : "outline"}
-                    danger={action.behavior === "deny"}
-                    icon={action.behavior === "allow" ? "Check" : "X"}
-                    onPress={() => onRespond(action)}
-                  >
-                    {pending === action.id ? t("sending") : (action.label ?? t(action.behavior))}
-                  </InboxButton>
-                ))
-              : null}
-            {!openRow && onOpen ? (
+          {!openRow ? <View style={{ marginLeft: "auto" }}>{readAction}</View> : null}
+        </InboxActions>
+      ) : null}
+    </View>
+  );
+}
+
+export function approvalActions(card: InboxCard) {
+  return card.kind === "approval" && card.permission ? directActions(card.permission) : [];
+}
+
+export function InboxActions({
+  card,
+  actions,
+  theme,
+  compact,
+  approval,
+  onRespond,
+  padded,
+  children,
+}: {
+  card: InboxCard;
+  actions: PermissionAction[];
+  theme: PluginTheme;
+  compact: boolean;
+  approval?: ApprovalState;
+  onRespond(action: PermissionAction): void;
+  padded?: boolean;
+  children?: React.ReactNode;
+}) {
+  const { t } = useTranslation(messages);
+  const inlineApproval = actions.length > 0;
+  const pending = approval?.pending ?? null;
+  const error = approval?.error;
+  return (
+    <View
+      style={{
+        gap: 6,
+        ...(padded ? { paddingHorizontal: 12, paddingBottom: 12 } : {}),
+      }}
+    >
+      {inlineApproval && card.permission ? (
+        <ApprovalPreview
+          key={readToken(card)}
+          theme={theme}
+          compact={compact}
+          permission={card.permission}
+        />
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger, fontSize: 12 }}>
+          {"key" in error ? t(error.key) : t("responseError", { detail: error.detail })}
+        </Text>
+      ) : null}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 6,
+          paddingTop: 4,
+        }}
+      >
+        {inlineApproval
+          ? actions.map((action) => (
               <InboxButton
+                key={action.id}
                 theme={theme}
                 compact={compact}
-                variant={inlineApproval ? "outline" : "solid"}
-                icon={inlineApproval ? "ArrowUpRight" : kind.icon}
-                onPress={onOpen}
+                disabled={pending !== null}
+                variant={action.behavior === "allow" ? "solid" : "outline"}
+                danger={action.behavior === "deny"}
+                icon={action.behavior === "allow" ? "Check" : "X"}
+                onPress={() => onRespond(action)}
               >
-                {card.kind === "approval" && !inlineApproval ? t("reviewRequest") : t(kind.action)}
+                {pending === action.id ? t("sending") : (action.label ?? t(action.behavior))}
               </InboxButton>
-            ) : null}
-            {!openRow ? <View style={{ marginLeft: "auto" }}>{readAction}</View> : null}
-          </View>
-        </View>
-      ) : null}
+            ))
+          : null}
+        {children}
+      </View>
     </View>
   );
 }

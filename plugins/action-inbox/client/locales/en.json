@@ -143,7 +143,6 @@
   "briefGenerate": "Find priorities",
   "briefGenerating": "Finding priorities…",
   "briefFailed": "AI priorities are unavailable. You can still review the items above.",
-  "briefBack": "Back to all priorities",
   "briefAttribution": "Selected by {{model}}",
   "briefAuto": "Prioritize with AI on open",
   "briefDisclosureAll": "{{host}}’s AI provider gets workspace names, titles and statuses from all hosts. Uses quota.",

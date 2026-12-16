@@ -137,7 +137,6 @@
   "briefGenerate": "優先順位を付ける",
   "briefGenerating": "優先順位を確認中…",
   "briefFailed": "AI の優先順位を利用できません。項目は引き続き確認できます。",
-  "briefBack": "優先項目一覧に戻る",
   "briefAttribution": "{{model}} による選択",
   "briefAuto": "開いたときに AI で優先順位を付ける",
   "briefDisclosureAll": "全ホストの作業スペース名、件名、状態を {{host}} の AI 提供元に送信し、利用枠を消費します。",
