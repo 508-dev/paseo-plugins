@@ -146,5 +146,6 @@
   "briefSharing": "무엇이 공유되나요?",
   "hostIssues_other": "호스트 상태 · 문제 {{count, number}}개",
   "briefDetails": "세부 정보",
-  "briefFix": "수정"
+  "briefFix": "수정",
+  "briefFixSent": "전송됨 · {{agent}}"
 }

@@ -146,5 +146,6 @@
   "briefSharing": "會分享哪些資料？",
   "hostIssues_other": "主機狀態 · {{count, number}} 個問題",
   "briefDetails": "詳情",
-  "briefFix": "修正"
+  "briefFix": "修正",
+  "briefFixSent": "已傳送 · {{agent}}"
 }

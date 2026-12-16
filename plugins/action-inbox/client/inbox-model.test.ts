@@ -5,6 +5,7 @@ import { automaticBriefing, inboxPreferences } from "../shared/preferences";
 import {
   approvalPreviewDetail,
   canReceivePrFix,
+  isMainFixCandidate,
   cardsForAgent,
   directActions,
   filterCards,
@@ -279,6 +280,27 @@ describe("PR fix recipient eligibility", () => {
     expect(canReceivePrFix({ ...running, id: "agent-b" }, cards)).toBe(true);
     expect(canReceivePrFix({ ...running, hostId: "host-b" }, cards)).toBe(true);
     expect(canReceivePrFix(running, [])).toBe(true);
+  });
+
+  it("limits direct fixes to the PR host and workspace and excludes delegated agents", () => {
+    const main = {
+      ...running,
+      status: "idle",
+      workspaceId: "work",
+      parentAgentId: null,
+      labels: {},
+    };
+    const pr = { hostId: "host-a", targets: [{ workspaceId: "work" }] };
+    expect(isMainFixCandidate(main, pr, [])).toBe(true);
+    for (const changes of [
+      { hostId: "other" },
+      { workspaceId: "other" },
+      { parentAgentId: "parent" },
+      { labels: { [PARENT_AGENT_ID_LABEL]: "parent" } },
+      { attentionReason: "permission" },
+    ]) {
+      expect(isMainFixCandidate({ ...main, ...changes }, pr, [])).toBe(false);
+    }
   });
 
   it("keeps the status and permission attention checks", () => {

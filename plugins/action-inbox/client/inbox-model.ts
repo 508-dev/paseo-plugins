@@ -46,6 +46,24 @@ export function canReceivePrFix(
   );
 }
 
+export function isMainFixCandidate(
+  agent: Parameters<typeof canReceivePrFix>[0] & {
+    workspaceId: string;
+    parentAgentId: string | null;
+    labels: Readonly<Record<string, string>>;
+  },
+  pr: { hostId: string; targets: readonly { workspaceId: string }[] },
+  cards: readonly InboxCard[],
+) {
+  return (
+    agent.hostId === pr.hostId &&
+    !agent.parentAgentId &&
+    !isDelegatedAgent(agent) &&
+    pr.targets.some((target) => target.workspaceId === agent.workspaceId) &&
+    canReceivePrFix(agent, cards)
+  );
+}
+
 export function cardsForAgent(
   agent: PaseoAgent,
   location: {
