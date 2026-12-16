@@ -206,6 +206,7 @@ export function PriorityBriefing({
           )}
           {!current?.picks && (
             <InboxButton
+              slim
               {...buttons}
               variant="outline"
               disabled={pending || !ready || !foreground}

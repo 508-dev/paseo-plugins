@@ -196,6 +196,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
             {navigation ? (
               <InboxButton
                 {...buttons}
+                slim={priority}
                 onPress={() => navigation.openAgent({ agentId: fix.agentId, serverId: pr.hostId })}
               >
                 {t("openAgent")}
@@ -210,6 +211,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           pr.status !== "closed" ? (
             <InboxButton
               {...buttons}
+              slim={priority}
               variant="solid"
               label={t(fix ? "prFixAgain" : "prFix")}
               onPress={() => choose(pr, "fix")}
@@ -220,6 +222,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           {pr.watches.length > 0 ? (
             <InboxButton
               {...buttons}
+              slim={priority}
               variant="outline"
               icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
               danger={pr.watches.some(watchNeedsAttention)}
@@ -234,6 +237,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           ) : canAddWatch(pr) ? (
             <InboxButton
               {...buttons}
+              slim={priority}
               variant="outline"
               icon="Bell"
               label={t("prWatch")}

@@ -316,6 +316,7 @@ export function InboxActions({
       <InboxButton
         theme={theme}
         compact={compact}
+        slim={priority}
         selected={raw}
         label={t(raw ? "hideRaw" : "showRaw")}
         icon={priority ? (raw ? "ChevronUp" : "ChevronDown") : undefined}
@@ -364,6 +365,7 @@ export function InboxActions({
                 key={action.id}
                 theme={theme}
                 compact={compact}
+                slim={priority}
                 disabled={pending !== null}
                 variant={action.behavior === "allow" ? "solid" : "outline"}
                 danger={action.behavior === "deny"}
