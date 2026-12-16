@@ -146,5 +146,8 @@
   "briefSharing": "會分享哪些資料？",
   "hostIssues_other": "主機狀態 · {{count, number}} 個問題",
   "briefDetails": "詳情",
-  "briefFix": "修正"
+  "briefFix": "修正",
+  "briefFixSent": "已傳送 · {{agent}}",
+  "prDeliveryUnknown": "{{agent}} 可能已收到請求。重試前請先確認。",
+  "prNotSent": "請求未送出。"
 }

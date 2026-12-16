@@ -160,5 +160,8 @@
   "hostIssues_other": "Estado de hosts · {{count, number}} problemas",
   "hostIssues_many": "Estado de hosts · {{count, number}} problemas",
   "briefDetails": "Detalles",
-  "briefFix": "Corregir"
+  "briefFix": "Corregir",
+  "briefFixSent": "Enviado · {{agent}}",
+  "prDeliveryUnknown": "Es posible que {{agent}} ya tenga la solicitud. Compruébalo antes de reintentar.",
+  "prNotSent": "Solicitud no enviada."
 }

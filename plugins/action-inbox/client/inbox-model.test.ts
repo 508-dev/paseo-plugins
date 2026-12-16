@@ -5,6 +5,8 @@ import { automaticBriefing, inboxPreferences } from "../shared/preferences";
 import {
   approvalPreviewDetail,
   canReceivePrFix,
+  isMainFixCandidate,
+  matchesFixRetry,
   cardsForAgent,
   directActions,
   filterCards,
@@ -279,6 +281,27 @@ describe("PR fix recipient eligibility", () => {
     expect(canReceivePrFix({ ...running, id: "agent-b" }, cards)).toBe(true);
     expect(canReceivePrFix({ ...running, hostId: "host-b" }, cards)).toBe(true);
     expect(canReceivePrFix(running, [])).toBe(true);
+  });
+
+  it("limits direct fixes to the PR host and workspace and excludes delegated agents", () => {
+    const main = {
+      ...running,
+      status: "idle",
+      workspaceId: "work",
+      parentAgentId: null,
+      labels: {},
+    };
+    const pr = { hostId: "host-a", targets: [{ workspaceId: "work" }] };
+    expect(isMainFixCandidate(main, pr, [])).toBe(true);
+    for (const changes of [
+      { hostId: "other" },
+      { workspaceId: "other" },
+      { parentAgentId: "parent" },
+      { labels: { [PARENT_AGENT_ID_LABEL]: "parent" } },
+      { attentionReason: "permission" },
+    ]) {
+      expect(isMainFixCandidate({ ...main, ...changes }, pr, [])).toBe(false);
+    }
   });
 
   it("keeps the status and permission attention checks", () => {
@@ -660,4 +683,18 @@ it("previews complete edits and commands, and falls back for extra or conflictin
       permission({ detail: { ...edit, oldString: "extra" }, input: undefined }),
     ),
   ).toBeNull();
+});
+
+it("never defaults a lost delivery to a replacement agent, workspace or host", () => {
+  const original = { agentId: "a", target: { workspaceId: "work" } };
+  const a = { id: "a", hostId: "home", workspaceId: "work", status: "idle" };
+  expect(matchesFixRetry(a, "home", original)).toBe(true);
+  for (const changed of [
+    { id: "b" },
+    { workspaceId: "other" },
+    { hostId: "away" },
+    { status: "running" },
+  ]) {
+    expect(matchesFixRetry({ ...a, ...changed }, "home", original)).toBe(false);
+  }
 });

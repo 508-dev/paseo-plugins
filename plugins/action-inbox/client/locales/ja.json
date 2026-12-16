@@ -146,5 +146,8 @@
   "briefSharing": "何が共有されますか？",
   "hostIssues_other": "ホストの状態 · 問題 {{count, number}} 件",
   "briefDetails": "詳細",
-  "briefFix": "修正"
+  "briefFix": "修正",
+  "briefFixSent": "送信済み · {{agent}}",
+  "prDeliveryUnknown": "{{agent}} に届いている可能性があります。再送前に確認してください。",
+  "prNotSent": "送信されませんでした。"
 }

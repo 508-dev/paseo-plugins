@@ -36,6 +36,7 @@ export const listPullRequests = defineRpc({
     errors: z.array(z.string()),
     nextCursor: z.string().nullable(),
     stale: z.boolean().optional(),
+    directFix: z.boolean().optional(),
   }),
 });
 const selection = z.object({
@@ -48,6 +49,7 @@ export const pullRequestAction = defineRpc({
   name: "pull_requests.action",
   input: z.discriminatedUnion("operation", [
     selection.extend({ operation: z.literal("watch") }),
+    selection.extend({ operation: z.literal("directFix"), messageId: z.string() }),
     selection.extend({
       operation: z.literal("fix"),
       messageId: z.string(),
@@ -56,5 +58,9 @@ export const pullRequestAction = defineRpc({
     z.object({ operation: z.literal("stop"), id: z.string() }),
     z.object({ operation: z.literal("resume"), id: z.string() }),
   ]),
-  output: z.object({ watch: watch.optional() }),
+  output: z.object({
+    watch: watch.optional(),
+    delivery: z.enum(["refused", "unknown", "sent"]).optional(),
+    reason: z.string().optional(),
+  }),
 });

@@ -247,3 +247,37 @@ it("does not cache a failed GitHub read or block a subsequent fresh retry", asyn
   await expect(readSnapshot(pr, 90_000)).resolves.toMatchObject({ state: "OPEN" });
   expect(readPullRequest).toHaveBeenCalledTimes(2);
 });
+
+const direct = { ...selection, operation: "directFix", messageId: "direct-1" } as const;
+it("confirms live membership before returning a direct send receipt", async () => {
+  const { paseo, watcher, send } = setup();
+  expect(await runCommand(direct, paseo, watcher)).toEqual({ delivery: "sent" });
+  expect(discoverPullRequests).toHaveBeenCalledWith("/work");
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining(pr.url),
+    expect.objectContaining({ messageId: "direct-1" }),
+  );
+});
+it.each(["different branch", "different PR", "branch moved during discovery", "busy agent"])(
+  "refuses direct delivery for %s",
+  async (reason) => {
+    const { paseo, watcher, send } = setup(reason === "busy agent" ? "running" : "idle");
+    if (reason === "different branch")
+      vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "other", pullRequests: [pr] });
+    if (reason === "different PR")
+      vi.mocked(discoverPullRequests).mockResolvedValue({
+        branch: selection.expectedBranch,
+        pullRequests: [],
+      });
+    if (reason === "branch moved during discovery")
+      vi.mocked(readBranch).mockResolvedValue("other");
+    expect(await runCommand(direct, paseo, watcher)).toMatchObject({ delivery: "refused" });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+it("reports lost acknowledgement as unknown after attempting delivery", async () => {
+  const { paseo, watcher, send } = setup();
+  send.mockRejectedValueOnce(new Error("response lost"));
+  expect(await runCommand(direct, paseo, watcher)).toEqual({ delivery: "unknown" });
+  expect(send).toHaveBeenCalledTimes(1);
+});

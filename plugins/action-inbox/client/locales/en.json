@@ -153,5 +153,8 @@
   "hostIssues_one": "Host status · {{count, number}} issue",
   "hostIssues_other": "Host status · {{count, number}} issues",
   "briefDetails": "Details",
-  "briefFix": "Fix"
+  "briefFix": "Fix",
+  "briefFixSent": "Sent · {{agent}}",
+  "prDeliveryUnknown": "{{agent}} may already have this request. Check before retrying.",
+  "prNotSent": "Request not sent."
 }

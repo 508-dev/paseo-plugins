@@ -112,3 +112,20 @@ it("prioritizes decisions and pairs only a unique completion on the exact host, 
   expect(actionRows([review, { ...review, key: "other" }], [pull])).toHaveLength(3);
   expect(actionRows([review], [pull, { ...pull, url: pull.url + "2" }])).toHaveLength(3);
 });
+
+import { completeFixScan } from "./pull-request-pages";
+
+it("requires complete verified target enumeration before bypassing the picker", () => {
+  const page = { pullRequests: [pr(1, "a")], errors: [], nextCursor: null, directFix: true };
+  for (const partial of [
+    { nextCursor: "more" },
+    { errors: ["skipped"] },
+    { stale: true },
+    { directFix: undefined },
+  ]) {
+    expect(completeFixScan(new Map([[undefined, { ...page, ...partial }]]))).toBe(false);
+  }
+  const pages = replacePullRequestPage(new Map(), undefined, { ...page, nextCursor: "more" });
+  expect(completeFixScan(replacePullRequestPage(pages, "wrong", page))).toBe(false);
+  expect(completeFixScan(replacePullRequestPage(pages, "more", page))).toBe(true);
+});

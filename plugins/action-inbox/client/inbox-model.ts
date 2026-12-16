@@ -46,6 +46,38 @@ export function canReceivePrFix(
   );
 }
 
+/** A lost acknowledgement must never transfer the original message to another agent. */
+export function matchesFixRetry(
+  agent: { id: string; hostId: string; workspaceId: string; status: string },
+  hostId: string,
+  original: { agentId: string; target: { workspaceId: string } },
+) {
+  return (
+    agent.id === original.agentId &&
+    agent.hostId === hostId &&
+    agent.workspaceId === original.target.workspaceId &&
+    agent.status === "idle"
+  );
+}
+
+export function isMainFixCandidate(
+  agent: Parameters<typeof canReceivePrFix>[0] & {
+    workspaceId: string;
+    parentAgentId: string | null;
+    labels: Readonly<Record<string, string>>;
+  },
+  pr: { hostId: string; targets: readonly { workspaceId: string }[] },
+  cards: readonly InboxCard[],
+) {
+  return (
+    agent.hostId === pr.hostId &&
+    !agent.parentAgentId &&
+    !isDelegatedAgent(agent) &&
+    pr.targets.some((target) => target.workspaceId === agent.workspaceId) &&
+    canReceivePrFix(agent, cards)
+  );
+}
+
 export function cardsForAgent(
   agent: PaseoAgent,
   location: {
