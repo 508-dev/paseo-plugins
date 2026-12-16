@@ -148,7 +148,6 @@
   "briefGenerate": "Buscar prioridades",
   "briefGenerating": "Buscando prioridades…",
   "briefFailed": "Las prioridades de IA no están disponibles. Puedes revisar los elementos.",
-  "briefBack": "Volver a las prioridades",
   "briefAttribution": "Selección de {{model}}",
   "briefAuto": "Priorizar con IA al abrir",
   "briefWaiting_many": "{{count, number}} decisiones pendientes",
@@ -159,5 +158,7 @@
   "briefSharing": "¿Qué se comparte?",
   "hostIssues_one": "Estado de hosts · {{count, number}} problema",
   "hostIssues_other": "Estado de hosts · {{count, number}} problemas",
-  "hostIssues_many": "Estado de hosts · {{count, number}} problemas"
+  "hostIssues_many": "Estado de hosts · {{count, number}} problemas",
+  "briefDetails": "Detalles",
+  "briefFix": "Corregir"
 }

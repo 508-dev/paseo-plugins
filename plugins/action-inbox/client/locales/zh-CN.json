@@ -137,7 +137,6 @@
   "briefGenerate": "分析优先事项",
   "briefGenerating": "正在确定优先事项…",
   "briefFailed": "AI 优先事项暂不可用。仍可查看上方项目。",
-  "briefBack": "返回全部优先事项",
   "briefAttribution": "由 {{model}} 选择",
   "briefAuto": "打开时用 AI 排序",
   "briefDisclosureAll": "向 {{host}} 的 AI 提供商发送所有主机的工作区名、标题和状态，消耗配额。",
@@ -145,5 +144,7 @@
   "briefSorted": "AI 推荐",
   "briefUnavailable": "AI 不可用",
   "briefSharing": "会共享什么？",
-  "hostIssues_other": "主机状态 · {{count, number}} 个问题"
+  "hostIssues_other": "主机状态 · {{count, number}} 个问题",
+  "briefDetails": "详情",
+  "briefFix": "修复"
 }

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { generateBriefing } from "../shared/briefing";
-import type { ActionRow } from "./next-actions";
+import type { InboxCard } from "./inbox-model";
+import type { ActionRow, HostedPr } from "./next-actions";
 import { messages } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { InboxButton, InboxSwitch } from "./inbox-controls";
@@ -27,7 +28,9 @@ export function PriorityBriefing({
   toggle,
   theme,
   compact,
-  focus,
+  openAgent,
+  openPr,
+  renderControls,
 }: {
   rows: ActionRow[];
   hostName: string;
@@ -39,7 +42,9 @@ export function PriorityBriefing({
   toggle(value: boolean): void;
   theme: PluginScreenProps["theme"];
   compact: boolean;
-  focus(key: string): void;
+  openAgent?: (card: InboxCard) => void;
+  openPr(pr: HostedPr): void;
+  renderControls(row: ActionRow): ReactNode;
 }) {
   const { t, locale } = useTranslation(messages);
   const items = candidates(rows);
@@ -115,7 +120,7 @@ export function PriorityBriefing({
         backgroundColor: surface1,
         borderRadius: 10,
         paddingHorizontal: 10,
-        paddingVertical: 4,
+        paddingVertical: compact ? 0 : 4,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
@@ -201,6 +206,7 @@ export function PriorityBriefing({
           )}
           {!current?.picks && (
             <InboxButton
+              slim
               {...buttons}
               variant="outline"
               disabled={pending || !ready || !foreground}
@@ -223,7 +229,10 @@ export function PriorityBriefing({
           pr: "GitPullRequest",
         }[kind];
         const workspace = workspaceLabel(row);
-        const title = sentence || ("agent" in row ? row.agent.agentTitle : row.pr.title);
+        const title =
+          agent?.permission?.description ||
+          sentence ||
+          ("agent" in row ? row.agent.agentTitle : row.pr.title);
         const source = "agent" in row ? row.agent : row.pr;
         const duplicate =
           allHosts &&
@@ -232,59 +241,119 @@ export function PriorityBriefing({
             return peer.hostId !== source.hostId && workspace === workspaceLabel(other);
           });
         const label = duplicate ? workspace + " · " + source.hostLabel : workspace;
+        const controls = renderControls(row);
+        const action = t(
+          (
+            {
+              question: "answer",
+              approval: controls ? "openAgent" : "reviewRequest",
+              attention: "openAgent",
+              failed: "inspect",
+              review: "reviewWork",
+              pr: "prOpenLink",
+            } as const
+          )[kind],
+        );
+        const open =
+          "pr" in row ? () => openPr(row.pr) : openAgent ? () => openAgent(row.agent) : undefined;
+        const pull = kind === "pr";
         return (
-          <Pressable
+          <View
             key={row.key}
-            accessibilityRole="button"
-            accessibilityLabel={[agent ? t(agent.kind) : t("pullRequestsTab"), label, title].join(
-              " · ",
-            )}
-            onPress={() => focus(row.key)}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
+            style={{
               borderTopWidth: 1,
               borderColor: border,
-              paddingHorizontal: 4,
-              paddingVertical: compact ? 9 : 6,
-              minHeight: compact ? 48 : 38,
-              backgroundColor: pressed ? surface2 : "transparent",
-            })}
+              ...(pull
+                ? { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }
+                : {}),
+              paddingVertical: pull ? 3 : 0,
+            }}
           >
-            <Icon
-              name={icon}
-              size={16}
-              color={kind === "failed" ? statusDanger : decision(row) ? accent : foregroundMuted}
-            />
-            <View
-              style={{
-                flex: 1,
-                flexDirection: compact ? "column" : "row",
-                gap: compact ? 2 : 14,
-                alignItems: compact ? "stretch" : "center",
-              }}
+            <Pressable
+              accessibilityRole={kind === "pr" ? "link" : "button"}
+              disabled={!open}
+              accessibilityLabel={[action, label, title].join(" · ")}
+              onPress={open}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: compact ? 6 : 10,
+                ...(pull ? { flexGrow: 1, flexBasis: compact ? 164 : 320 } : {}),
+                paddingHorizontal: 4,
+                paddingVertical: compact ? 4 : 6,
+                minHeight: compact ? 44 : 38,
+                backgroundColor: pressed ? surface2 : "transparent",
+              })}
             >
-              <Text
-                numberOfLines={1}
+              <Icon
+                name={icon}
+                size={16}
+                color={kind === "failed" ? statusDanger : decision(row) ? accent : foregroundMuted}
+              />
+              <View
                 style={{
-                  color: ink,
-                  fontSize: 14,
-                  fontWeight: "600",
-                  width: compact ? "100%" : "32%",
+                  flex: 1,
+                  flexDirection: compact ? "column" : "row",
+                  gap: compact ? 2 : 14,
+                  alignItems: compact ? "stretch" : "center",
                 }}
               >
-                {label}
-              </Text>
-              <Text
-                numberOfLines={compact ? 2 : 1}
-                style={{ color: foregroundMuted, fontSize: 14, ...(!compact && { flex: 1 }) }}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: ink,
+                    fontSize: 14,
+                    fontWeight: "600",
+                    width: compact ? "100%" : "32%",
+                  }}
+                >
+                  {label}
+                </Text>
+                <Text
+                  numberOfLines={kind === "approval" && controls ? undefined : compact ? 2 : 1}
+                  style={{ color: foregroundMuted, fontSize: 14, ...(!compact && { flex: 1 }) }}
+                >
+                  {title}
+                </Text>
+              </View>
+              {open && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    maxWidth: compact ? "34%" : "28%",
+                  }}
+                >
+                  {!compact && (
+                    <Text
+                      style={{
+                        color: accent,
+                        fontSize: 13,
+                        fontWeight: "600",
+                        flexShrink: 1,
+                        textAlign: "right",
+                      }}
+                    >
+                      {action}
+                    </Text>
+                  )}
+                  <Icon name="ArrowUpRight" size={14} color={accent} />
+                </View>
+              )}
+            </Pressable>
+            {controls && (
+              <View
+                style={
+                  pull
+                    ? { maxWidth: "100%", marginLeft: "auto", gap: 4 }
+                    : { paddingBottom: 5, gap: 4 }
+                }
               >
-                {title}
-              </Text>
-            </View>
-            <Icon name="ChevronRight" size={15} color={foregroundMuted} />
-          </Pressable>
+                {controls}
+              </View>
+            )}
+          </View>
         );
       })}
     </View>

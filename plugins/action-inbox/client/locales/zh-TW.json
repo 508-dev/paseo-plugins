@@ -137,7 +137,6 @@
   "briefGenerate": "分析優先事項",
   "briefGenerating": "正在確認優先事項…",
   "briefFailed": "AI 優先事項暫時無法使用。仍可檢視上方項目。",
-  "briefBack": "返回所有優先事項",
   "briefAttribution": "由 {{model}} 選擇",
   "briefAuto": "開啟時用 AI 排序",
   "briefDisclosureAll": "將所有主機的工作區名稱、標題和狀態傳給 {{host}} 的 AI 供應商，會使用配額。",
@@ -145,5 +144,7 @@
   "briefSorted": "AI 推薦",
   "briefUnavailable": "AI 無法使用",
   "briefSharing": "會分享哪些資料？",
-  "hostIssues_other": "主機狀態 · {{count, number}} 個問題"
+  "hostIssues_other": "主機狀態 · {{count, number}} 個問題",
+  "briefDetails": "詳情",
+  "briefFix": "修正"
 }

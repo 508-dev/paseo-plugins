@@ -60,6 +60,7 @@ export function InboxButton({
   icon,
   variant = "ghost",
   danger = false,
+  slim = false,
 }: {
   children?: ReactNode;
   onPress(): void;
@@ -72,6 +73,7 @@ export function InboxButton({
   icon?: string;
   variant?: "solid" | "outline" | "ghost";
   danger?: boolean;
+  slim?: boolean;
 }) {
   return (
     <Pressable
@@ -84,52 +86,61 @@ export function InboxButton({
       style={({ pressed }) => ({
         minHeight: compact ? 44 : 32,
         minWidth: compact ? 44 : 32,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
         justifyContent: "center",
-        borderRadius: 6,
         opacity: disabled ? 0.5 : pressed && variant === "solid" ? 0.85 : 1,
-        borderWidth: variant === "outline" ? 1 : 0,
-        borderColor: theme.colors.border,
-        backgroundColor:
-          variant === "solid"
-            ? theme.colors.accent
-            : selected || pressed
-              ? theme.colors.surface2
-              : "transparent",
       })}
     >
-      {icon ? (
-        <Icon
-          name={icon}
-          size={15}
-          color={
-            danger
-              ? theme.colors.statusDanger
-              : variant === "solid"
-                ? theme.colors.accentForeground
-                : theme.colors.foreground
-          }
-        />
-      ) : null}
-      {children ? (
-        <Text
+      {({ pressed }) => (
+        <View
           style={{
-            color: danger
-              ? theme.colors.statusDanger
-              : variant === "solid"
-                ? theme.colors.accentForeground
-                : theme.colors.foreground,
-            fontSize: 13,
-            fontWeight: variant === "solid" ? "500" : "400",
+            minHeight: compact && !slim ? 44 : 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 10,
+            paddingVertical: compact && slim ? 3 : 6,
+            justifyContent: "center",
+            borderRadius: 6,
+            borderWidth: variant === "outline" ? 1 : 0,
+            borderColor: theme.colors.border,
+            backgroundColor:
+              variant === "solid"
+                ? theme.colors.accent
+                : selected || pressed
+                  ? theme.colors.surface2
+                  : "transparent",
           }}
         >
-          {children}
-        </Text>
-      ) : null}
+          {icon ? (
+            <Icon
+              name={icon}
+              size={15}
+              color={
+                danger
+                  ? theme.colors.statusDanger
+                  : variant === "solid"
+                    ? theme.colors.accentForeground
+                    : theme.colors.foreground
+              }
+            />
+          ) : null}
+          {children ? (
+            <Text
+              style={{
+                color: danger
+                  ? theme.colors.statusDanger
+                  : variant === "solid"
+                    ? theme.colors.accentForeground
+                    : theme.colors.foreground,
+                fontSize: 13,
+                fontWeight: variant === "solid" ? "500" : "400",
+              }}
+            >
+              {children}
+            </Text>
+          ) : null}
+        </View>
+      )}
     </Pressable>
   );
 }
