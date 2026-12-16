@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferences } from "../shared/preferences";
 
-const { execute } = vi.hoisted(() => ({
+const { execute, end } = vi.hoisted(() => ({
+  end: vi.fn(),
   execute:
     vi.fn<
       (
@@ -12,12 +13,18 @@ const { execute } = vi.hoisted(() => ({
       ) => void
     >(),
 }));
-vi.mock("node:child_process", () => ({ execFile: execute }));
+vi.mock("node:child_process", () => ({
+  execFile: (...args: Parameters<typeof execute>) => {
+    execute(...args);
+    return { stdin: { end } };
+  },
+}));
 import { suggestReplies } from "../server/suggestions";
 
 const options = { enabled: true, model: "haiku", executable: "/test/claude" };
 
 beforeEach(() => {
+  end.mockClear();
   execute.mockReset();
   execute.mockImplementation((_file, _args, _options, callback) =>
     callback(null, '["Check first"]', ""),
@@ -55,8 +62,22 @@ describe("generation", () => {
         "--no-session-persistence",
       ]),
     );
-    expect(config).toMatchObject({ timeout: 30_000 });
+    expect(config).toMatchObject({ timeout: 25_000, killSignal: "SIGKILL" });
     expect(config).not.toHaveProperty("shell");
+  });
+
+  it("closes stdin immediately and allows retry after a Claude timeout", async () => {
+    execute.mockImplementationOnce(() => {});
+    const input = { message: "Slow?", userMessage: null };
+    const result = suggestReplies(input, options);
+    expect(end).toHaveBeenCalledTimes(1);
+    execute.mock.calls[0][3](
+      Object.assign(new Error("command with prompt"), { killed: true }),
+      "",
+      "",
+    );
+    await expect(result).rejects.toThrow("Claude timed out after 25 seconds. Try again.");
+    await expect(suggestReplies(input, options)).resolves.toEqual({ replies: ["Check first"] });
   });
 
   it("does no model work when generation is disabled", async () => {

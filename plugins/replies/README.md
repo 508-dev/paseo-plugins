@@ -34,7 +34,7 @@ Open this plugin's settings under Settings → Plugins:
 
 Settings apply to future requests and are shared by clients of this host. Existing cached replies are keyed by model, executable, and input; duplicate in-flight requests are shared. At most four different requests run concurrently. Failures offer a retry action in both layouts.
 
-The last assistant message (up to 4,000 characters) and preceding user message (up to 500 characters) go through the configured Claude CLI to its model provider. No tools, MCP servers, project settings, hooks, or saved sessions are enabled for that call. Opening the app does not generate replies for old turns. Each request has a 30-second timeout.
+The last assistant message (up to 4,000 characters) and preceding user message (up to 500 characters) go through the configured Claude CLI to its model provider. No tools, MCP servers, project settings, hooks, or saved sessions are enabled for that call. Opening the app does not generate replies for old turns. Claude has 25 seconds to generate replies so the plugin can report a timeout before Paseo’s 30-second RPC deadline.
 
 ## Prototype limits
 
