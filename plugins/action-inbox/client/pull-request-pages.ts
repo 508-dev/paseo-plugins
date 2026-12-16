@@ -4,6 +4,8 @@ type PullRequestPage = {
   pullRequests: InboxPullRequest[];
   errors: string[];
   nextCursor: string | null;
+  stale?: boolean;
+  directFix?: boolean;
 };
 
 export type PullRequestPages = ReadonlyMap<string | undefined, PullRequestPage>;
@@ -47,4 +49,15 @@ export function updatePagedPullRequests(
       { ...page, pullRequests: page.pullRequests.map(update) },
     ]),
   );
+}
+
+// Require a continuous, fully refreshed scan on a bridge supporting live verification.
+export function completeFixScan(pages: PullRequestPages) {
+  let cursor: string | undefined;
+  if (!pages.size) return false;
+  for (const [key, page] of pages) {
+    if (key !== cursor || !page.directFix || page.stale || page.errors.length) return false;
+    cursor = page.nextCursor ?? undefined;
+  }
+  return cursor === undefined;
 }

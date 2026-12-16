@@ -21,7 +21,7 @@ import {
 } from "../shared/pull-requests";
 import { HostCoverage, InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
 import { messages } from "./messages";
-import { collectPullRequestPages } from "./pull-request-pages";
+import { completeFixScan, collectPullRequestPages } from "./pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
 import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
 import { useAgentRows } from "./use-agent-rows";
@@ -30,7 +30,13 @@ import { generateBriefing } from "../shared/briefing";
 import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
-import { canReceivePrFix, isMainFixCandidate, filterCards, type InboxCard } from "./inbox-model";
+import {
+  canReceivePrFix,
+  matchesFixRetry,
+  isMainFixCandidate,
+  filterCards,
+  type InboxCard,
+} from "./inbox-model";
 
 type CallHost = <C extends PluginRpcContract>(
   id: string,
@@ -38,11 +44,21 @@ type CallHost = <C extends PluginRpcContract>(
   input: RpcInput<C>,
 ) => Promise<RpcOutput<C>>;
 const callHost = (pluginClient as typeof pluginClient & { callHostRpc?: CallHost }).callHostRpc;
-type Selection = { pullRequest: HostedPr; operation: "watch" | "fix"; messageId: string };
+type Selection = {
+  pullRequest: HostedPr;
+  operation: "watch" | "fix";
+  retry?: DirectFix;
+  messageId: string;
+};
 
 type Target = HostedPr["targets"][number];
 type Recipient = { agentId: string; name: string; target: Target; steer: boolean };
-type DirectFix = { messageId: string; error?: string };
+type DirectFix = {
+  messageId: string;
+  recipient: Recipient;
+  status: "pending" | "unknown" | "refused";
+  reason?: string;
+};
 function newMessageId() {
   return `pr-inbox-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -130,6 +146,20 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       const state = states.get(h.serverId);
       return { host: h, state, ...collectPullRequestPages(state?.pages ?? new Map()) };
     });
+  const verifiedHosts = new Set(
+    groups
+      .filter(
+        ({ state, host }) =>
+          state &&
+          !state.loading &&
+          !state.error &&
+          completeFixScan(state.pages) &&
+          !agents.inbox.loading &&
+          !agents.inbox.errors.some((e) => e.hostId === host.serverId) &&
+          !agents.inbox.truncatedHosts.includes(host.label),
+      )
+      .map((g) => g.host.serverId),
+  );
   const offline = scoped.filter((h) => h.status !== "online").map((h) => h.label);
   const limited =
     showPrs && fallbackHost !== null
@@ -197,19 +227,34 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     }
   }
 
-  async function sendDirect(pr: HostedPr, recipient: Recipient) {
+  async function sendDirect(pr: HostedPr, recipient: Recipient, retry?: DirectFix) {
     const key = prKey(pr);
     if (sending.current.has(key) || sent[key]) return;
     sending.current.add(key);
-    const messageId = newMessageId();
-    setDirect((prev) => ({ ...prev, [key]: { messageId } }));
+    const messageId = retry?.messageId ?? newMessageId();
+    const record = (status: DirectFix["status"], reason?: string) =>
+      setDirect((prev) => ({ ...prev, [key]: { messageId, recipient, status, reason } }));
+    record("pending");
     try {
-      await submitAction({ pullRequest: pr, operation: "fix", messageId }, recipient);
-    } catch (failure) {
-      setDirect((prev) => ({
-        ...prev,
-        [key]: { messageId, error: String(failure) || t("prFix") },
-      }));
+      const result = await act(pr.hostId, {
+        operation: "directFix",
+        messageId,
+        agentId: recipient.agentId,
+        workspaceId: recipient.target.workspaceId,
+        expectedBranch: recipient.target.expectedBranch,
+        pullRequest: pr.url,
+      });
+      if (result.delivery === "sent") {
+        setSent((prev) => ({
+          ...prev,
+          [key]: { agentId: recipient.agentId, name: recipient.name },
+        }));
+      } else {
+        // A refused retry cannot establish whether the original message arrived.
+        record(!retry && result.delivery === "refused" ? "refused" : "unknown", result.reason);
+      }
+    } catch {
+      record("unknown");
     } finally {
       sending.current.delete(key);
     }
@@ -244,12 +289,15 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     const compactReceipt = priority && layout.compact && fix && navigation;
     return (
       <>
-        {attempt?.error && (
+        {attempt && attempt.status !== "pending" && (
           <Text
             accessibilityRole="alert"
             style={{ color: theme.colors.statusDanger, fontSize: 13 }}
           >
-            {attempt.error}
+            {attempt.status === "unknown"
+              ? t("prDeliveryUnknown", { agent: attempt.recipient.name })
+              : t("prNotSent")}{" "}
+            {attempt.reason}
           </Text>
         )}
         {fix && !compactReceipt ? (
@@ -301,11 +349,17 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               cards={agents.inbox.cards}
               sent={!!fix}
               iconOnly={!!compactReceipt}
-              pending={!!attempt && !attempt.error}
+              pending={attempt?.status === "pending"}
               onFix={(recipient) => {
-                if (attempt?.error)
-                  setSelection({ pullRequest: pr, operation: "fix", messageId: attempt.messageId });
-                else if (recipient && !fix) void sendDirect(pr, recipient);
+                if (attempt?.status === "unknown")
+                  setSelection({
+                    pullRequest: pr,
+                    operation: "fix",
+                    retry: attempt,
+                    messageId: attempt.messageId,
+                  });
+                else if (recipient && !fix && !attempt && verifiedHosts.has(pr.hostId))
+                  void sendDirect(pr, recipient);
                 else choose(pr, "fix");
               }}
             />
@@ -688,7 +742,9 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           hostId={selection.pullRequest.hostId}
           onClose={() => setSelection(null)}
           onSubmit={async (agentId, name, target, steer) => {
-            await submitAction(selection, { agentId, name, target, steer });
+            if (selection.retry)
+              await sendDirect(selection.pullRequest, selection.retry.recipient, selection.retry);
+            else await submitAction(selection, { agentId, name, target, steer });
             setSelection(null);
           }}
         />
@@ -969,13 +1025,14 @@ function RecipientModal({
   ): Promise<void>;
 }) {
   const { t } = useTranslation(messages);
-  const { pullRequest, operation } = selection;
+  const { pullRequest, operation, retry } = selection;
   const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const matchesWorkspace = (agent: PluginAgentSnapshot) =>
     agent.status !== "closed" &&
+    (!retry || matchesFixRetry(agent, pullRequest.hostId, retry.recipient)) &&
     pullRequest.targets.some((target) => target.workspaceId === agent.workspaceId) &&
     (operation === "fix" ||
       !pullRequest.watches.some(
@@ -995,7 +1052,8 @@ function RecipientModal({
     (target) => target.workspaceId === selected?.workspaceId,
   );
   const steer = operation === "fix" && selected?.status === "running";
-  const button = operation === "fix" ? t(sentBefore ? "prFixAgain" : "prFix") : t("prWatch");
+  const button =
+    operation === "fix" ? t(sentBefore || retry ? "prFixAgain" : "prFix") : t("prWatch");
   async function submit() {
     if (!selected || !selectedTarget || inFlight.current) return;
     inFlight.current = true;
@@ -1025,6 +1083,11 @@ function RecipientModal({
         <Text style={{ color: theme.colors.foregroundMuted }}>
           {t(operation === "fix" ? "prFixHint" : "prWatchHint")}
         </Text>
+        {retry && (
+          <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
+            {t("prDeliveryUnknown", { agent: retry.recipient.name })}
+          </Text>
+        )}
         {operation === "fix" ? (
           <Text style={{ color: theme.colors.foreground }}>
             {t("prFixIssues", {

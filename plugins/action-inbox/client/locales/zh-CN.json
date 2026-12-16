@@ -147,5 +147,7 @@
   "hostIssues_other": "主机状态 · {{count, number}} 个问题",
   "briefDetails": "详情",
   "briefFix": "修复",
-  "briefFixSent": "已发送 · {{agent}}"
+  "briefFixSent": "已发送 · {{agent}}",
+  "prDeliveryUnknown": "{{agent}} 可能已收到请求。重试前请先确认。",
+  "prNotSent": "请求未发送。"
 }

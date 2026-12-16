@@ -6,6 +6,7 @@ import {
   approvalPreviewDetail,
   canReceivePrFix,
   isMainFixCandidate,
+  matchesFixRetry,
   cardsForAgent,
   directActions,
   filterCards,
@@ -682,4 +683,18 @@ it("previews complete edits and commands, and falls back for extra or conflictin
       permission({ detail: { ...edit, oldString: "extra" }, input: undefined }),
     ),
   ).toBeNull();
+});
+
+it("never defaults a lost delivery to a replacement agent, workspace or host", () => {
+  const original = { agentId: "a", target: { workspaceId: "work" } };
+  const a = { id: "a", hostId: "home", workspaceId: "work", status: "idle" };
+  expect(matchesFixRetry(a, "home", original)).toBe(true);
+  for (const changed of [
+    { id: "b" },
+    { workspaceId: "other" },
+    { hostId: "away" },
+    { status: "running" },
+  ]) {
+    expect(matchesFixRetry({ ...a, ...changed }, "home", original)).toBe(false);
+  }
 });
