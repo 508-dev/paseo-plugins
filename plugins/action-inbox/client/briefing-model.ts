@@ -4,13 +4,25 @@ export function decision(row: ActionRow) {
   return "agent" in row && ["question", "approval", "attention"].includes(row.agent.kind);
 }
 
+// A watch can handle routine PR issues. Never assume an unhealthy watch will follow up.
+function tier(row: ActionRow) {
+  if (decision(row)) return 0;
+  if ("agent" in row) return 2;
+  const { status, watches, issues } = row.pr;
+  if (watches.some((w) => w.status === "paused" || w.status === "uncertain" || w.lastError))
+    return 1;
+  if (status !== "unavailable" && issues.length && watches.some((w) => w.status === "watching"))
+    return 3;
+  return 2;
+}
+
 export function candidates(rows: ActionRow[]) {
   const waiting = rows
     .filter(decision)
     .sort((a, b) =>
       "agent" in a && "agent" in b ? a.agent.updatedAt.localeCompare(b.agent.updatedAt) : 0,
     );
-  const others = rows.filter((r) => !decision(r));
+  const others = rows.filter((r) => !decision(r)).sort((a, b) => tier(a) - tier(b));
   // Reserve room for PR blockers even during a burst of approval requests.
   return [...waiting.slice(0, Math.max(8, 12 - others.length)), ...others].slice(0, 12);
 }
@@ -35,12 +47,19 @@ export function facts(row: ActionRow) {
 }
 
 export function priorityRows(items: ActionRow[], picks?: { index: number; sentence: string }[]) {
-  const selected =
-    picks?.map(({ index, sentence }) => ({ row: items[index], sentence })) ??
-    items.slice(0, 3).map((row) => ({ row, sentence: "" }));
-  const oldest = items.find(decision);
-  if (oldest && !selected.some(({ row }) => decision(row))) {
-    selected.unshift({ row: oldest, sentence: "" });
-  }
-  return selected.sort((a, b) => Number(decision(b.row)) - Number(decision(a.row))).slice(0, 3);
+  // Rank within a tier only. Include omitted rows so model picks can't crowd out decisions.
+  const ranked = new Map(picks?.map(({ index, sentence }, rank) => [index, { rank, sentence }]));
+  const limit = Math.min(
+    3,
+    Math.max(picks?.length ?? 3, items.filter((row) => tier(row) < 2).length),
+  );
+  return items
+    .map((row, index) => ({ row, choice: ranked.get(index) }))
+    .sort(
+      (a, b) =>
+        tier(a.row) - tier(b.row) ||
+        (a.choice?.rank ?? items.length) - (b.choice?.rank ?? items.length),
+    )
+    .slice(0, limit)
+    .map(({ row, choice }) => ({ row, sentence: choice?.sentence ?? "" }));
 }

@@ -1,8 +1,30 @@
 import { briefingProviders } from "../server/briefing-providers";
 import { candidates, facts, priorityRows } from "./briefing-model";
-import type { ActionRow } from "./next-actions";
+import type { ActionRow, HostedPr } from "./next-actions";
 import { describe, expect, it, vi } from "vitest";
 import { briefingCommand, createBriefingHandler, parseHighlights } from "../server/briefing";
+
+function prRow(
+  key: string,
+  status?: HostedPr["watches"][number]["status"],
+  lastError: string | null = null,
+): ActionRow {
+  return {
+    key,
+    pr: {
+      hostId: "host",
+      hostLabel: "Host",
+      repository: "example/demo",
+      number: 1,
+      title: key,
+      url: "https://github.com/example/demo/pull/1",
+      status: "open",
+      targets: [],
+      issues: ["changesRequested"],
+      watches: status ? [{ id: key, agentId: "agent", status, lastError }] : [],
+    },
+  };
+}
 
 describe("generated briefing", () => {
   it("preserves ranked selections and binds them to actual candidates", () => {
@@ -33,7 +55,7 @@ it("includes the oldest pending decisions and reserves space for other work", ()
       permission: { input: { command: "private command" } },
     },
   })) as unknown as ActionRow[];
-  const pr = { key: "pr", pr: {} } as ActionRow;
+  const pr = prRow("pr");
   const shortlist = candidates([...approvals].reverse().concat(pr));
   expect(shortlist).toHaveLength(12);
   expect(shortlist[0]).toBe(approvals[0]);
@@ -126,4 +148,35 @@ it("pins a missing decision and keeps the briefing to three clickable rows", () 
     priorityRows(items, [picks[0], { index: 0, sentence: "Question" }]).map((x) => x.row.key),
   ).toEqual(["0", "3"]);
   expect(priorityRows(items.slice(1))).toHaveLength(3);
+});
+
+it("fills all available decision slots even when the model picks only PRs", () => {
+  const rows = ["approval", "question", "attention"].map((kind, i) => ({
+    key: String(i),
+    agent: { kind, updatedAt: String(i) },
+  })) as ActionRow[];
+  const prs = [3, 4, 5].map((i) => prRow(String(i)));
+  const items = candidates([...prs, ...rows]);
+  expect(
+    priorityRows(
+      items,
+      [3, 4, 5].map((index) => ({ index, sentence: "Fix conflict" })),
+    ).map((x) => x.row.key),
+  ).toEqual(["0", "1", "2"]);
+});
+
+it("keeps broken watches visible and reduces priority only for healthy watched issues", () => {
+  const items = candidates([
+    prRow("active", "watching"),
+    prRow("manual"),
+    prRow("broken", "watching", "Failed"),
+  ]);
+  expect(items.map((x) => x.key)).toEqual(["broken", "manual", "active"]);
+  expect(
+    priorityRows(items, [
+      { index: 2, sentence: "Review feedback" },
+      { index: 0, sentence: "Check watch" },
+    ]).map((x) => x.row.key),
+  ).toEqual(["broken", "manual"]);
+  expect(priorityRows([prRow("active", "watching")])).toHaveLength(1);
 });
