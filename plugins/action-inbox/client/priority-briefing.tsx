@@ -120,7 +120,7 @@ export function PriorityBriefing({
         backgroundColor: surface1,
         borderRadius: 10,
         paddingHorizontal: 10,
-        paddingVertical: 4,
+        paddingVertical: compact ? 0 : 4,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
@@ -255,8 +255,19 @@ export function PriorityBriefing({
         );
         const open =
           "pr" in row ? () => openPr(row.pr) : openAgent ? () => openAgent(row.agent) : undefined;
+        const pull = kind === "pr";
         return (
-          <View key={row.key} style={{ borderTopWidth: 1, borderColor: border }}>
+          <View
+            key={row.key}
+            style={{
+              borderTopWidth: 1,
+              borderColor: border,
+              ...(pull
+                ? { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }
+                : {}),
+              paddingVertical: pull ? 3 : 0,
+            }}
+          >
             <Pressable
               accessibilityRole={kind === "pr" ? "link" : "button"}
               disabled={!open}
@@ -265,10 +276,11 @@ export function PriorityBriefing({
               style={({ pressed }) => ({
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 10,
+                gap: compact ? 6 : 10,
+                ...(pull ? { flexGrow: 1, flexBasis: compact ? 164 : 320 } : {}),
                 paddingHorizontal: 4,
-                paddingVertical: compact ? 9 : 6,
-                minHeight: compact ? 48 : 38,
+                paddingVertical: compact ? 4 : 6,
+                minHeight: compact ? 44 : 38,
                 backgroundColor: pressed ? surface2 : "transparent",
               })}
             >
@@ -312,22 +324,34 @@ export function PriorityBriefing({
                     maxWidth: compact ? "34%" : "28%",
                   }}
                 >
-                  <Text
-                    style={{
-                      color: accent,
-                      fontSize: 13,
-                      fontWeight: "600",
-                      flexShrink: 1,
-                      textAlign: "right",
-                    }}
-                  >
-                    {action}
-                  </Text>
+                  {!compact && (
+                    <Text
+                      style={{
+                        color: accent,
+                        fontSize: 13,
+                        fontWeight: "600",
+                        flexShrink: 1,
+                        textAlign: "right",
+                      }}
+                    >
+                      {action}
+                    </Text>
+                  )}
                   <Icon name="ArrowUpRight" size={14} color={accent} />
                 </View>
               )}
             </Pressable>
-            {controls && <View style={{ paddingBottom: 8, gap: 4 }}>{controls}</View>}
+            {controls && (
+              <View
+                style={
+                  pull
+                    ? { maxWidth: "100%", marginLeft: "auto", gap: 4 }
+                    : { paddingBottom: 5, gap: 4 }
+                }
+              >
+                {controls}
+              </View>
+            )}
           </View>
         );
       })}

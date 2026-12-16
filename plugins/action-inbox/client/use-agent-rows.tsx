@@ -84,6 +84,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
     const actions = approvalActions(card);
     return actions.length ? (
       <InboxActions
+        priority
         card={card}
         theme={theme}
         compact={layout.compact}

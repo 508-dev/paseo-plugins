@@ -151,5 +151,7 @@
   "briefUnavailable": "AI unavailable",
   "briefSharing": "What’s shared?",
   "hostIssues_one": "Host status · {{count, number}} issue",
-  "hostIssues_other": "Host status · {{count, number}} issues"
+  "hostIssues_other": "Host status · {{count, number}} issues",
+  "briefDetails": "Details",
+  "briefFix": "Fix"
 }

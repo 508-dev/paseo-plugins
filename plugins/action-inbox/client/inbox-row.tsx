@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { messages } from "./messages";
 import { Pressable, Text, View } from "react-native";
@@ -5,6 +6,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   directActions,
+  approvalPreviewDetail,
   readToken,
   permissionSummary,
   questionPreview,
@@ -291,6 +293,7 @@ export function InboxActions({
   approval,
   onRespond,
   padded,
+  priority = false,
   children,
 }: {
   card: InboxCard;
@@ -300,24 +303,42 @@ export function InboxActions({
   approval?: ApprovalState;
   onRespond(action: PermissionAction): void;
   padded?: boolean;
+  priority?: boolean;
   children?: React.ReactNode;
 }) {
   const { t } = useTranslation(messages);
   const inlineApproval = actions.length > 0;
+  const [rawToken, setRawToken] = useState<string | null>(null);
+  const token = inlineApproval ? readToken(card) : null;
+  const raw = token !== null && rawToken === token;
+  const toggle =
+    inlineApproval && card.permission && approvalPreviewDetail(card.permission) ? (
+      <InboxButton
+        theme={theme}
+        compact={compact}
+        selected={raw}
+        label={t(raw ? "hideRaw" : "showRaw")}
+        icon={priority ? (raw ? "ChevronUp" : "ChevronDown") : undefined}
+        onPress={() => setRawToken(raw ? null : token)}
+      >
+        {priority ? t("briefDetails") : t(raw ? "hideRaw" : "showRaw")}
+      </InboxButton>
+    ) : null;
   const pending = approval?.pending ?? null;
   const error = approval?.error;
   return (
     <View
       style={{
-        gap: 6,
+        gap: priority ? 4 : 6,
         ...(padded ? { paddingHorizontal: 12, paddingBottom: 12 } : {}),
       }}
     >
       {inlineApproval && card.permission ? (
         <ApprovalPreview
-          key={readToken(card)}
           theme={theme}
-          compact={compact}
+          priority={priority}
+          raw={raw}
+          toggle={priority ? null : toggle}
           permission={card.permission}
         />
       ) : null}
@@ -331,10 +352,12 @@ export function InboxActions({
           flexDirection: "row",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: 6,
-          paddingTop: 4,
+          gap: priority ? 8 : 6,
+          paddingTop: priority ? 0 : 4,
+          justifyContent: priority ? "flex-end" : "flex-start",
         }}
       >
+        {priority && toggle && <View style={{ marginRight: "auto" }}>{toggle}</View>}
         {inlineApproval
           ? actions.map((action) => (
               <InboxButton

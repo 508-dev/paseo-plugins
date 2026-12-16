@@ -144,5 +144,7 @@
   "briefSorted": "AI 推荐",
   "briefUnavailable": "AI 不可用",
   "briefSharing": "会共享什么？",
-  "hostIssues_other": "主机状态 · {{count, number}} 个问题"
+  "hostIssues_other": "主机状态 · {{count, number}} 个问题",
+  "briefDetails": "详情",
+  "briefFix": "修复"
 }

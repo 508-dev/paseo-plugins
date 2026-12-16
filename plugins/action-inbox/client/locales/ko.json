@@ -144,5 +144,7 @@
   "briefSorted": "AI 추천",
   "briefUnavailable": "AI 사용 불가",
   "briefSharing": "무엇이 공유되나요?",
-  "hostIssues_other": "호스트 상태 · 문제 {{count, number}}개"
+  "hostIssues_other": "호스트 상태 · 문제 {{count, number}}개",
+  "briefDetails": "세부 정보",
+  "briefFix": "수정"
 }

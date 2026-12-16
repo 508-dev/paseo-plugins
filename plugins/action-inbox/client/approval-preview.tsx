@@ -1,25 +1,32 @@
-import { useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { InboxButton } from "./inbox-controls";
 import { approvalPreviewDetail, permissionDetails, type Permission } from "./inbox-model";
 import { messages } from "./messages";
 
 export function ApprovalPreview({
   permission,
   theme,
-  compact,
+  raw,
+  priority,
+  toggle,
 }: {
   permission: Permission;
   theme: PluginScreenProps["theme"];
-  compact: boolean;
+  raw: boolean;
+  priority: boolean;
+  toggle?: React.ReactNode;
 }) {
   const { t } = useTranslation(messages);
-  const [raw, setRaw] = useState(false);
   const detail = approvalPreviewDetail(permission);
   const code = { fontFamily: "monospace", fontSize: 13, color: theme.colors.foreground };
   return (
-    <View style={{ gap: 6, padding: 10, borderRadius: 6, backgroundColor: theme.colors.surface2 }}>
+    <View
+      style={
+        priority
+          ? { gap: 3, paddingHorizontal: 4 }
+          : { gap: 6, padding: 10, borderRadius: 6, backgroundColor: theme.colors.surface2 }
+      }
+    >
       {!raw && detail?.type === "edit" && (
         <>
           <Text selectable style={code}>
@@ -63,13 +70,7 @@ export function ApprovalPreview({
           {permissionDetails(permission)}
         </Text>
       )}
-      {detail && (
-        <View style={{ alignItems: "flex-start" }}>
-          <InboxButton theme={theme} compact={compact} selected={raw} onPress={() => setRaw(!raw)}>
-            {t(raw ? "hideRaw" : "showRaw")}
-          </InboxButton>
-        </View>
-      )}
+      {toggle && <View style={{ alignItems: "flex-start" }}>{toggle}</View>}
     </View>
   );
 }

@@ -185,6 +185,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   function prControls(pr: HostedPr, priority = false) {
     const fix = sent[prKey(pr)];
     const open = () => openPr(pr);
+    const short = priority && layout.compact;
     return (
       <>
         {fix ? (
@@ -207,8 +208,13 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           pr.targets.length > 0 &&
           pr.status !== "draft" &&
           pr.status !== "closed" ? (
-            <InboxButton {...buttons} variant="solid" onPress={() => choose(pr, "fix")}>
-              {t(fix ? "prFixAgain" : "prFix")}
+            <InboxButton
+              {...buttons}
+              variant="solid"
+              label={t(fix ? "prFixAgain" : "prFix")}
+              onPress={() => choose(pr, "fix")}
+            >
+              {t(fix ? "prFixAgain" : short ? "briefFix" : "prFix")}
             </InboxButton>
           ) : null}
           {pr.watches.length > 0 ? (
@@ -230,9 +236,10 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               {...buttons}
               variant="outline"
               icon="Bell"
+              label={t("prWatch")}
               onPress={() => choose(pr, "watch")}
             >
-              {t("prWatch")}
+              {priority ? null : t("prWatch")}
             </InboxButton>
           ) : null}
           {!priority && (
