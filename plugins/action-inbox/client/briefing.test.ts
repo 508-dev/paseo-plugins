@@ -1,3 +1,8 @@
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lastFailure, recordFailure, runnerFailure } from "../server/briefing-diagnostics";
+import { readBriefingStatus } from "../server/briefing";
 import { briefingProviders } from "../server/briefing-providers";
 import { candidates, facts, priorityRows } from "../shared/briefing-model";
 import type { ActionRow, HostedPr } from "../shared/next-actions";
@@ -179,4 +184,54 @@ it("keeps broken watches visible and reduces priority only for healthy watched i
     ]).map((x) => x.row.key),
   ).toEqual(["broken", "manual"]);
   expect(priorityRows([prRow("active", "watching")])).toHaveLength(1);
+});
+
+describe("host briefing diagnostics", () => {
+  it("classifies runner errors without returning output", () => {
+    expect(runnerFailure({ killed: true }, "")).toBe("timeout");
+    expect(runnerFailure({ code: "ENOENT" }, "")).toBe("unavailable");
+    expect(runnerFailure({}, "Please sign in")).toBe("login");
+    expect(runnerFailure({}, "You've hit your 5-hour limit")).toBe("limit");
+    expect(runnerFailure({}, "sensitive text")).toBe("runner");
+  });
+
+  it("stores only the last sanitized failure, visible without generation", async () => {
+    const root = await mkdtemp(join(tmpdir(), "briefing-"));
+    vi.stubEnv("PASEO_HOME", root);
+    try {
+      const path = join(root, "plugins", "action-inbox-last-failure.json");
+      const model = "claude/claude-haiku-5-5";
+      const context = {
+        paseo: {
+          providers: {
+            snapshot: async () => ({
+              entries: ["codex", "claude"].map((provider) => ({
+                provider,
+                enabled: true,
+                status: "ready",
+                models: [
+                  {
+                    id: provider === "codex" ? "gpt-6.1-terra" : "claude-haiku-5-5",
+                    label: "fixture",
+                  },
+                ],
+              })),
+            }),
+          },
+          config: { get: async () => ({ config: { metadataGeneration: { providers: [] } } }) },
+        },
+      } as unknown as Parameters<typeof readBriefingStatus>[1];
+      expect(await readBriefingStatus({}, context)).toEqual({ model, lastFailure: null });
+      await recordFailure("busy", null);
+      await recordFailure(runnerFailure({}, "private inbox content, quota exceeded"), model);
+      const failure = { model, at: expect.any(String), reason: "limit" };
+      expect(await lastFailure()).toEqual(failure);
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual(failure);
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      expect(await readBriefingStatus({}, context)).toEqual({ model, lastFailure: failure });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

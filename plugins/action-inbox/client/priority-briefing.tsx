@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
-import type { generateBriefing } from "../shared/briefing";
+import type { generateBriefing, briefingStatus } from "../shared/briefing";
 import type { InboxCard } from "../shared/inbox-model";
 import type { ActionRow, HostedPr } from "../shared/next-actions";
 import { messages } from "./messages";
@@ -22,6 +22,7 @@ export function PriorityBriefing({
   hostName,
   allHosts,
   generate,
+  getStatus,
   enabled,
   ready,
   saving,
@@ -35,6 +36,7 @@ export function PriorityBriefing({
   rows: ActionRow[];
   hostName: string;
   allHosts: boolean;
+  getStatus(): Promise<RpcOutput<typeof briefingStatus>>;
   generate(input: RpcInput<typeof generateBriefing>): Promise<RpcOutput<typeof generateBriefing>>;
   enabled: boolean;
   ready: boolean;
@@ -94,6 +96,26 @@ export function PriorityBriefing({
   }, [enabled, foreground, ready, key, items.length]);
   const [sharing, setSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [status, setStatus] = useState<RpcOutput<typeof briefingStatus> | null>();
+  const statusRequest = useRef(getStatus);
+  statusRequest.current = getStatus;
+  useEffect(() => {
+    if (!expanded || pending || !foreground) return;
+    let active = true;
+    setStatus(undefined);
+    void statusRequest.current().then(
+      (value) => {
+        if (active) setStatus(value);
+      },
+      () => {
+        if (active) setStatus(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [expanded, pending, foreground]);
+  const failure = status?.lastFailure;
   if (!items.length) return null;
   const waiting = rows.filter(decision).length;
   const buttons = { theme, compact };
@@ -166,6 +188,15 @@ export function PriorityBriefing({
             marginBottom: 6,
           }}
         >
+          <Text style={{ ...muted, color: ink, fontWeight: "600" }}>
+            {current?.model
+              ? t("briefAttribution", { model: current.model })
+              : status?.model
+                ? t("briefModel", { model: status.model })
+                : status === undefined
+                  ? "…"
+                  : t("briefNoModel")}
+          </Text>
           <InboxSwitch
             {...buttons}
             label={t("briefAuto")}
@@ -194,12 +225,32 @@ export function PriorityBriefing({
               <Text style={muted}>
                 {t(allHosts ? "briefDisclosureAll" : "briefDisclosure", { host: hostName })}
               </Text>
-              {current?.picks && (
-                <Text style={muted}>{t("briefAttribution", { model: current.model ?? "" })}</Text>
-              )}
             </>
           )}
-          {current?.failed && (
+          {failure && (current?.failed || sharing) && (
+            <Text style={muted}>
+              {t("briefLastError")} · {new Date(failure.at).toLocaleString(locale)}
+              {failure.model && failure.model !== (current?.model ?? status?.model)
+                ? " · " + failure.model
+                : ""}
+              {"\n"}
+              {t(
+                (
+                  {
+                    catalog: "briefCatalog",
+                    unavailable: "briefNoModel",
+                    busy: "briefBusy",
+                    timeout: "briefTimeout",
+                    login: "briefLogin",
+                    limit: "briefLimit",
+                    runner: "briefRunner",
+                    invalid: "briefInvalid",
+                  } as const
+                )[failure.reason],
+              )}
+            </Text>
+          )}
+          {current?.failed && !failure && (
             <Text accessibilityRole="alert" style={muted}>
               {t("briefFailed")}
             </Text>

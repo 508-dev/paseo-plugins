@@ -33,7 +33,7 @@ import {
 } from "../shared/next-actions";
 import { useAgentRows } from "./use-agent-rows";
 import { automaticBriefing } from "../shared/preferences";
-import { generateBriefing } from "../shared/briefing";
+import { generateBriefing, briefingStatus } from "../shared/briefing";
 import { PriorityBriefing } from "./priority-briefing";
 import { AgentFilters } from "./agent-filters";
 import { useInboxProgress } from "./use-inbox";
@@ -107,6 +107,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const showAgents = view !== "pullRequests";
   const showPrs = view !== "agents";
   const list = useRpc(listPullRequests);
+  const localStatus = useRpc(briefingStatus);
   const localBrief = useRpc(generateBriefing);
   const localAction = useRpc(pullRequestAction);
   const [hostFilter, setHostFilter] = useState<string | null>(null);
@@ -497,6 +498,11 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 rows={data}
                 allHosts={!hostFilter}
                 hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
+                getStatus={() => {
+                  if (!hostFilter || hostFilter === host.id) return localStatus({});
+                  if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                  return callHost(hostFilter, briefingStatus, {});
+                }}
                 generate={(input) => {
                   if (!hostFilter || hostFilter === host.id) return localBrief(input);
                   if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
