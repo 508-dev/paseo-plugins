@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CDPSession, Page } from "puppeteer-core";
 import type { PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import type { RemoteBrowser } from "./browser";
-
-type Event = Uint8Array | { streamId: string; url: string; title: string };
+import type { BrowserStreamEvent, DevicePreset } from "../shared/browser";
 
 /** One outstanding frame per viewer; Chrome's pending frame and our latest frame stay bounded. */
 export class BrowserStreams {
@@ -21,7 +20,7 @@ export class BrowserStreams {
   async watch(
     browser: RemoteBrowser,
     workspaceId: string,
-    { push, signal }: Pick<PluginSubscriptionContext<Event>, "push" | "signal">,
+    { push, signal }: Pick<PluginSubscriptionContext<BrowserStreamEvent>, "push" | "signal">,
   ) {
     if (this.viewers.size >= 32) throw new Error("Too many browser viewers");
     const streamId = randomUUID();
@@ -35,6 +34,7 @@ export class BrowserStreams {
     let latest: Buffer | null = null;
     let cdp: CDPSession | undefined;
     let page: Page | undefined;
+    let device: DevicePreset | undefined;
     let metadata = "";
     let failure: unknown;
     let sending = false;
@@ -67,15 +67,18 @@ export class BrowserStreams {
         if (outstanding && Date.now() - sentAt > 15_000)
           throw new Error("Browser frame acknowledgement timed out; reopen the panel");
         const active = await browser.page(workspaceId);
-        if (active !== page) {
+        const activeDevice = browser.device(active);
+        if (active !== page || activeDevice !== device) {
           if (cdp) await cdp.detach().catch(() => {});
           page = active;
+          device = activeDevice;
           latest = null;
           cdp = await page.createCDPSession();
           const source = cdp;
           source.on("Page.screencastFrame", (frame) => {
             // Acknowledge capture independently of delivery, keeping only the newest complete JPEG.
-            if (source === cdp) latest = Buffer.from(frame.data, "base64");
+            if (source === cdp && browser.device(active) === activeDevice)
+              latest = Buffer.from(frame.data, "base64");
             void source
               .send("Page.screencastFrameAck", { sessionId: frame.sessionId })
               .catch((error) => {
@@ -86,17 +89,17 @@ export class BrowserStreams {
             format: "jpeg",
             quality: 65,
             maxWidth: 1024,
-            maxHeight: 768,
+            maxHeight: 1024,
             everyNthFrame: 1,
           });
         }
         let title: string;
         try {
-          title = await page.title();
+          title = await active.title();
         } catch (error) {
           // Navigation replaces the document while the stream remains attached to the same target.
           if (
-            page.isClosed() ||
+            active.isClosed() ||
             /Execution context was destroyed|Cannot find context|Navigating frame was detached/.test(
               String(error),
             )
@@ -104,13 +107,13 @@ export class BrowserStreams {
             continue;
           throw error;
         }
-        const state = { streamId, url: page.url(), title };
+        const state = { streamId, url: active.url(), title, device };
         const next = JSON.stringify(state);
         if (next !== metadata) {
           await push(state);
           metadata = next;
         }
-        await send();
+        if (device && browser.device(active) === device) await send();
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);

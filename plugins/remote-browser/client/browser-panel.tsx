@@ -12,7 +12,9 @@ import {
   browserStream,
   browserAck,
   decodeFrame,
-  VIEWPORT,
+  DEVICES,
+  type BrowserStreamEvent,
+  type DevicePreset,
   type BrowserInput,
 } from "../shared/browser";
 import { bindBrowserSurface, frameSource } from "./web";
@@ -30,11 +32,19 @@ export function BrowserPanel({ workspaceId, theme, layout }: PluginWorkspacePane
     uri: string;
     sequence: number;
     streamId: string;
+    device: DevicePreset;
   } | null>(null);
   const [generation, retry] = useState(0);
   const [surface, setSurface] = useState<View | null>(null);
-  const [width, setWidth] = useState<number>(VIEWPORT.width);
+  const [available, setAvailable] = useState({ width: 0, height: 0 });
+  const [device, setDevice] = useState<DevicePreset>("desktop");
+  const deviceRef = useRef<DevicePreset>("desktop");
+  const pictureDevice = picture?.device;
+  const viewport = DEVICES[pictureDevice ?? device];
+  const scale = Math.min(available.width / viewport.width, available.height / viewport.height);
+  const touchInput = (pictureDevice ?? device) !== "desktop";
   const [drag, setDrag] = useState(false);
+  const pointerDrag = touchInput || drag;
   const streamId = useRef("");
   const releasePicture = useRef<() => void>(() => {});
   const [keyboardText, setKeyboardText] = useState("");
@@ -44,6 +54,8 @@ export function BrowserPanel({ workspaceId, theme, layout }: PluginWorkspacePane
   const styles = useStyles(theme, layout.compact);
   const send = useCallback(
     (input: BrowserInput) => {
+      const pointerInput = input.action === "pointer" || input.action === "click";
+      if (pointerInput && (!pictureDevice || pictureDevice !== deviceRef.current)) return;
       if (
         pending.current >= 128 &&
         !((input.action === "key" || input.action === "pointer") && input.phase === "up")
@@ -52,16 +64,18 @@ export function BrowserPanel({ workspaceId, theme, layout }: PluginWorkspacePane
         return;
       }
       pending.current++;
-      void call({ ...input, workspaceId })
+      void call({ ...input, ...(pointerInput && { device: pictureDevice }), workspaceId })
         .catch((cause: unknown) => setError({ key: "inputError", detail: String(cause) }))
         .finally(() => pending.current--);
     },
-    [call, workspaceId],
+    [call, workspaceId, pictureDevice],
   );
-  useEffect(() => bindBrowserSurface(surface, send), [surface, send]);
+  useEffect(() => bindBrowserSurface(surface, send, viewport), [surface, send, viewport]);
   useEffect(() => {
     setPicture(null);
     streamId.current = "";
+    deviceRef.current = "desktop";
+    setDevice("desktop");
     return () => releasePicture.current();
   }, [workspaceId, generation]);
   // A key remount on Retry creates a fresh subscription without periodic screenshot requests.
@@ -75,9 +89,16 @@ export function BrowserPanel({ workspaceId, theme, layout }: PluginWorkspacePane
           const source = frameSource(frame.jpeg);
           releasePicture.current();
           releasePicture.current = source.release;
-          setPicture({ uri: source.uri, sequence: frame.sequence, streamId: streamId.current });
+          setPicture({
+            uri: source.uri,
+            sequence: frame.sequence,
+            streamId: streamId.current,
+            device: deviceRef.current,
+          });
         } else {
           streamId.current = event.streamId;
+          deviceRef.current = event.device ?? "desktop";
+          setDevice(deviceRef.current);
           setTitle(event.title);
           if (!editingAddress.current) setAddress(event.url === "about:blank" ? "" : event.url);
         }
@@ -135,83 +156,105 @@ export function BrowserPanel({ workspaceId, theme, layout }: PluginWorkspacePane
               styles={styles}
             />
           </View>
+          <View style={styles.row} accessibilityLabel={t("devicePresets")}>
+            {(Object.keys(DEVICES) as DevicePreset[]).map((preset) => (
+              <Action
+                key={preset}
+                label={preset === "desktop" ? t("desktop") : DEVICES[preset].label}
+                selected={preset === device}
+                onPress={() => send({ action: "device", device: preset })}
+                styles={styles}
+              />
+            ))}
+          </View>
           <View
-            ref={setSurface}
-            style={styles.viewport}
-            accessibilityLabel={t("viewport")}
-            onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-            onStartShouldSetResponder={() => Platform.OS !== "web"}
-            onResponderGrant={(event) => {
-              const { locationX: x, locationY: y } = event.nativeEvent;
-              touch.current = { x, y, moved: false };
-              if (drag)
-                send({
-                  action: "pointer",
-                  phase: "down",
-                  x: (x / width) * VIEWPORT.width,
-                  y: (y / width) * VIEWPORT.width,
-                  button: "left",
-                });
-            }}
-            onResponderMove={(event) => {
-              const { locationX: x, locationY: y } = event.nativeEvent;
-              const previous = touch.current;
-              if (Math.abs(x - previous.x) + Math.abs(y - previous.y) > 3) previous.moved = true;
-              if (drag)
-                send({
-                  action: "pointer",
-                  phase: "move",
-                  x: (x / width) * VIEWPORT.width,
-                  y: (y / width) * VIEWPORT.width,
-                  button: "left",
-                });
-              else if (previous.moved)
-                send({
-                  action: "scroll",
-                  x: ((previous.x - x) / width) * VIEWPORT.width,
-                  y: ((previous.y - y) / width) * VIEWPORT.width,
-                });
-              touch.current = { x, y, moved: previous.moved };
-            }}
-            onResponderRelease={(event) => {
-              const { locationX: x, locationY: y } = event.nativeEvent;
-              if (drag)
-                send({
-                  action: "pointer",
-                  phase: "up",
-                  x: (x / width) * VIEWPORT.width,
-                  y: (y / width) * VIEWPORT.width,
-                  button: "left",
-                });
-              else if (!touch.current.moved)
-                send({
-                  action: "click",
-                  x: (x / width) * VIEWPORT.width,
-                  y: (y / width) * VIEWPORT.width,
-                });
-            }}
-            onResponderTerminate={() => {
-              if (drag) send({ action: "pointer", phase: "up", x: 0, y: 0, button: "left" });
+            style={styles.preview}
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout;
+              setAvailable({ width, height });
             }}
           >
-            {picture ? (
-              <Image
-                source={{ uri: picture.uri }}
-                resizeMode="stretch"
-                style={styles.image}
-                onLoad={() => {
-                  void acknowledge({
-                    streamId: picture.streamId,
-                    sequence: picture.sequence,
-                  }).catch((cause: unknown) =>
-                    setError({ key: "ackError", detail: String(cause) }),
-                  );
-                }}
-                onError={() => setError({ key: "frameError" })}
-              />
-            ) : (
-              <Text style={styles.muted}>{t("connectingChrome")}</Text>
-            )}
+            <View
+              ref={setSurface}
+              style={[
+                styles.viewport,
+                { width: viewport.width * scale, height: viewport.height * scale },
+              ]}
+              accessibilityLabel={t("viewport")}
+              onStartShouldSetResponder={() => Platform.OS !== "web"}
+              onResponderGrant={(event) => {
+                const { locationX: x, locationY: y } = event.nativeEvent;
+                touch.current = { x, y, moved: false };
+                if (pointerDrag)
+                  send({
+                    action: "pointer",
+                    phase: "down",
+                    x: x / scale,
+                    y: y / scale,
+                    button: "left",
+                  });
+              }}
+              onResponderMove={(event) => {
+                const { locationX: x, locationY: y } = event.nativeEvent;
+                const previous = touch.current;
+                if (Math.abs(x - previous.x) + Math.abs(y - previous.y) > 3) previous.moved = true;
+                if (pointerDrag)
+                  send({
+                    action: "pointer",
+                    phase: "move",
+                    x: x / scale,
+                    y: y / scale,
+                    button: "left",
+                  });
+                else if (previous.moved)
+                  send({
+                    action: "scroll",
+                    x: (previous.x - x) / scale,
+                    y: (previous.y - y) / scale,
+                  });
+                touch.current = { x, y, moved: previous.moved };
+              }}
+              onResponderRelease={(event) => {
+                const { locationX: x, locationY: y } = event.nativeEvent;
+                if (pointerDrag)
+                  send({
+                    action: "pointer",
+                    phase: "up",
+                    x: x / scale,
+                    y: y / scale,
+                    button: "left",
+                  });
+                else if (!touch.current.moved)
+                  send({
+                    action: "click",
+                    x: x / scale,
+                    y: y / scale,
+                  });
+              }}
+              onResponderTerminate={() => {
+                if (pointerDrag)
+                  send({ action: "pointer", phase: "up", x: 0, y: 0, button: "left" });
+              }}
+            >
+              {picture ? (
+                <Image
+                  source={{ uri: picture.uri }}
+                  resizeMode="stretch"
+                  style={styles.image}
+                  onLoad={() => {
+                    void acknowledge({
+                      streamId: picture.streamId,
+                      sequence: picture.sequence,
+                    }).catch((cause: unknown) =>
+                      setError({ key: "ackError", detail: String(cause) }),
+                    );
+                  }}
+                  onError={() => setError({ key: "frameError" })}
+                />
+              ) : (
+                <Text style={styles.muted}>{t("connectingChrome")}</Text>
+              )}
+            </View>
           </View>
           {Platform.OS !== "web" ? (
             <View style={styles.row}>
@@ -271,7 +314,7 @@ function Stream({
   children,
 }: {
   workspaceId: string;
-  onEvent: (event: Uint8Array | { streamId: string; url: string; title: string }) => void;
+  onEvent: (event: BrowserStreamEvent) => void;
   children: (status: string) => React.ReactNode;
 }) {
   const { t } = useTranslation(messages);
@@ -290,15 +333,22 @@ function Stream({
 }
 function Action({
   label,
+  selected,
   onPress,
   styles,
 }: {
   label: string;
+  selected?: boolean;
   onPress(): void;
   styles: ReturnType<typeof useStyles>;
 }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      onPress={onPress}
+      style={[styles.button, selected && styles.selected]}
+    >
       <Text style={styles.buttonText}>{label}</Text>
     </Pressable>
   );
@@ -325,11 +375,17 @@ function useStyles(theme: PluginWorkspacePanelProps["theme"], compact: boolean) 
           padding: 8,
           color: theme.colors.foreground,
         },
-        button: { backgroundColor: theme.colors.surface2, padding: 8, borderRadius: 6 },
+        button: {
+          backgroundColor: theme.colors.surface2,
+          padding: 8,
+          borderWidth: 1,
+          borderColor: "transparent",
+          borderRadius: 6,
+        },
+        selected: { borderColor: theme.colors.foreground, borderWidth: 1 },
         buttonText: { color: theme.colors.foreground },
+        preview: { flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center" },
         viewport: {
-          width: "100%",
-          aspectRatio: VIEWPORT.width / VIEWPORT.height,
           backgroundColor: theme.colors.surface2,
           alignItems: "center",
           justifyContent: "center",

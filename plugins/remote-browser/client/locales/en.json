@@ -13,6 +13,8 @@
   "forward": "Forward",
   "reload": "Reload",
   "reconnect": "Reconnect",
+  "devicePresets": "Device presets",
+  "desktop": "Desktop",
   "viewport": "Interactive host browser",
   "connectingChrome": "Connecting to host Chrome…",
   "keyboardPlaceholder": "Tap to type in the focused page field",
