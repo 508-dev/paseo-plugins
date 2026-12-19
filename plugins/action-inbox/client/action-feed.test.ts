@@ -1,3 +1,4 @@
+import { describe, describeReads, queryRead } from "../server/reads";
 import type { PaseoApi } from "@getpaseo/client";
 import { beforeEach, expect, test, vi } from "vitest";
 import { readActionFeed } from "../server/action-feed";
@@ -130,4 +131,16 @@ test("returns a partial host feed within the daemon budget when PR discovery sta
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("discovery describes the same strict, paged inbox projection that the read serves", async () => {
+  const [read] = describeReads.output.parse(describe()).reads;
+  expect(read.inputSchema).toMatchObject({ properties: { limit: { maximum: 100 } } });
+  expect(read.outputSchema).toMatchObject({ properties: { items: { type: "array" } } });
+  const request = queryRead.input.parse({ id: read.id, input: { workspaceId } });
+  expect(request.input.limit).toBe(15);
+  const data = await readActionFeed(request.input, context([agent("a")]));
+  expect(queryRead.output.parse({ id: request.id, data }).data.workspaceId).toBe(workspaceId);
+  expect(() => queryRead.input.parse({ ...request, id: "pullRequestAction" })).toThrow();
+  expect(() => queryRead.input.parse({ ...request, input: { action: "approve" } })).toThrow();
 });
