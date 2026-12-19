@@ -1,4 +1,4 @@
-import { InboxResponseError } from "./inbox-model";
+import { InboxResponseError } from "../shared/inbox-model";
 
 type ApprovalError = { key: InboxResponseError["key"] } | { detail: string };
 export type ApprovalState =

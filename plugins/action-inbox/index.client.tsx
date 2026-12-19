@@ -5,7 +5,7 @@ import { useTranslation, useSettings } from "@getpaseo/plugin/client";
 import { Text } from "react-native";
 import { ActionInboxScreen } from "./client/action-inbox-screen";
 import { useInbox } from "./client/use-inbox";
-import { filterCards } from "./client/inbox-model";
+import { filterCards } from "./shared/inbox-model";
 import { inboxPreferences } from "./shared/preferences";
 
 export function InboxItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {

@@ -21,9 +21,16 @@ import {
 } from "../shared/pull-requests";
 import { HostCoverage, InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
 import { messages } from "./messages";
-import { completeFixScan, collectPullRequestPages } from "./pull-request-pages";
+import { completeFixScan, collectPullRequestPages } from "../shared/pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
-import { actionRows, prKey, type HostedPr, type ActionRow } from "./next-actions";
+import {
+  actionRows,
+  needsAttention,
+  prKey,
+  watchNeedsAttention,
+  type HostedPr,
+  type ActionRow,
+} from "../shared/next-actions";
 import { useAgentRows } from "./use-agent-rows";
 import { automaticBriefing } from "../shared/preferences";
 import { generateBriefing } from "../shared/briefing";
@@ -36,7 +43,7 @@ import {
   isMainFixCandidate,
   filterCards,
   type InboxCard,
-} from "./inbox-model";
+} from "../shared/inbox-model";
 
 type CallHost = <C extends PluginRpcContract>(
   id: string,
@@ -84,18 +91,8 @@ const watchKeys = {
   paused: "prPaused",
 } as const;
 
-function watchNeedsAttention(watch: InboxPullRequest["watches"][number]) {
-  return watch.status === "paused" || watch.status === "uncertain" || Boolean(watch.lastError);
-}
-
 function canAddWatch(pr: InboxPullRequest) {
   return pr.targets.length > 0 && pr.status !== "closed" && pr.status !== "unavailable";
-}
-
-function needsAttention(pr: InboxPullRequest) {
-  return (
-    pr.issues.length > 0 || pr.status === "unavailable" || pr.watches.some(watchNeedsAttention)
-  );
 }
 
 type InboxView = "attention" | "agents" | "pullRequests";

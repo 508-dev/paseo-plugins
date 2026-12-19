@@ -42,7 +42,9 @@ function setup(status = "idle", pendingPermissions: object[] = []) {
       entries: [{ id: "work", name: "Retries", workspaceDirectory: "/work" }],
       pageInfo: { nextCursor: "next" },
     })),
-    ref: () => ({ refresh: async () => ({ workspaceDirectory: "/work" }) }),
+    ref: (id: string) => ({
+      refresh: async () => ({ id, name: "Retries", workspaceDirectory: "/work" }),
+    }),
   };
   const paseo = {
     workspaces,
@@ -98,6 +100,28 @@ it("lists actionable workspace PRs before any watch is created", async () => {
         watches: [],
       },
     ],
+  });
+  expect(watcher.add).not.toHaveBeenCalled();
+});
+
+it("discovers a selected workspace directly and keeps unrelated watches out", async () => {
+  const { paseo, watcher } = setup();
+  const unrelated = {
+    id: "other",
+    agentId: "other-agent",
+    workspaceId: "other-workspace",
+    status: "paused",
+    url: pr.url,
+  };
+  const read = createInboxReader();
+  const result = await read({ operation: "list", workspaceId: "work" }, paseo, {
+    list: () => [unrelated] as ReturnType<Parameters<typeof read>[2]["list"]>,
+  });
+  expect(paseo.workspaces.list).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    workspaceId: "work",
+    nextCursor: null,
+    pullRequests: [{ targets: [{ workspaceId: "work" }], watches: [] }],
   });
   expect(watcher.add).not.toHaveBeenCalled();
 });

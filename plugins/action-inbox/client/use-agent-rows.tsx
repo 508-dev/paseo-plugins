@@ -7,7 +7,7 @@ import {
   respondToCard,
   type PermissionAction,
   type InboxCard,
-} from "./inbox-model";
+} from "../shared/inbox-model";
 import { createApprovalStore } from "./inbox-approvals";
 import { InboxRow, InboxActions, approvalActions } from "./inbox-row";
 import { useInbox } from "./use-inbox";

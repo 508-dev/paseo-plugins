@@ -8,7 +8,11 @@ const descriptor = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
-export async function callPrWatcher<T>(input: unknown, output: z.ZodType<T>): Promise<T> {
+export async function callPrWatcher<T>(
+  input: unknown,
+  output: z.ZodType<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const path = join(
     process.env.PASEO_HOME || join(homedir(), ".paseo"),
     "plugins",
@@ -20,17 +24,17 @@ export async function callPrWatcher<T>(input: unknown, output: z.ZodType<T>): Pr
   } catch {
     throw new Error("Install or update PR Watcher on this host to use Pull requests.");
   }
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 90_000);
   let response: Response;
   let payload: unknown;
+  const controller = new AbortController();
+  const deadline = signal ? undefined : setTimeout(() => controller.abort(), 90_000);
   try {
     response = await fetch(`http://127.0.0.1:${local.port}/v1`, {
       method: "POST",
       headers: { Authorization: `Bearer ${local.token}`, "Content-Type": "application/json" },
       body: JSON.stringify(input),
       redirect: "error",
-      signal: controller.signal,
+      signal: signal ?? controller.signal,
     });
     payload = await response.json();
   } catch {

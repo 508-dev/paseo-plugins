@@ -29,6 +29,7 @@ const command = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("list"),
     cursor: z.string().max(2048).optional(),
+    workspaceId: z.string().min(1).max(200).optional(),
     refresh: z.enum(["background", "force"]).optional(),
   }),
   selection.extend({ operation: z.literal("watch") }),
@@ -102,13 +103,21 @@ async function listInbox(
   paseo: PaseoApi,
   watcher: Pick<Watcher, "list">,
   lookup: { discover: typeof discoverPullRequests; snapshot: PullRequestReader },
-  cursor?: string,
+  { cursor, workspaceId }: { cursor?: string; workspaceId?: string },
 ) {
-  const source = await paseo.workspaces.list({
-    page: { limit: 6, ...(cursor ? { cursor } : {}) },
-    sort: [{ key: "activity_at", direction: "desc" }],
-  });
-  const watches = watcher.list().filter((watch) => watch.status !== "closed");
+  if (workspaceId && cursor) throw new Error("A workspace scan does not accept a cursor.");
+  const workspace = workspaceId ? await paseo.workspaces.ref(workspaceId).refresh() : null;
+  const source = workspaceId
+    ? { entries: workspace ? [workspace] : [], pageInfo: { nextCursor: null } }
+    : await paseo.workspaces.list({
+        page: { limit: 6, ...(cursor ? { cursor } : {}) },
+        sort: [{ key: "activity_at", direction: "desc" }],
+      });
+  const watches = watcher
+    .list()
+    .filter(
+      (watch) => watch.status !== "closed" && (!workspaceId || watch.workspaceId === workspaceId),
+    );
   const refs = new Map<string, Ref>();
   const errors: string[] = [];
   const keyFor = (ref: PullRequestRef) => `${ref.repository.toLowerCase()}#${ref.number}`;
@@ -184,7 +193,7 @@ export function createInboxReader(readSnapshot: PullRequestReader = createPullRe
     paseo: PaseoApi,
     watcher: Pick<Watcher, "list">,
   ) => {
-    const key = input.cursor ?? "";
+    const key = JSON.stringify([input.workspaceId ?? null, input.cursor ?? null]);
     const cached = !input.refresh ? pages.peek(key, pageMaxAgeMs) : undefined;
     const stale = cached !== undefined && pages.peek(key, pageFreshMs) === undefined;
     const force = input.refresh === "force";
@@ -199,14 +208,17 @@ export function createInboxReader(readSnapshot: PullRequestReader = createPullRe
               discoveries.read(cwd, force ? 0 : discoveryMaxAgeMs, () => discoverPullRequests(cwd)),
             snapshot: (ref) => readSnapshot(ref, force ? 0 : snapshotMaxAgeMs),
           },
-          input.cursor,
+          input,
         ),
       ));
-    const watches = watcher.list();
+    const watches = watcher
+      .list()
+      .filter((watch) => !input.workspaceId || watch.workspaceId === input.workspaceId);
     return {
       ...page,
       directFix: true,
       stale,
+      workspaceId: input.workspaceId,
       pullRequests: page.pullRequests.flatMap((row) => {
         const current = watchesFor(row, watches);
         return row.targets.length > 0 || current.length > 0 ? [{ ...row, watches: current }] : [];

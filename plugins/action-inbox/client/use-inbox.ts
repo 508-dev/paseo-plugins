@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { getPaseoClient, useHosts, type PluginHostSummary } from "@getpaseo/plugin/client";
-import { cardsForAgent, type InboxCard } from "./inbox-model";
+import { cardsForAgent, type InboxCard } from "../shared/inbox-model";
 import { createProgressStore, progressFromPage } from "./inbox-progress";
 import { createInboxStore } from "./inbox-store";
 

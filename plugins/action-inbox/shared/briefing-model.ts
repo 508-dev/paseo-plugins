@@ -1,16 +1,15 @@
-import type { ActionRow } from "./next-actions";
+import { watchNeedsAttention, type ActionRow } from "./next-actions";
 
 export function decision(row: ActionRow) {
   return "agent" in row && ["question", "approval", "attention"].includes(row.agent.kind);
 }
 
 // A watch can handle routine PR issues. Never assume an unhealthy watch will follow up.
-function tier(row: ActionRow) {
+export function priorityTier(row: ActionRow) {
   if (decision(row)) return 0;
   if ("agent" in row) return 2;
   const { status, watches, issues } = row.pr;
-  if (watches.some((w) => w.status === "paused" || w.status === "uncertain" || w.lastError))
-    return 1;
+  if (watches.some(watchNeedsAttention)) return 1;
   if (status !== "unavailable" && issues.length && watches.some((w) => w.status === "watching"))
     return 3;
   return 2;
@@ -22,7 +21,7 @@ export function candidates(rows: ActionRow[]) {
     .sort((a, b) =>
       "agent" in a && "agent" in b ? a.agent.updatedAt.localeCompare(b.agent.updatedAt) : 0,
     );
-  const others = rows.filter((r) => !decision(r)).sort((a, b) => tier(a) - tier(b));
+  const others = rows.filter((r) => !decision(r)).sort((a, b) => priorityTier(a) - priorityTier(b));
   // Reserve room for PR blockers even during a burst of approval requests.
   return [...waiting.slice(0, Math.max(8, 12 - others.length)), ...others].slice(0, 12);
 }
@@ -51,13 +50,13 @@ export function priorityRows(items: ActionRow[], picks?: { index: number; senten
   const ranked = new Map(picks?.map(({ index, sentence }, rank) => [index, { rank, sentence }]));
   const limit = Math.min(
     3,
-    Math.max(picks?.length ?? 3, items.filter((row) => tier(row) < 2).length),
+    Math.max(picks?.length ?? 3, items.filter((row) => priorityTier(row) < 2).length),
   );
   return items
     .map((row, index) => ({ row, choice: ranked.get(index) }))
     .sort(
       (a, b) =>
-        tier(a.row) - tier(b.row) ||
+        priorityTier(a.row) - priorityTier(b.row) ||
         (a.choice?.rank ?? items.length) - (b.choice?.rank ?? items.length),
     )
     .slice(0, limit)

@@ -1,4 +1,4 @@
-import type { InboxPullRequest } from "../shared/pull-requests";
+import type { InboxPullRequest } from "./pull-requests";
 
 type PullRequestPage = {
   pullRequests: InboxPullRequest[];

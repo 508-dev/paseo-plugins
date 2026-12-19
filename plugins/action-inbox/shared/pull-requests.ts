@@ -37,6 +37,7 @@ export const listPullRequests = defineRpc({
     nextCursor: z.string().nullable(),
     stale: z.boolean().optional(),
     directFix: z.boolean().optional(),
+    workspaceId: z.string().optional(),
   }),
 });
 const selection = z.object({

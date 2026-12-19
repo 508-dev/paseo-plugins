@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createInboxStore, type LoadHost } from "./inbox-store";
-import type { InboxCard } from "./inbox-model";
+import type { InboxCard } from "../shared/inbox-model";
 
 const alpha = { serverId: "alpha", label: "Alpha", status: "online" as const };
 const bravo = { serverId: "bravo", label: "Bravo", status: "online" as const };

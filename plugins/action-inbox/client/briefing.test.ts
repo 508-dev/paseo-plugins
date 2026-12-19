@@ -1,6 +1,6 @@
 import { briefingProviders } from "../server/briefing-providers";
-import { candidates, facts, priorityRows } from "./briefing-model";
-import type { ActionRow, HostedPr } from "./next-actions";
+import { candidates, facts, priorityRows } from "../shared/briefing-model";
+import type { ActionRow, HostedPr } from "../shared/next-actions";
 import { describe, expect, it, vi } from "vitest";
 import { briefingCommand, createBriefingHandler, parseHighlights } from "../server/briefing";
 

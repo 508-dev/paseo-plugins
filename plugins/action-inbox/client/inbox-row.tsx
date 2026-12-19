@@ -13,7 +13,7 @@ import {
   type InboxCard,
   type InboxKind,
   type PermissionAction,
-} from "./inbox-model";
+} from "../shared/inbox-model";
 import { ApprovalPreview } from "./approval-preview";
 import { InboxButton } from "./inbox-controls";
 import type { ApprovalState } from "./inbox-approvals";

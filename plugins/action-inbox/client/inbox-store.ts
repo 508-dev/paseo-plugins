@@ -1,5 +1,5 @@
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
-import { sortCards, type InboxCard } from "./inbox-model";
+import { sortCards, type InboxCard } from "../shared/inbox-model";
 
 export interface InboxSnapshot {
   cards: InboxCard[];
