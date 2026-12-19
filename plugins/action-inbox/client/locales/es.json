@@ -163,5 +163,7 @@
   "briefFix": "Corregir",
   "briefFixSent": "Enviado · {{agent}}",
   "prDeliveryUnknown": "Es posible que {{agent}} ya tenga la solicitud. Compruébalo antes de reintentar.",
-  "prNotSent": "Solicitud no enviada."
+  "prNotSent": "Solicitud no enviada.",
+  "resumingWatch": "Reanudando…",
+  "resumeFailed": "No se pudo confirmar la reanudación. Actualiza para comprobarlo."
 }
