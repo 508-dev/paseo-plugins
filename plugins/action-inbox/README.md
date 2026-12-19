@@ -88,6 +88,17 @@ The desktop preview shows PRs from two hosts. The compact preview filters to the
 - [Desktop with failures hidden and two unread failures counted](docs/screenshots/failures-hidden.png)
 - [Compact view with failures shown](docs/screenshots/failures-shown-compact.png)
 
+## Read priorities from an integration
+
+Call `actions.list.v1` on the installed `action-inbox` plugin through the
+Paseo client on the host you want to read. Pass an optional exact `workspaceId`,
+`limit` and `after` from the previous response's `nextCursor`. The feed uses
+the inbox's decision and PR ranking, reports partial source scans, and
+indicates when PR Watcher is unavailable or needs an update for scoped reads.
+It uses live agent state and PR Watcher's read cache. Device read preferences
+and AI briefing generation stay in the app. Suggested steps describe what to
+inspect or decide using the owning agent or PR.
+
 ## Development
 
 ```sh

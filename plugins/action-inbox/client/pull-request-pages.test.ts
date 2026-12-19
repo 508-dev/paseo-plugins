@@ -4,7 +4,7 @@ import {
   collectPullRequestPages,
   replacePullRequestPage,
   type PullRequestPages,
-} from "./pull-request-pages";
+} from "../shared/pull-request-pages";
 
 function pr(number: number, workspaceId: string): InboxPullRequest {
   return {
@@ -54,8 +54,8 @@ it("replaces the cached load-more page while keeping contributions from other pa
 });
 
 import { createHostPrFeed } from "./host-pr-feed";
-import { actionRows, prKey } from "./next-actions";
-import type { InboxCard } from "./inbox-model";
+import { actionRows, prKey } from "../shared/next-actions";
+import type { InboxCard } from "../shared/inbox-model";
 import { vi } from "vitest";
 
 it("loads connected hosts independently and discards replies after disconnect", async () => {
@@ -113,7 +113,7 @@ it("prioritizes decisions and pairs only a unique completion on the exact host, 
   expect(actionRows([review], [pull, { ...pull, url: pull.url + "2" }])).toHaveLength(3);
 });
 
-import { completeFixScan } from "./pull-request-pages";
+import { completeFixScan } from "../shared/pull-request-pages";
 
 it("requires complete verified target enumeration before bypassing the picker", () => {
   const page = { pullRequests: [pr(1, "a")], errors: [], nextCursor: null, directFix: true };

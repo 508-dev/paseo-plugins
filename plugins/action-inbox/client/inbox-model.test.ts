@@ -18,7 +18,7 @@ import {
   sortCards,
   type InboxCard,
   type Permission,
-} from "./inbox-model";
+} from "../shared/inbox-model";
 import { createInboxStore } from "./inbox-store";
 import { createProgressStore, latestProgress, progressFromPage } from "./inbox-progress";
 import { createApprovalStore } from "./inbox-approvals";

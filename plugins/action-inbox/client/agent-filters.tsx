@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { filterCards, isUnread, type InboxCard } from "./inbox-model";
+import { filterCards, isUnread, type InboxCard } from "../shared/inbox-model";
 import { InboxButton, InboxFilter, InboxSwitch } from "./inbox-controls";
 import { messages } from "./messages";
 import type { useAgentRows } from "./use-agent-rows";

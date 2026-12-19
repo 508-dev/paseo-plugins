@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { approvalPreviewDetail, permissionDetails, type Permission } from "./inbox-model";
+import { approvalPreviewDetail, permissionDetails, type Permission } from "../shared/inbox-model";
 import { messages } from "./messages";
 
 export function ApprovalPreview({

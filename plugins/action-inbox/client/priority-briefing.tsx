@@ -3,13 +3,13 @@ import { AppState, Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { generateBriefing } from "../shared/briefing";
-import type { InboxCard } from "./inbox-model";
-import type { ActionRow, HostedPr } from "./next-actions";
+import type { InboxCard } from "../shared/inbox-model";
+import type { ActionRow, HostedPr } from "../shared/next-actions";
 import { messages } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { InboxButton, InboxSwitch } from "./inbox-controls";
 
-import { candidates, decision, facts, priorityRows } from "./briefing-model";
+import { candidates, decision, facts, priorityRows } from "../shared/briefing-model";
 
 function workspaceLabel(row: ActionRow) {
   return "agent" in row
