@@ -20,7 +20,7 @@ To install the reviewed version from the Paseo registry, run:
 paseo plugin install 508-dev/action-inbox
 ```
 
-Open **Action Inbox** in the sidebar. The inbox can read all online hosts connected to the app from a single installation.
+Open **Action inbox** from the inbox icon at the bottom of the sidebar. On phones or when space is limited, open the sidebar’s **More** menu. Older apps keep the shortcut above the project list. The inbox can read all online hosts connected to the app from a single installation.
 
 ### Enable pull requests
 

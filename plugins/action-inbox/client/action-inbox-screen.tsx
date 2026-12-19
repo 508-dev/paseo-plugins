@@ -568,7 +568,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                         {g.host.label} · {t("prLoading")}
                       </Text>
                     )}
-                    {g.state?.error && (
+                    {!!g.state?.error && (
                       <Text accessibilityRole="alert" style={muted}>
                         {g.host.label} · {g.state.error}
                       </Text>
