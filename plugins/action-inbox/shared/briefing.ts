@@ -31,3 +31,27 @@ export const generateBriefing = defineRpc({
   input: briefingInput,
   output: z.object({ model: z.string(), picks: highlights }),
 });
+
+export const briefingFailure = z.object({
+  at: z.string().datetime(),
+  model: z.string().max(160).nullable(),
+  reason: z.enum([
+    "catalog",
+    "unavailable",
+    "busy",
+    "timeout",
+    "login",
+    "limit",
+    "runner",
+    "invalid",
+  ]),
+});
+
+export const briefingStatus = defineRpc({
+  name: "briefing.status",
+  input: z.object({}),
+  output: z.object({
+    model: z.string().nullable(),
+    lastFailure: briefingFailure.nullable(),
+  }),
+});
