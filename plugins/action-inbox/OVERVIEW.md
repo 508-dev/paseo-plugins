@@ -1,5 +1,7 @@
 # Action inbox
 
+Find **Action inbox** in the sidebar’s bottom icon bar or its **More** menu. Older apps show it above the project list.
+
 See pending agent questions, tool approvals, and finished work needing review across your online Paseo hosts. Filter the list by host, project, or unread status. Use **Show failures** to include failed runs. The switch starts off and shows the number of unread failures for the selected host and project in either position. Hidden failures stay unread and are excluded from the sidebar count and bulk **Mark all read**.
 
 Subagents are hidden by default. Turn on **Show subagents** to include them.

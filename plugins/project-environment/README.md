@@ -77,7 +77,7 @@ Blank lines and lines beginning with `#` are skipped. Everything after the first
 
 ## Find variables across projects
 
-Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Search by name or description to find matching variables across projects and workspaces on the selected host. Values are excluded from the search response and are never used for matching.
+Open **Environment variables** from the key icon at the bottom of the sidebar. On phones or when space is limited, open the sidebar’s **More** menu. Older apps keep the shortcut above the project list. You can also choose **Search environment variables** in the Command Center. Search by name or description to find matching variables across projects and workspaces on the selected host. Values are excluded from the search response and are never used for matching.
 
 Results show project defaults and variables saved in individual active workspaces. Choose **Open variables** beside a workspace to manage both scopes. Project defaults remain listed when there is no active workspace. Older entries whose project cannot be identified appear under **Unidentified project**. Use **Refresh** to reload the list after changes elsewhere.
 

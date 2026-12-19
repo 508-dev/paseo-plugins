@@ -23,7 +23,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts --bail=1",
+    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts client/sidebar.test.tsx --bail=1",
     "lint": "oxlint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check ."
