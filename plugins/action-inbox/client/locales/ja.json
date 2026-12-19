@@ -149,5 +149,7 @@
   "briefFix": "修正",
   "briefFixSent": "送信済み · {{agent}}",
   "prDeliveryUnknown": "{{agent}} に届いている可能性があります。再送前に確認してください。",
-  "prNotSent": "送信されませんでした。"
+  "prNotSent": "送信されませんでした。",
+  "resumingWatch": "再開中…",
+  "resumeFailed": "再開を確認できませんでした。更新して確認してください。"
 }

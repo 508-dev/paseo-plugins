@@ -5,6 +5,16 @@ export function watchNeedsAttention(watch: InboxPullRequest["watches"][number]) 
   return watch.status === "paused" || watch.status === "uncertain" || Boolean(watch.lastError);
 }
 
+export function inlineResumeWatch(pr: InboxPullRequest) {
+  const [watch] = pr.watches;
+  return pr.status !== "closed" &&
+    pr.watches.length === 1 &&
+    watch.status === "paused" &&
+    watch.canResume
+    ? watch
+    : undefined;
+}
+
 export function needsAttention(pr: InboxPullRequest) {
   return (
     pr.issues.length > 0 || pr.status === "unavailable" || pr.watches.some(watchNeedsAttention)
