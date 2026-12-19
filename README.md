@@ -15,6 +15,8 @@ Paseo plugins maintained by [508.dev](https://508.dev). Install each plugin sepa
 
 [Latest turn changes](plugins/latest-turn-changes) is an installable preview for Paseo 0.17.0-beta.1 and later.
 
+[Try two ways](plugins/try-two-ways) compares two agents starting from the same Git commit in Paseo 0.20.2 and later.
+
 ## Install
 
 Enable plugins in Paseo Settings on the target host. Use the command for the plugin you want from the Paseo registry.
@@ -32,6 +34,7 @@ For the other plugins in this collection, install the 508-dev version directly f
 paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
 paseo plugin install git:508-dev/paseo-plugins:plugins/remote-browser
 paseo plugin install git:508-dev/paseo-plugins:plugins/replies
+paseo plugin install git:508-dev/paseo-plugins:plugins/try-two-ways
 paseo plugin install git:508-dev/paseo-plugins:plugins/worktreeinclude
 paseo plugin install git:508-dev/paseo-plugins:plugins/latest-turn-changes
 ```
