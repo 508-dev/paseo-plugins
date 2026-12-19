@@ -110,3 +110,24 @@ test("discloses unavailable scoped PR coverage and drops stale cursor results", 
     readActionFeed({ workspaceId, limit: 15, after: "resolved" }, empty),
   ).rejects.toThrow("priority list changed");
 });
+
+test("returns a partial host feed within the daemon budget when PR discovery stalls", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(callPrWatcher)
+      .mockResolvedValueOnce({ pullRequests: [], errors: [], nextCursor: "slow-page" })
+      .mockImplementationOnce(
+        (_input, _output, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(new Error("Timed out")), { once: true });
+          }),
+      );
+    const task = readActionFeed({ limit: 15 }, context([agent("review")]));
+    await vi.advanceTimersByTimeAsync(18_000);
+    const result = await task;
+    expect(result.coverage).toEqual({ agents: "complete", pullRequests: "partial" });
+    expect(result.items[0]).toMatchObject({ kind: "review", agentId: "review" });
+  } finally {
+    vi.useRealTimers();
+  }
+});

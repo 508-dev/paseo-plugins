@@ -141,7 +141,8 @@ async function pullRequests(workspaceId?: string) {
   let cursor: string | undefined;
   // PR discovery runs GitHub reads. Bound the time and disclose any uncovered workspaces.
   const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 35_000);
+  // Paseo gives plugin RPCs 30 seconds on current runtimes.
+  const deadline = setTimeout(() => controller.abort(), 18_000);
   let partial = false;
   try {
     for (let page = 0; page < 3; page += 1) {
