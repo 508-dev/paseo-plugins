@@ -1,3 +1,4 @@
+import { describe, describeReads, queryRead, summarize } from "./server/reads.js";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { WatchStore } from "./server/state.js";
@@ -36,6 +37,12 @@ export default function contribute(server: PluginServerContext) {
   void ready.catch(() =>
     console.error("PR watcher could not load its state file. Restore it and reload the plugin."),
   );
+
+  server.handle(describeReads, describe);
+  server.handle(queryRead, async ({ id, input }) => {
+    await ready;
+    return { id, data: summarize(watcher.list(), input.workspaceId) };
+  });
 
   server.handle(addWatch, async ({ agentId, pullRequest }, { paseo }) => {
     await ready;

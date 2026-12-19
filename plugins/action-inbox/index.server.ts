@@ -1,3 +1,4 @@
+import { describe, describeReads, queryRead } from "./server/reads";
 import { createBriefingHandler } from "./server/briefing";
 import { generateBriefing } from "./shared/briefing";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -7,6 +8,12 @@ import { actionFeed } from "./shared/action-feed";
 import { readActionFeed } from "./server/action-feed";
 
 export default function contribute(server: PluginServerContext) {
+  server.handle(describeReads, describe);
+  server.handle(queryRead, async ({ id, input }, context) => ({
+    id,
+    data: await readActionFeed(input, context),
+  }));
+
   server.handle(actionFeed, readActionFeed);
   server.handle(generateBriefing, createBriefingHandler());
   server.handle(listPullRequests, (input) =>

@@ -38,6 +38,10 @@ paseo plugin install git:508-dev/paseo-plugins:plugins/latest-turn-changes
 
 See the selected plugin’s README for setup, platform support, and data access. Minimum Paseo versions are listed in [plugins.json](plugins.json). Some require beta SDK features on both the host and app. A collection checkout does not install every plugin.
 
+## External clients
+
+Use [plugin reads](docs/plugin-reads.md) to discover and query typed, read-only views from a script, dashboard or assistant.
+
 ## Development
 
 Each plugin retains its own package.json, committed lockfile, SDK version, and checks. Install its dependencies independently:
