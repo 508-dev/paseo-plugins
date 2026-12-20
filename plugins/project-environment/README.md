@@ -87,6 +87,10 @@ Results show project defaults and variables saved in individual active workspace
 
 Tap the eye next to the variable name to reveal the value or the clipboard to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
 
+In a workspace’s Environment panel, the host name under the title opens **Other hosts** when other hosts are configured and navigation is available. It lists workspaces whose reported Git remote matches the current repository. Open a workspace to check its variables. Offline hosts and workspaces without Git remote information cannot provide matches.
+
+To transfer ordinary variables, select the source scope and open **Other hosts**. Select names and choose **Copy selected as NAME=value**. This writes plaintext to the device clipboard, which may retain a history. Open the destination workspace, choose the scope, then use **Add variable → Paste variables** and review conflicts. Only single-line names and values transfer. Descriptions and IronProxy policies stay on the source host. Protected credentials cannot be exported.
+
 Choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
 
 ## Ask an agent to use it

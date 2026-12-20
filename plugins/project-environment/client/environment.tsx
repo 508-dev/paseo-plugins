@@ -20,6 +20,7 @@ import {
 } from "../shared/environment";
 import { VariableCard } from "./variable-card";
 import { ActionButton } from "./action-button";
+import { HostPicker } from "./host-picker";
 import { BulkEditor } from "./bulk-editor";
 import { ProxyRouteField } from "./proxy-route-field";
 import { Field } from "./field";
@@ -28,21 +29,27 @@ import { EnvironmentEditor } from "./editor";
 export function EnvironmentPanel(props: PluginWorkspacePanelProps) {
   return <WorkspaceEnvironment key={`${props.host.id}:${props.workspaceId}`} {...props} />;
 }
-function WorkspaceEnvironment({ theme, layout, host, workspaceId }: PluginWorkspacePanelProps) {
+function WorkspaceEnvironment({
+  theme,
+  layout,
+  host,
+  workspaceId,
+  navigation,
+}: PluginWorkspacePanelProps) {
   const [scope, setScope] = useState<"project" | "workspace">("project");
   const showProject = useCallback(() => setScope("project"), []);
   const showWorkspace = useCallback(() => setScope("workspace"), []);
   return (
     <ScopedEnvironment
       key={scope}
-      {...{ theme, layout, host, workspaceId, scope, showProject, showWorkspace }}
+      {...{ theme, layout, host, workspaceId, navigation, scope, showProject, showWorkspace }}
     />
   );
 }
 
 type ScopedEnvironmentProps = Pick<
   PluginWorkspacePanelProps,
-  "theme" | "layout" | "host" | "workspaceId"
+  "theme" | "layout" | "host" | "workspaceId" | "navigation"
 > & {
   scope: "project" | "workspace";
   showProject(): void;
@@ -54,6 +61,7 @@ function ScopedEnvironment({
   layout,
   host,
   workspaceId,
+  navigation,
   scope,
   showProject,
   showWorkspace,
@@ -178,6 +186,10 @@ function ScopedEnvironment({
     ({ name, description }) =>
       name.toLowerCase().includes(query) || description.toLowerCase().includes(query),
   );
+  const transferableNames = useMemo(
+    () => savedVariables?.filter((v) => !v.proxyUrl).map((v) => v.name) ?? [],
+    [savedVariables],
+  );
   const target = useMemo(() => {
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
@@ -202,7 +214,13 @@ function ScopedEnvironment({
     >
       <View style={styles.heading}>
         <View style={styles.toolbar}>
-          <Text style={styles.title}>{t("environment")}</Text>
+          <View>
+            <Text style={styles.title}>{t("environment")}</Text>
+            <HostPicker
+              {...{ host, theme, workspaceId, navigation, target }}
+              names={transferableNames}
+            />
+          </View>
           <ActionButton
             label={t("addVariable")}
             onPress={openAdd}

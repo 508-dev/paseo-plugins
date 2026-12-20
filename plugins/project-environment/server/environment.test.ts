@@ -1,3 +1,4 @@
+import { repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -884,4 +885,15 @@ test("catalogue edits preserve protection and cannot recreate a deleted variable
   await store.remove(scope, variable.name);
   await expect(store.updateExisting(target, variable)).rejects.toThrow();
   expect(await store.read(scope)).toEqual([]);
+});
+
+test("host discovery compares Git remotes without credentials or repository-name guesses", () => {
+  const key = repositoryKey("git@example.org:team/demo.git");
+  expect(key).toBe("example.org/team/demo");
+  expect(repositoryKey("https://user@example.org/team/demo.git/?ref=main")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org/team/demo")).toBe(key);
+  expect(repositoryKey("https://example.org/other/demo")).not.toBe(key);
+  expect(repositoryKey("https://other.example.org/team/demo")).not.toBe(key);
+  expect(repositoryKey("/local/demo")).toBeNull();
+  expect(repositoryKey(null)).toBeNull();
 });
