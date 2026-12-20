@@ -10,7 +10,7 @@
   "transferHint": "Los nombres y valores se copian en texto plano y pueden quedar en el historial del portapapeles. Se excluyen las variables protegidas.",
   "copyAssignments": "Copiar selección como NOMBRE=valor",
   "pasteOnHost": "En el destino, elige el ámbito y usa Añadir variable → Pegar variables. Revisa los reemplazos antes de guardar.",
-  "transferFailed": "Error al copiar. Comprueba el acceso y elige valores de una línea de hasta 64 KiB en total.",
+  "transferFailed": "Error al copiar. Comprueba el acceso y usa valores de una línea. El texto completo admite hasta 65.536 caracteres.",
   "proxyChecking": "Comprobando el host…",
   "proxyUnavailable": "Estado no disponible",
   "proxyVerified": "Binario verificado",

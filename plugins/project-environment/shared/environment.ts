@@ -43,9 +43,13 @@ export const requestList = z
   .array(allowedRequest)
   .max(32)
   .refine((items) => new Set(items.map((i) => i.id)).size === items.length);
+export function suggestApproval(name: string) {
+  return /TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|DATABASE_URL/i.test(name);
+}
 export const variableMetadata = z.object({
   name: variableName,
   description: z.string().max(500),
+  askFirst: z.boolean().optional(),
   proxyUrl: proxyRoute.optional(),
   proxyMethod: requestMethod.optional(),
   requests: requestList.optional(),
@@ -60,6 +64,38 @@ export const variableInput = variableMetadata.extend({
 const workspaceInput = z.object({ workspaceId: z.string().min(1) });
 const editScope = workspaceInput.extend({
   scope: z.enum(["project", "workspace"]).default("project"),
+});
+const approval = z.object({
+  id: z.string().uuid(),
+  command: z.string(),
+  cwd: z.string(),
+  names: z.array(variableName),
+  state: z.enum(["pending", "once", "timed"]),
+  expiresAt: z.number(),
+});
+export type Approval = z.infer<typeof approval>;
+export const commandApprovals = defineRpc({
+  name: "environment.approvals",
+  input: workspaceInput,
+  output: z.object({ entries: z.array(approval) }),
+});
+export const decideApproval = defineRpc({
+  name: "environment.decide",
+  input: workspaceInput.extend({
+    id: z.string().uuid(),
+    decision: z.enum(["once", "timed", "deny"]),
+  }),
+  output: z.object({}),
+});
+export const setAccess = defineRpc({
+  name: "environment.access",
+  input: editScope.extend({
+    changes: z
+      .array(z.object({ name: variableName, askFirst: z.boolean(), previous: z.boolean() }))
+      .min(1)
+      .max(256),
+  }),
+  output: z.object({}),
 });
 export const proposedRequests = defineRpc({
   name: "environment.proposed-requests",

@@ -10,6 +10,11 @@ export function repositoryKey(remote?: string | null) {
   try {
     const url = scp ? new URL(`ssh://${scp[1]}/${scp[2]}`) : new URL(remote);
     if (!["ssh:", "https:", "http:", "git:"].includes(url.protocol) || !url.hostname) return null;
+    if (
+      (url.protocol === "ssh:" && url.port === "22") ||
+      (url.protocol === "git:" && url.port === "9418")
+    )
+      url.port = "";
     const path = url.pathname.replace(/\/$/, "").replace(/\.git$/, "");
     return path && path !== "/" ? url.host.toLowerCase() + path : null;
   } catch {

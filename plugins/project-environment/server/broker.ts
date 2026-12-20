@@ -1,3 +1,4 @@
+import { ApprovalError, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -40,6 +41,7 @@ export class EnvironmentBroker {
   private active = 0;
   private transports = new Set<StreamableHTTPServerTransport>();
   readonly store: EnvironmentStore;
+  readonly approvals = new CommandApprovals();
 
   constructor(private directory: string) {
     this.store = new EnvironmentStore(path.join(directory, "projects"));
@@ -109,7 +111,7 @@ export class EnvironmentBroker {
         async () => {
           const { variables } = await this.store.readEffective(binding.scope);
           const metadata = variables.map(
-            ({ name, description, proxyUrl, proxyMethod, requests }) =>
+            ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) =>
               proxyUrl
                 ? {
                     name,
@@ -124,7 +126,15 @@ export class EnvironmentBroker {
                     usage:
                       "Use project_environment_request with this name and operation ID. To suggest another operation use project_environment_propose_request, then ask the user to approve it in Protected settings. IronProxy supplies the Authorization header.",
                   }
-                : { name, description },
+                : askFirst
+                  ? {
+                      name,
+                      description,
+                      mode: "ask-first",
+                      usage:
+                        "Use project_environment_run. Ask the user to approve in Environment and retry with the returned approvalId.",
+                    }
+                  : { name, description },
           );
           return { content: [{ type: "text", text: JSON.stringify({ variables: metadata }) }] };
         },
@@ -154,6 +164,7 @@ export class EnvironmentBroker {
           try {
             const signal = controller.signal;
             const result = await execute({
+              approvals: this.approvals,
               store: this.store,
               scope: binding.scope,
               input,
@@ -167,7 +178,7 @@ export class EnvironmentBroker {
                 {
                   type: "text",
                   text:
-                    error instanceof ProxyOnlyError
+                    error instanceof ApprovalError || error instanceof ProxyOnlyError
                       ? error.message
                       : "Environment command failed. Check the selected variable names and workspace availability.",
                 },

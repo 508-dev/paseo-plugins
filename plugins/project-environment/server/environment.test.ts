@@ -344,6 +344,21 @@ test("the same MCP client uses an updated API key without reopening its agent", 
       }),
     ),
   ).toContain("customer-1");
+  await broker.store.setAccess(scope, [{ name: "API_KEY", previous: false, askFirst: true }]);
+  const gated = { command: "true", variables: ["API_KEY"] };
+  const blocked = await client.callTool({ name: "project_environment_run", arguments: gated });
+  expect(blocked.isError).toBe(true);
+  const workspaceKey = (await workspaceScope(scope)).id;
+  const [approval] = broker.approvals.list(workspaceKey);
+  expect(JSON.stringify(blocked.content)).toContain(approval.id);
+  broker.approvals.decide(workspaceKey, approval.id, "once");
+  const retry = {
+    name: "project_environment_run",
+    arguments: { ...gated, approvalId: approval.id },
+  };
+  expect(toolText(await client.callTool(retry))).toContain('"exitCode":0');
+  expect((await client.callTool(retry)).isError).toBe(true);
+  await broker.store.setAccess(scope, [{ name: "API_KEY", previous: true, askFirst: false }]);
   await broker.close();
   const restarted = new EnvironmentBroker(path.join(directory, "broker"));
   await restarted.start();
@@ -696,7 +711,7 @@ test("bulk paste preserves literal values and reports invalid lines without thei
     ),
   ).toEqual({
     variables: [
-      { name: "API_SECRET", value: "abc==#literal", description: "" },
+      { name: "API_SECRET", value: "abc==#literal", description: "", askFirst: true },
       { name: "BASE_URL", value: "https://example.test", description: "" },
     ],
   });
@@ -892,8 +907,71 @@ test("host discovery compares Git remotes without credentials or repository-name
   expect(key).toBe("example.org/team/demo");
   expect(repositoryKey("https://user@example.org/team/demo.git/?ref=main")).toBe(key);
   expect(repositoryKey("ssh://git@example.org/team/demo")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org:22/team/demo")).toBe(key);
+  expect(repositoryKey("git://example.org:9418/team/demo")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org:2222/team/demo")).not.toBe(key);
   expect(repositoryKey("https://example.org/other/demo")).not.toBe(key);
   expect(repositoryKey("https://other.example.org/team/demo")).not.toBe(key);
   expect(repositoryKey("/local/demo")).toBeNull();
   expect(repositoryKey(null)).toBeNull();
+});
+
+test("ask first requires an exact, single-use grant and respects timed revocation and rotation", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const workspace = await workspaceScope(scope);
+  const variable = {
+    name: "TEST_TOKEN",
+    description: "fixture",
+    value: "fixture-private",
+    askFirst: true,
+  };
+  await store.save(scope, variable);
+  const input = { command: 'test -n "$TEST_TOKEN"', variables: [variable.name] };
+  const run = (approvalId?: string, command = input.command) =>
+    execute({ scope, store, input: { ...input, command, approvalId }, approvals });
+  await expect(run()).rejects.toThrow("approvalId");
+  const [request] = approvals.list(workspace.id);
+  expect(JSON.stringify(request)).not.toContain(variable.value);
+  expect(() => approvals.decide("another", request.id, "once")).toThrow();
+  await expect(run(request.id)).rejects.toThrow("pending");
+  approvals.decide(workspace.id, request.id, "once");
+  await expect(run(request.id, "true")).rejects.toThrow();
+  const attempts = await Promise.allSettled([run(request.id), run(request.id)]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  expect(approvals.list(workspace.id)).toEqual([]);
+  await expect(run()).rejects.toThrow();
+  const [timed] = approvals.list(workspace.id);
+  approvals.decide(workspace.id, timed.id, "timed");
+  expect((await run(timed.id)).exitCode).toBe(0);
+  expect((await run(timed.id)).exitCode).toBe(0);
+  await store.save(scope, { ...variable, value: "rotated" });
+  await expect(run(timed.id)).rejects.toThrow();
+  approvals.decide(workspace.id, timed.id, "deny");
+  await expect(run(timed.id)).rejects.toThrow();
+  await expect(run()).rejects.toThrow();
+  const [denied] = approvals.list(workspace.id);
+  approvals.decide(workspace.id, denied.id, "deny");
+  await expect(run(denied.id)).rejects.toThrow();
+  await store.setAccess(scope, [{ name: variable.name, previous: true, askFirst: false }]);
+  expect((await run()).exitCode).toBe(0);
+});
+
+test("access updates are atomic and protected credentials stay proxy-only", async () => {
+  const { scope, store } = await fixture();
+  await store.save(scope, { name: "CONFIG", description: "", value: "demo" });
+  await store.save(scope, {
+    name: "TOKEN",
+    description: "",
+    value: "fixture",
+    proxyUrl: "https://example.com/api",
+  });
+  await expect(
+    store.setAccess(
+      scope,
+      ["CONFIG", "TOKEN"].map((name) => ({ name, previous: false, askFirst: true })),
+    ),
+  ).rejects.toThrow();
+  expect((await store.read(scope)).find((v) => v.name === "CONFIG")?.askFirst).toBeUndefined();
 });

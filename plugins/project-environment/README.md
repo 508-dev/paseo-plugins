@@ -38,6 +38,16 @@ Git worktrees of the same repository inherit the same project defaults. To overr
 
 <img src="docs/qa/workspace-override-compact.png" alt="A saved workspace override in the compact Variables panel" width="390">
 
+## Agent access
+
+In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.
+
+- **Automatic** lets commands receive the value immediately.
+- **Ask first** creates a request in the workspace Environment panel. Check the directory, command, request ID and all variable names. Choose **Allow once**, **Allow for 10 minutes** or **Deny**. Ask the agent to retry with its approval ID. Approval alone never launches the command. You can revoke an unused or timed approval from the panel.
+- **Protected** uses the IronProxy routes below. Commands cannot receive the value through the plugin.
+
+Requests and grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
+
 ## Protect a credential with IronProxy
 
 In the all-workspaces Variables catalogue, open the credential’s actions menu and choose **Protect**. The workspace Environment panel also offers **Protect**. Pick a preset or select an HTTP method and enter one exact public HTTPS endpoint. GET, POST, PUT, PATCH and DELETE are available for the first request. Agents must explicitly select the default operation by ID when it writes. The endpoint must accept an Authorization bearer token and must keep credentials out of its responses. Agent discovery includes the name, description, approved route and a hint to call `project_environment_request` with the name. Other requests and ordinary variables keep their existing behavior.

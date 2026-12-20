@@ -17,8 +17,12 @@ const storedProxyVariable = variableMetadata
   .extend({ proxyUrl: proxyRoute, proxyValue: variableInput.shape.value })
   .strict()
   .transform(({ proxyValue, ...metadata }) => ({ ...metadata, value: proxyValue }));
+const storedAskVariable = variableMetadata
+  .extend({ askFirst: z.literal(true), approvalValue: variableInput.shape.value })
+  .strict()
+  .transform(({ approvalValue, ...metadata }) => ({ ...metadata, value: approvalValue }));
 const documentSchema = z.object({
-  variables: z.array(z.union([storedProxyVariable, variableInput])).max(256),
+  variables: z.array(z.union([storedProxyVariable, storedAskVariable, variableInput])).max(256),
 });
 const metadataDocumentSchema = z.object({
   directory: z.string().optional(),
@@ -266,6 +270,21 @@ export class EnvironmentStore {
     });
   }
 
+  async setAccess(
+    scope: StorageScope,
+    changes: { name: string; askFirst: boolean; previous: boolean }[],
+  ) {
+    return this.change(scope, (variables) => {
+      for (const change of changes) {
+        const entry = variables.find((v) => v.name === change.name);
+        if (!entry || entry.proxyUrl || Boolean(entry.askFirst) !== change.previous)
+          throw new Error("Variables changed. Refresh first.");
+        entry.askFirst = change.askFirst;
+      }
+      return variables;
+    });
+  }
+
   async remove(scope: StorageScope, name: string): Promise<void> {
     return this.change(scope, (variables) => variables.filter((entry) => entry.name !== name));
   }
@@ -309,7 +328,11 @@ export class EnvironmentStore {
 
   private write(scope: StorageKey & { cwd?: string }, variables: Variable[]) {
     const records = variables.map(({ value, ...metadata }) =>
-      metadata.proxyUrl ? { ...metadata, proxyValue: value } : { ...metadata, value },
+      metadata.proxyUrl
+        ? { ...metadata, proxyValue: value }
+        : metadata.askFirst
+          ? { ...metadata, approvalValue: value }
+          : { ...metadata, value },
     );
     return privateWrite(this.file(scope), { directory: scope.cwd, variables: records });
   }

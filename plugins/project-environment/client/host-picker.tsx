@@ -74,6 +74,13 @@ function HostDialog({
   const read = useRpc(readVariableValue);
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState<"idle" | "pending" | "copied" | "failed">("idle");
+  useEffect(() => {
+    setSelected((current) =>
+      current.some((name) => !names.includes(name))
+        ? current.filter((name) => names.includes(name))
+        : current,
+    );
+  }, [names]);
   const active = useRef(true);
   useEffect(() => {
     active.current = true;

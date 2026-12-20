@@ -44,11 +44,13 @@ export class EnvironmentEditor {
     existingNames: string[] = [],
     proxyUrl?: string,
     proxyMethod?: VariableInput["proxyMethod"],
+    askFirst?: boolean,
   ) {
     if (this.state.status === "pending") return;
     const result = variableInput.safeParse({
       ...this.state,
       proxyUrl,
+      ...(askFirst ? { askFirst: true } : {}),
       proxyMethod: proxyUrl ? proxyMethod : undefined,
     });
     if (!result.success) {

@@ -94,7 +94,8 @@ export async function buildVariableCatalogue({
           const variables = await store.readWorkspace(scope);
           localVariables.set(
             directory,
-            variables.map(({ name, description, proxyUrl, proxyMethod, requests }) => ({
+            variables.map(({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+              askFirst,
               name,
               description,
               proxyUrl,

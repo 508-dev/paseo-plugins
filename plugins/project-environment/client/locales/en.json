@@ -10,7 +10,7 @@
   "transferHint": "Selected names and values go to your clipboard in plain text. Clipboard history may retain them. Protected variables are excluded.",
   "copyAssignments": "Copy selected as NAME=value",
   "pasteOnHost": "Copied. On the destination host, choose the scope, then Add variable → Paste variables. Review any overwrites before saving.",
-  "transferFailed": "Copy failed. Check access and select single-line values totaling up to 64 KiB.",
+  "transferFailed": "Copy failed. Check access and use single-line values. The full assignment text must fit in 65,536 characters.",
   "proxyChecking": "Checking host…",
   "proxyUnavailable": "Status unavailable",
   "proxyVerified": "Binary verified",

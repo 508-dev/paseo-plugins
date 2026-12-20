@@ -10,7 +10,7 @@
   "transferHint": "选中的名称和值将以明文复制，可能保留在剪贴板历史中。受保护的变量除外。",
   "copyAssignments": "按名称=值复制",
   "pasteOnHost": "已复制。在目标主机上选择作用域，然后选择添加变量 → 粘贴变量。保存前请检查覆盖项。",
-  "transferFailed": "复制失败。请检查权限并选择总计不超过 64 KiB 的单行值。",
+  "transferFailed": "复制失败。请检查权限并使用单行值。包括名称和分隔符在内的完整文本不能超过 65,536 个字符。",
   "proxyChecking": "正在检查主机…",
   "proxyUnavailable": "无法获取状态",
   "proxyVerified": "二进制文件已验证",

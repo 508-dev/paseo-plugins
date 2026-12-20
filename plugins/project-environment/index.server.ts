@@ -3,6 +3,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   configureProxy,
+  setAccess,
+  commandApprovals,
+  decideApproval,
   proposedRequests,
   watchProposals,
   proxyStatus,
@@ -131,6 +134,27 @@ export default function contribute(server: PluginServerContext) {
       ),
     };
   });
+  server.handle(commandApprovals, async ({ workspaceId }, { paseo }) => {
+    await start();
+    if (broker.approvals.empty) return { entries: [] };
+    const scope = await workspaceScope(await resolveProject(paseo, workspaceId));
+    return { entries: broker.approvals.list(scope.id) };
+  });
+  server.handle(decideApproval, async ({ workspaceId, id, decision }, { paseo }) => {
+    await start();
+    const scope = await workspaceScope(await resolveProject(paseo, workspaceId));
+    broker.approvals.decide(scope.id, id, decision);
+    return {};
+  });
+  server.handle(setAccess, async ({ workspaceId, scope, changes }, { paseo }) => {
+    await start();
+    const project = await resolveProject(paseo, workspaceId);
+    await broker.store.setAccess(
+      scope === "workspace" ? await workspaceScope(project) : project,
+      changes,
+    );
+    return {};
+  });
   server.handle(listVariables, async ({ workspaceId }, { paseo }) => {
     await start();
     const project = await resolveProject(paseo, workspaceId);
@@ -140,15 +164,19 @@ export default function contribute(server: PluginServerContext) {
     ]);
     return {
       scopeId: project.id,
-      variables: variables.map(({ name, description, proxyUrl, proxyMethod, requests }) => ({
-        name,
-        description,
-        proxyUrl,
-        proxyMethod,
-        requests,
-      })),
+      variables: variables.map(
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+          askFirst,
+          name,
+          description,
+          proxyUrl,
+          proxyMethod,
+          requests,
+        }),
+      ),
       workspaceVariables: workspaceVariables.map(
-        ({ name, description, proxyUrl, proxyMethod, requests }) => ({
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+          askFirst,
           name,
           description,
           proxyUrl,
