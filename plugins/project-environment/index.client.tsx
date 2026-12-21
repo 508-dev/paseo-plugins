@@ -1,3 +1,5 @@
+import { ChatApproval } from "./client/access";
+import { approvalItem, transformApproval } from "./client/approval-timeline";
 import { messages } from "./client/messages";
 import type {
   PluginClientContext,
@@ -18,6 +20,17 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  client.addTimelineRenderer({
+    kind: "environment-approval",
+    version: 1,
+    schema: approvalItem,
+    Component: ChatApproval,
+  });
+  client.addTimelineTransformer({
+    id: "environment-approval",
+    query: { itemType: "tool_call" },
+    transform: transformApproval,
+  });
   const catalogueSearches = new Map<string, string>();
 
   function CatalogueScreen(props: PluginScreenProps) {

@@ -137,7 +137,11 @@ export class CommandApprovals {
       },
     });
     throw new ApprovalError(
-      `Ask the user to review request ${id.slice(0, 8)} in the workspace Environment panel. After approval, retry the identical command and variables with approvalId ${id}. Do not retry automatically.`,
+      JSON.stringify({
+        kind: "environment.approval",
+        approvalId: id,
+        message: `Ask the user to review request ${id.slice(0, 8)} in this chat or the workspace Environment panel. After they confirm approval, retry the identical command and variables with the returned approvalId. Do not retry automatically.`,
+      }),
     );
   }
 }

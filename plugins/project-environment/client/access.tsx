@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useAgent, useRpc, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Modal, Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
@@ -51,13 +51,39 @@ function useStyles(theme: PluginTheme) {
   );
 }
 
-export function ApprovalQueue({ theme, workspaceId, hostId }: Context & { hostId: string }) {
+export function ChatApproval({
+  agentId,
+  theme,
+  host,
+  item,
+}: PluginTimelineItemProps<{ approvalId: string }>) {
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  if (!workspaceId) return null;
+  return (
+    <ApprovalQueue
+      theme={theme}
+      hostId={host.id}
+      workspaceId={workspaceId}
+      approvalId={item.data.approvalId}
+    />
+  );
+}
+
+export function ApprovalQueue({
+  theme,
+  workspaceId,
+  hostId,
+  approvalId,
+}: Context & { hostId: string; approvalId?: string }) {
   const read = useRpc(commandApprovals);
   const cache = useQueryClient();
   const query = useQuery({
     queryKey: ["environment-approvals", hostId, workspaceId],
     queryFn: () => read({ workspaceId }),
-    refetchInterval: 4000,
+    refetchInterval: ({ state }) =>
+      approvalId && state.data && !state.data.entries.some((entry) => entry.id === approvalId)
+        ? false
+        : 4000,
     gcTime: 0,
     retry: false,
   });
@@ -72,10 +98,19 @@ export function ApprovalQueue({ theme, workspaceId, hostId }: Context & { hostId
   }, [refetch, cache, hostId, workspaceId]);
   if (query.isError)
     return <Text style={styles.error}>Could not check command approvals. Retrying…</Text>;
-  if (!query.data?.entries.length) return null;
+  const entries = query.data?.entries.filter((entry) => !approvalId || entry.id === approvalId);
+  if (!entries?.length) {
+    if (!approvalId) return null;
+    return (
+      <Text style={styles.detail}>
+        Environment · Request {approvalId.slice(0, 8)} ·{" "}
+        {query.isPending ? "Checking access…" : "No longer active"}
+      </Text>
+    );
+  }
   return (
     <View style={styles.group}>
-      {query.data.entries.map((request) => (
+      {entries.map((request) => (
         <ApprovalCard key={request.id} {...{ theme, workspaceId, request }} refresh={refresh} />
       ))}
     </View>
@@ -134,7 +169,7 @@ function ApprovalCard({
     <View style={styles.card}>
       <Text style={styles.title}>
         {waiting
-          ? "Allow this command?"
+          ? "Allow this command to use environment variables?"
           : request.state === "once"
             ? "Allowed once"
             : "Allowed for 10 minutes"}
@@ -146,6 +181,7 @@ function ApprovalCard({
       <Text style={styles.title}>{request.names.join(", ")}</Text>
       {!selecting && (
         <Text style={styles.detail}>
+          {!waiting && "Tell the agent to retry the command. "}
           {request.remembered
             ? `Always allowed in this workspace: ${request.remembered.join(", ")}. Change this in Agent access. Revoking the retry only cancels this command’s grant.`
             : "The command receives these values and can send them over the network. Approval applies to this exact command on retry."}

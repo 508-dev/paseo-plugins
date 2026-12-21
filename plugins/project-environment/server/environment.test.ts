@@ -1,3 +1,4 @@
+import { transformApproval } from "../client/approval-timeline";
 import { repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -351,6 +352,29 @@ test("the same MCP client uses an updated API key without reopening its agent", 
   const workspaceKey = (await workspaceScope(scope)).id;
   const [approval] = broker.approvals.list(workspaceKey);
   expect(JSON.stringify(blocked.content)).toContain(approval.id);
+  const item = {
+    type: "tool_call" as const,
+    callId: "run",
+    name: "project_environment.project_environment_run",
+    status: "failed" as const,
+    detail: { type: "unknown" as const, input: gated, output: blocked },
+    error: null,
+  };
+  const card = transformApproval({ phase: "complete", item });
+  expect(card).toEqual({
+    items: [
+      {
+        type: "plugin",
+        kind: "environment-approval",
+        version: 1,
+        data: { approvalId: approval.id },
+      },
+    ],
+  });
+  expect(transformApproval({ phase: "streaming", item })).toBeUndefined();
+  expect(
+    transformApproval({ phase: "complete", item: { ...item, name: "another_tool" } }),
+  ).toBeUndefined();
   broker.approvals.decide(workspaceKey, approval.id, "once");
   const retry = {
     name: "project_environment_run",
@@ -1056,4 +1080,35 @@ test("persistent approval rejects a stale selection and never follows a deleted 
   await store.configureProxy(scope, "TOKEN", null, "https://example.com/api");
   await expect(approvals.always(store, scope, pending, ["TOKEN"])).rejects.toThrow();
   await expect(store.readValue(scope, "TOKEN")).rejects.toThrow("IronProxy");
+});
+
+test("chat approvals accept only typed request references from environment tool results", () => {
+  const approvalId = "cc820808-607d-4456-9324-7870d3017c24";
+  const text = JSON.stringify({ kind: "environment.approval", approvalId });
+  const transform = (output: unknown, error: unknown = null) =>
+    transformApproval({
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "run",
+        name: "mcp__project_environment__project_environment_run",
+        status: "failed",
+        error,
+        detail: { type: "unknown", input: { approvalId }, output },
+      },
+    });
+  for (const output of [text, [{ type: "text", text }], { content: [{ type: "text", text }] }]) {
+    expect(transform(output)?.items[0].data).toEqual({ approvalId });
+  }
+  expect(transform(null, { message: text })?.items[0].data).toEqual({ approvalId });
+  for (const other of [
+    null,
+    approvalId,
+    JSON.stringify({ approvalId }),
+    JSON.stringify({ output: text }),
+    text.replace(approvalId, "bad"),
+    "Denied",
+  ]) {
+    expect(transform(other)).toBeUndefined();
+  }
 });

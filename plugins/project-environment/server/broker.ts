@@ -132,7 +132,7 @@ export class EnvironmentBroker {
                       description,
                       mode: "ask-first",
                       usage:
-                        "Use project_environment_run. Ask the user to approve in Environment and retry with the returned approvalId.",
+                        "Use project_environment_run. Ask the user to approve in chat or Environment and retry with the returned approvalId.",
                     }
                   : { name, description },
           );
