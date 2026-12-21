@@ -357,9 +357,10 @@ function ScopedEnvironment({
       <View style={styles.section}>
         <View style={styles.toolbar}>
           <Text style={styles.subtitle}>{t("savedVariables")}</Text>
-          {savedVariables && (
+          {savedVariables && data && (
             <AccessSettings
               {...{ theme, workspaceId, scope }}
+              allowedDefaults={data.allowedDefaults}
               variables={savedVariables}
               refresh={invalidate}
             />

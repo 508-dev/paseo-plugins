@@ -1,10 +1,16 @@
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, Pressable } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Modal, Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { commandApprovals, decideApproval, setAccess, type Approval } from "../shared/environment";
+import {
+  commandApprovals,
+  decideApproval,
+  revokeDefaultAccess,
+  setAccess,
+  type Approval,
+} from "../shared/environment";
 import { ActionButton } from "./action-button";
 
 type Context = { workspaceId: string; theme: PluginTheme };
@@ -47,6 +53,7 @@ function useStyles(theme: PluginTheme) {
 
 export function ApprovalQueue({ theme, workspaceId, hostId }: Context & { hostId: string }) {
   const read = useRpc(commandApprovals);
+  const cache = useQueryClient();
   const query = useQuery({
     queryKey: ["environment-approvals", hostId, workspaceId],
     queryFn: () => read({ workspaceId }),
@@ -55,17 +62,21 @@ export function ApprovalQueue({ theme, workspaceId, hostId }: Context & { hostId
     retry: false,
   });
   const styles = useStyles(theme);
+  const { refetch } = query;
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      refetch(),
+      cache.invalidateQueries({ queryKey: ["project-environment", hostId, workspaceId] }),
+      cache.invalidateQueries({ queryKey: ["project-environment-catalogue", hostId] }),
+    ]);
+  }, [refetch, cache, hostId, workspaceId]);
   if (query.isError)
     return <Text style={styles.error}>Could not check command approvals. Retrying…</Text>;
   if (!query.data?.entries.length) return null;
   return (
     <View style={styles.group}>
       {query.data.entries.map((request) => (
-        <ApprovalCard
-          key={request.id}
-          {...{ theme, workspaceId, request }}
-          refresh={query.refetch}
-        />
+        <ApprovalCard key={request.id} {...{ theme, workspaceId, request }} refresh={refresh} />
       ))}
     </View>
   );
@@ -79,14 +90,31 @@ function ApprovalCard({
 }: Context & { request: Approval; refresh(): Promise<unknown> }) {
   const styles = useStyles(theme);
   const decide = useRpc(decideApproval);
+  const [choosing, setChoosing] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const choose = useCallback(() => {
+    setChoosing(true);
+    setSelected([]);
+  }, []);
+  const cancel = useCallback(() => setChoosing(false), []);
+  const select = useCallback(
+    (name: string, checked: boolean) =>
+      setSelected((prev) => (checked ? [...prev, name] : prev.filter((n) => n !== name))),
+    [],
+  );
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const act = useCallback(
-    async (decision: "once" | "timed" | "deny") => {
+    async (decision: "once" | "timed" | "deny" | "always") => {
       setPending(true);
       setFailed(false);
       try {
-        await decide({ workspaceId, id: request.id, decision });
+        await decide({
+          workspaceId,
+          id: request.id,
+          decision,
+          names: decision === "always" ? selected : undefined,
+        });
       } catch {
         setFailed(true);
       } finally {
@@ -94,12 +122,14 @@ function ApprovalCard({
         setPending(false);
       }
     },
-    [decide, workspaceId, request.id, refresh],
+    [decide, workspaceId, request.id, refresh, selected],
   );
+  const always = useCallback(() => void act("always"), [act]);
   const once = useCallback(() => void act("once"), [act]);
   const timed = useCallback(() => void act("timed"), [act]);
   const deny = useCallback(() => void act("deny"), [act]);
   const waiting = request.state === "pending";
+  const selecting = waiting && choosing;
   return (
     <View style={styles.card}>
       <Text style={styles.title}>
@@ -114,10 +144,13 @@ function ApprovalCard({
         {request.command}
       </Text>
       <Text style={styles.title}>{request.names.join(", ")}</Text>
-      <Text style={styles.detail}>
-        The command receives these values and can send them over the network. Approval applies to
-        this exact command on retry.
-      </Text>
+      {!selecting && (
+        <Text style={styles.detail}>
+          {request.remembered
+            ? `Always allowed in this workspace: ${request.remembered.join(", ")}. Change this in Agent access. Revoking the retry only cancels this command’s grant.`
+            : "The command receives these values and can send them over the network. Approval applies to this exact command on retry."}
+        </Text>
+      )}
       <Text style={styles.detail}>
         Request {request.id.slice(0, 8)} · Expires{" "}
         {new Date(request.expiresAt).toLocaleTimeString()}
@@ -127,31 +160,71 @@ function ApprovalCard({
           Could not confirm this decision. Check the request and retry.
         </Text>
       )}
-      <View style={styles.actions}>
-        {waiting && (
-          <>
-            <ActionButton
+      {selecting ? (
+        <View style={styles.group}>
+          <Text style={styles.title}>Always allow in this workspace</Text>
+          <Text style={styles.detail}>
+            Future commands can read the selected raw values without asking, including after
+            rotation. Other workspaces keep their settings. This command gets one retry with all
+            listed variables.
+          </Text>
+          {request.eligible.map((name) => (
+            <AccessRow
+              key={name}
               theme={theme}
-              label="Allow once"
+              name={name}
+              checked={selected.includes(name)}
+              toggle={select}
+              disabled={pending}
+              choosing
+            />
+          ))}
+          <View style={styles.actions}>
+            <ActionButton
+              label="Always allow selected"
               variant="primary"
-              disabled={pending}
-              onPress={once}
-            />
-            <ActionButton
               theme={theme}
-              label="Allow for 10 minutes"
-              disabled={pending}
-              onPress={timed}
+              onPress={always}
+              disabled={!selected.length || pending}
             />
-          </>
-        )}
-        <ActionButton
-          theme={theme}
-          label={waiting ? "Deny" : "Revoke"}
-          disabled={pending}
-          onPress={deny}
-        />
-      </View>
+            <ActionButton label="Cancel" theme={theme} onPress={cancel} disabled={pending} />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.actions}>
+          {waiting && (
+            <>
+              <ActionButton
+                theme={theme}
+                label="Allow once"
+                variant="primary"
+                disabled={pending}
+                onPress={once}
+              />
+              <ActionButton
+                theme={theme}
+                label="Allow for 10 minutes"
+                disabled={pending}
+                onPress={timed}
+              />
+              {request.eligible.length > 0 && (
+                <ActionButton
+                  label="Always allow…"
+                  theme={theme}
+                  onPress={choose}
+                  disabled={pending}
+                />
+              )}
+            </>
+          )}
+          <ActionButton
+            theme={theme}
+            label={waiting ? "Deny" : request.remembered ? "Revoke retry" : "Revoke"}
+            disabled={pending}
+            onPress={deny}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -161,8 +234,14 @@ export function AccessSettings({
   workspaceId,
   scope,
   variables,
+  allowedDefaults,
   refresh,
-}: Context & { scope: "workspace" | "project"; variables: Choice[]; refresh(): Promise<void> }) {
+}: Context & {
+  scope: "workspace" | "project";
+  variables: Choice[];
+  allowedDefaults: string[];
+  refresh(): Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const show = useCallback(() => setOpen(true), []);
   const [changes, setChanges] = useState<Record<string, boolean>>({});
@@ -219,7 +298,23 @@ export function AccessSettings({
       setPending(false);
     }
   }, [workspaceId, scope, apply, updates, changes, refresh]);
-  if (!editable.length) return null;
+  const revoke = useRpc(revokeDefaultAccess);
+  const reset = useCallback(
+    async (name: string) => {
+      setPending(true);
+      setFailed(false);
+      try {
+        await revoke({ workspaceId, name });
+        await refresh();
+      } catch {
+        setFailed(true);
+      } finally {
+        setPending(false);
+      }
+    },
+    [revoke, workspaceId, refresh],
+  );
+  if (!editable.length && !allowedDefaults.length) return null;
   return (
     <>
       <ActionButton theme={theme} label="Agent access" onPress={show} />
@@ -232,47 +327,94 @@ export function AccessSettings({
           onOpenChange={dismiss}
         >
           <Modal.Content>
-            <Text style={styles.detail}>
-              Checked variables require approval before a command can use them. Unchecked variables
-              are automatic. Protected credentials use their approved routes.
-            </Text>
-            <View style={styles.actions}>
-              <ActionButton label="Ask for all" theme={theme} onPress={ask} disabled={pending} />
-              <ActionButton
-                label="Automatic for all"
-                theme={theme}
-                onPress={automatic}
-                disabled={pending}
-              />
-            </View>
-            <View>
-              {editable.map((v) => (
-                <AccessRow
-                  key={v.name}
+            {allowedDefaults.length > 0 && (
+              <View style={styles.group}>
+                <Text style={styles.title}>Always allowed · Inherited defaults</Text>
+                <Text style={styles.detail}>
+                  These project values are automatic in this workspace when there is no local
+                  override.
+                </Text>
+                {allowedDefaults.map((name) => (
+                  <InheritedRow key={name} {...{ name, theme, reset, pending }} />
+                ))}
+              </View>
+            )}
+            {editable.length > 0 && (
+              <>
+                {allowedDefaults.length > 0 && (
+                  <Text style={styles.title}>
+                    {scope === "project" ? "Project-wide settings" : "Workspace variables"}
+                  </Text>
+                )}
+                <Text style={styles.detail}>
+                  Checked variables require approval before a command can use them. Unchecked
+                  variables are automatic. Protected credentials use their approved routes.
+                </Text>
+                <View style={styles.actions}>
+                  <ActionButton
+                    label="Ask for all"
+                    theme={theme}
+                    onPress={ask}
+                    disabled={pending}
+                  />
+                  <ActionButton
+                    label="Automatic for all"
+                    theme={theme}
+                    onPress={automatic}
+                    disabled={pending}
+                  />
+                </View>
+                <View>
+                  {editable.map((v) => (
+                    <AccessRow
+                      key={v.name}
+                      theme={theme}
+                      name={v.name}
+                      checked={changes[v.name] ?? Boolean(v.askFirst)}
+                      toggle={toggle}
+                      disabled={pending}
+                    />
+                  ))}
+                </View>
+
+                <ActionButton
+                  label={pending ? "Saving…" : "Save access"}
+                  variant="primary"
                   theme={theme}
-                  name={v.name}
-                  checked={changes[v.name] ?? Boolean(v.askFirst)}
-                  toggle={toggle}
-                  disabled={pending}
+                  disabled={pending || !updates.length}
+                  onPress={save}
                 />
-              ))}
-            </View>
+              </>
+            )}
             {failed && (
               <Text style={styles.error}>
                 Could not save access. Review the current settings and retry.
               </Text>
             )}
-            <ActionButton
-              label={pending ? "Saving…" : "Save access"}
-              variant="primary"
-              theme={theme}
-              disabled={pending || !updates.length}
-              onPress={save}
-            />
           </Modal.Content>
         </Modal>
       )}
     </>
+  );
+}
+function InheritedRow({
+  name,
+  theme,
+  reset,
+  pending,
+}: {
+  name: string;
+  theme: PluginTheme;
+  reset(name: string): void;
+  pending: boolean;
+}) {
+  const styles = useStyles(theme);
+  const revoke = useCallback(() => reset(name), [name, reset]);
+  return (
+    <View style={styles.row}>
+      <Text style={styles.name}>{name}</Text>
+      <ActionButton theme={theme} label="Restore Ask first" disabled={pending} onPress={revoke} />
+    </View>
   );
 }
 function AccessRow({
@@ -280,12 +422,14 @@ function AccessRow({
   name,
   checked,
   toggle,
+  choosing = false,
   disabled,
 }: {
   theme: PluginTheme;
   name: string;
   checked: boolean;
   toggle(name: string, value: boolean): void;
+  choosing?: boolean;
   disabled: boolean;
 }) {
   const styles = useStyles(theme);
@@ -305,7 +449,9 @@ function AccessRow({
         size={18}
       />
       <Text style={styles.name}>{name}</Text>
-      <Text style={styles.detail}>{checked ? "Ask first" : "Automatic"}</Text>
+      <Text style={styles.detail}>
+        {choosing ? (checked ? "Always allow" : "Ask first") : checked ? "Ask first" : "Automatic"}
+      </Text>
     </Pressable>
   );
 }

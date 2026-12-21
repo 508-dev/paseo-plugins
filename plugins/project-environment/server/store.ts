@@ -8,6 +8,7 @@ import {
   type CopyStatus,
   proxyRoute,
   variableInput,
+  variableName,
   variableMetadata,
 } from "../shared/environment";
 
@@ -18,10 +19,16 @@ const storedProxyVariable = variableMetadata
   .strict()
   .transform(({ proxyValue, ...metadata }) => ({ ...metadata, value: proxyValue }));
 const storedAskVariable = variableMetadata
-  .extend({ askFirst: z.literal(true), approvalValue: variableInput.shape.value })
+  .extend({
+    askFirst: z.literal(true),
+    approvalValue: variableInput.shape.value,
+    accessId: z.string().uuid().optional(),
+  })
   .strict()
   .transform(({ approvalValue, ...metadata }) => ({ ...metadata, value: approvalValue }));
+const exceptions = z.record(variableName, z.string().uuid());
 const documentSchema = z.object({
+  allowedDefaults: exceptions.optional(),
   variables: z.array(z.union([storedProxyVariable, storedAskVariable, variableInput])).max(256),
 });
 const metadataDocumentSchema = z.object({
@@ -33,7 +40,7 @@ export interface StoredProjectMetadata {
   directory: string | null;
   variables: z.infer<typeof variableMetadata>[];
 }
-export type Variable = z.infer<typeof variableInput>;
+export type Variable = z.infer<typeof variableInput> & { accessId?: string };
 export interface ProjectScope {
   id: string;
   cwd: string;
@@ -119,12 +126,17 @@ export class EnvironmentStore {
       : path.join(this.directory, `${scope.id}.json`);
   }
 
-  async read(scope: StorageKey): Promise<Variable[]> {
+  private async document(
+    scope: StorageKey,
+  ): Promise<{ variables: Variable[]; allowedDefaults: Record<string, string> }> {
     const data = await readJson(this.file(scope));
-    if (data === null) return [];
+    if (data === null) return { variables: [], allowedDefaults: {} };
     const result = documentSchema.safeParse(data);
     if (!result.success) throw new Error("Project environment storage is invalid");
-    return result.data.variables;
+    return { variables: result.data.variables, allowedDefaults: result.data.allowedDefaults ?? {} };
+  }
+  async read(scope: StorageKey): Promise<Variable[]> {
+    return (await this.document(scope)).variables;
   }
 
   async readWorkspace(project: ProjectScope) {
@@ -132,17 +144,67 @@ export class EnvironmentStore {
     return this.read(scope);
   }
 
+  async accessSnapshot(project: ProjectScope) {
+    const workspace = await workspaceScope(project);
+    const [defaults, local] = await Promise.all([this.read(project), this.document(workspace)]);
+    const allowedDefaults: Record<string, string> = {};
+    const effective = new Map<string, Variable>();
+    for (const v of defaults) {
+      if (v.askFirst && !v.proxyUrl && v.accessId && local.allowedDefaults[v.name] === v.accessId) {
+        allowedDefaults[v.name] = v.accessId;
+        effective.set(v.name, { ...v, askFirst: false });
+      } else effective.set(v.name, v);
+    }
+    for (const v of local.variables) effective.set(v.name, v);
+    return { workspace, defaults, overrides: local.variables, allowedDefaults, effective };
+  }
+
   async readEffective(project: ProjectScope) {
-    const [defaults, overrides] = await Promise.all([
-      this.read(project),
-      this.readWorkspace(project),
-    ]);
-    const values = new Map(defaults.map((variable) => [variable.name, variable]));
-    for (const variable of overrides) values.set(variable.name, variable);
+    const { defaults, overrides, effective } = await this.accessSnapshot(project);
     return {
-      variables: [...values.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
+      variables: [...effective.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
       secrets: [...defaults, ...overrides].map(({ value }) => value),
     };
+  }
+
+  async allowAlways(
+    project: ProjectScope,
+    names: string[],
+    validate: (effective: Map<string, Variable>) => void,
+  ) {
+    return this.enqueue(async () => {
+      const { workspace, defaults, overrides, allowedDefaults, effective } =
+        await this.accessSnapshot(project);
+      validate(effective);
+      let assignIds = false;
+      for (const name of names) {
+        const variable = effective.get(name);
+        if (!variable?.askFirst || variable.proxyUrl) throw new Error("Access changed");
+        if (overrides.includes(variable)) {
+          variable.askFirst = false;
+          delete variable.accessId;
+        } else {
+          // Legacy ask-first records need a stable identity before an exception can refer to them.
+          if (!variable.accessId) {
+            variable.accessId = randomUUID();
+            assignIds = true;
+          }
+          allowedDefaults[name] = variable.accessId;
+          effective.set(name, { ...variable, askFirst: false });
+        }
+      }
+      if (assignIds) await this.write(project, defaults);
+      await this.write(workspace, overrides, allowedDefaults);
+      return effective;
+    });
+  }
+
+  async revokeDefault(project: ProjectScope, name: string) {
+    return this.enqueue(async () => {
+      const { workspace, overrides, allowedDefaults } = await this.accessSnapshot(project);
+      delete allowedDefaults[name];
+      await this.write(workspace, overrides, allowedDefaults);
+    });
   }
 
   async readValue(scope: StorageKey, name: string): Promise<string> {
@@ -264,6 +326,7 @@ export class EnvironmentStore {
       )
         throw new Error("Credential changed. Refresh and retry.");
       entry.requests = url && requests.length ? requests : undefined;
+      delete entry.accessId;
       entry.proxyUrl = url ?? undefined;
       entry.proxyMethod = url && method !== "GET" ? method : undefined;
       await this.write({ ...scope, cwd: directory }, variables);
@@ -279,6 +342,7 @@ export class EnvironmentStore {
         const entry = variables.find((v) => v.name === change.name);
         if (!entry || entry.proxyUrl || Boolean(entry.askFirst) !== change.previous)
           throw new Error("Variables changed. Refresh first.");
+        delete entry.accessId;
         entry.askFirst = change.askFirst;
       }
       return variables;
@@ -299,6 +363,7 @@ export class EnvironmentStore {
     return this.enqueue(async () => {
       const variable = (await this.read(source)).find((entry) => entry.name === name);
       if (!variable) return "missing";
+      delete variable.accessId;
       const variables = await this.read(destination);
       const existing = variables.findIndex((entry) => entry.name === name);
       if (existing !== -1) {
@@ -326,15 +391,25 @@ export class EnvironmentStore {
     });
   }
 
-  private write(scope: StorageKey & { cwd?: string }, variables: Variable[]) {
+  private async write(
+    scope: StorageKey & { cwd?: string },
+    variables: Variable[],
+    allowedDefaults?: Record<string, string>,
+  ) {
+    if (scope.projectScopeId && !allowedDefaults)
+      allowedDefaults = (await this.document(scope)).allowedDefaults;
     const records = variables.map(({ value, ...metadata }) =>
       metadata.proxyUrl
         ? { ...metadata, proxyValue: value }
         : metadata.askFirst
-          ? { ...metadata, approvalValue: value }
+          ? { ...metadata, accessId: metadata.accessId ?? randomUUID(), approvalValue: value }
           : { ...metadata, value },
     );
-    return privateWrite(this.file(scope), { directory: scope.cwd, variables: records });
+    return privateWrite(this.file(scope), {
+      directory: scope.cwd,
+      variables: records,
+      allowedDefaults,
+    });
   }
 
   private enqueue<T>(operation: () => Promise<T>) {

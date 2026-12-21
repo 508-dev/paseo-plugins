@@ -46,7 +46,11 @@ In the workspace Environment panel, choose **Agent access** beside Saved variabl
 - **Ask first** creates a request in the workspace Environment panel. Check the directory, command, request ID and all variable names. Choose **Allow once**, **Allow for 10 minutes** or **Deny**. Ask the agent to retry with its approval ID. Approval alone never launches the command. You can revoke an unused or timed approval from the panel.
 - **Protected** uses the IronProxy routes below. Commands cannot receive the value through the plugin.
 
-Requests and grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
+Choose **Always allow…** on a pending command to select individual Ask first variables. Confirm with **Always allow selected**. The original command gets one retry with all requested variables. Future commands in this workspace can read the selected values without approval, including after rotation. Inherited values continue to follow the project. A workspace override takes precedence. Protected credentials are excluded.
+
+In **Agent access**, choose **Restore Ask first** for an inherited exception, or check a local variable and save. Revoking a command retry only cancels that retry. Persistent permissions survive plugin reloads.
+
+Pending requests and temporary grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
 
 ## Protect a credential with IronProxy
 

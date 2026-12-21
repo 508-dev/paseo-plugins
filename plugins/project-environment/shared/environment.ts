@@ -70,6 +70,8 @@ const approval = z.object({
   command: z.string(),
   cwd: z.string(),
   names: z.array(variableName),
+  eligible: z.array(variableName),
+  remembered: z.array(variableName).optional(),
   state: z.enum(["pending", "once", "timed"]),
   expiresAt: z.number(),
 });
@@ -83,8 +85,14 @@ export const decideApproval = defineRpc({
   name: "environment.decide",
   input: workspaceInput.extend({
     id: z.string().uuid(),
-    decision: z.enum(["once", "timed", "deny"]),
+    decision: z.enum(["once", "timed", "deny", "always"]),
+    names: z.array(variableName).min(1).max(256).optional(),
   }),
+  output: z.object({}),
+});
+export const revokeDefaultAccess = defineRpc({
+  name: "environment.revoke-default-access",
+  input: workspaceInput.extend({ name: variableName }),
   output: z.object({}),
 });
 export const setAccess = defineRpc({
@@ -118,6 +126,7 @@ export const listVariables = defineRpc({
     scopeId,
     variables: z.array(variableMetadata),
     workspaceVariables: z.array(variableMetadata),
+    allowedDefaults: z.array(variableName),
   }),
 });
 export const saveVariable = defineRpc({

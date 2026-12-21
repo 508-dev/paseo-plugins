@@ -975,3 +975,85 @@ test("access updates are atomic and protected credentials stay proxy-only", asyn
   ).rejects.toThrow();
   expect((await store.read(scope)).find((v) => v.name === "CONFIG")?.askFirst).toBeUndefined();
 });
+
+test("always allow persists selected names in one worktree and follows project rotation", async () => {
+  const { directory } = await fixture();
+  await execFileAsync("git", ["init", "--initial-branch=main", directory]);
+  await execFileAsync("git", [
+    "-C",
+    directory,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Initial",
+  ]);
+  const sibling = path.join(directory, "sibling");
+  await execFileAsync("git", ["-C", directory, "worktree", "add", "-b", "sibling", sibling]);
+  const project = await projectScope(directory);
+  const other = await projectScope(sibling);
+  const local = await workspaceScope(project);
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const storage = path.join(directory, "data");
+  const store = new EnvironmentStore(storage);
+  const shared = { name: "SHARED", value: "old", description: "", askFirst: true };
+  await store.save(project, shared);
+  await store.save(project, { ...shared, name: "ONCE" });
+  await store.save(project, { ...shared, name: "AUTO", askFirst: false });
+  await store.save(local, { ...shared, name: "LOCAL" });
+  const input = { variables: ["SHARED", "LOCAL", "ONCE", "AUTO"], command: "true" };
+  const run = (approvalId?: string) =>
+    execute({ store, scope: project, approvals, input: { ...input, approvalId } });
+  await expect(run()).rejects.toThrow("approvalId");
+  const [request] = approvals.list(local.id);
+  expect(request.eligible).toEqual(["SHARED", "LOCAL", "ONCE"]);
+  await expect(approvals.always(store, other, request.id, ["SHARED"])).rejects.toThrow();
+  await expect(approvals.always(store, project, request.id, ["AUTO"])).rejects.toThrow();
+  await approvals.always(store, project, request.id, ["SHARED", "LOCAL"]);
+  expect((await run(request.id)).exitCode).toBe(0);
+  await expect(run(request.id)).rejects.toThrow();
+  const reopened = new EnvironmentStore(storage);
+  expect((await reopened.read(local)).map((v) => v.name)).toEqual(["LOCAL"]);
+  expect((await reopened.accessSnapshot(other)).effective.get("SHARED")?.askFirst).toBe(true);
+  await reopened.save(project, { ...shared, value: "new" });
+  const saved = await reopened.accessSnapshot(project);
+  expect(saved.effective.get("SHARED")).toMatchObject({ value: "new", askFirst: false });
+  expect(saved.effective.get("ONCE")?.askFirst).toBe(true);
+  expect(saved.effective.get("LOCAL")?.askFirst).toBe(false);
+  await reopened.save(local, { ...shared, value: "override" });
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(true);
+  await reopened.remove(local, "SHARED");
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(false);
+  await reopened.revokeDefault(project, "SHARED");
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(true);
+});
+
+test("persistent approval rejects a stale selection and never follows a deleted or protected name", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const local = await workspaceScope(scope);
+  const variable = { name: "TOKEN", value: "original", askFirst: true, description: "" };
+  await store.save(scope, variable);
+  const request = async () => {
+    await expect(
+      execute({ store, scope, approvals, input: { variables: ["TOKEN"], command: "true" } }),
+    ).rejects.toThrow("approvalId");
+    return approvals.list(local.id).at(-1)!.id;
+  };
+  const stale = await request();
+  await store.save(scope, { ...variable, value: "rotated" });
+  await expect(approvals.always(store, scope, stale, ["TOKEN"])).rejects.toThrow();
+  await approvals.always(store, scope, await request(), ["TOKEN"]);
+  await store.remove(scope, "TOKEN");
+  await store.save(scope, variable);
+  expect((await store.accessSnapshot(scope)).effective.get("TOKEN")?.askFirst).toBe(true);
+  const pending = await request();
+  await store.configureProxy(scope, "TOKEN", null, "https://example.com/api");
+  await expect(approvals.always(store, scope, pending, ["TOKEN"])).rejects.toThrow();
+  await expect(store.readValue(scope, "TOKEN")).rejects.toThrow("IronProxy");
+});

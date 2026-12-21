@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   configureProxy,
   setAccess,
+  revokeDefaultAccess,
   commandApprovals,
   decideApproval,
   proposedRequests,
@@ -140,10 +141,17 @@ export default function contribute(server: PluginServerContext) {
     const scope = await workspaceScope(await resolveProject(paseo, workspaceId));
     return { entries: broker.approvals.list(scope.id) };
   });
-  server.handle(decideApproval, async ({ workspaceId, id, decision }, { paseo }) => {
+  server.handle(decideApproval, async ({ workspaceId, id, decision, names }, { paseo }) => {
     await start();
-    const scope = await workspaceScope(await resolveProject(paseo, workspaceId));
-    broker.approvals.decide(scope.id, id, decision);
+    const project = await resolveProject(paseo, workspaceId);
+    if (decision === "always")
+      await broker.approvals.always(broker.store, project, id, names ?? []);
+    else broker.approvals.decide((await workspaceScope(project)).id, id, decision);
+    return {};
+  });
+  server.handle(revokeDefaultAccess, async ({ workspaceId, name }, { paseo }) => {
+    await start();
+    await broker.store.revokeDefault(await resolveProject(paseo, workspaceId), name);
     return {};
   });
   server.handle(setAccess, async ({ workspaceId, scope, changes }, { paseo }) => {
@@ -158,12 +166,14 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listVariables, async ({ workspaceId }, { paseo }) => {
     await start();
     const project = await resolveProject(paseo, workspaceId);
-    const [variables, workspaceVariables] = await Promise.all([
-      broker.store.read(project),
-      broker.store.readWorkspace(project),
-    ]);
+    const {
+      defaults: variables,
+      overrides: workspaceVariables,
+      allowedDefaults,
+    } = await broker.store.accessSnapshot(project);
     return {
       scopeId: project.id,
+      allowedDefaults: Object.keys(allowedDefaults),
       variables: variables.map(
         ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
           askFirst,
