@@ -1,0 +1,349 @@
+import { EventEmitter, once } from "node:events";
+import { setInterval, clearInterval } from "node:timers";
+import { randomBytes, randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { variableInput, variableName } from "../shared/environment";
+import type { Decision, Proposal } from "../shared/proposals";
+import {
+  proposalRevision,
+  type ProposalSnapshot,
+  workspaceScope,
+  type EnvironmentStore,
+  type ProjectScope,
+  type Variable,
+} from "./store";
+import { capture } from "./execute";
+
+const source = z.object({
+  name: variableName,
+  description: variableInput.shape.description,
+  publicValue: variableInput.shape.value
+    .optional()
+    .describe("Non-sensitive configuration only. Visible in tool history."),
+  randomBytes: z
+    .number()
+    .int()
+    .min(16)
+    .max(128)
+    .optional()
+    .describe("Generate this many random bytes as base64url inside the broker."),
+});
+const input = z
+  .object({
+    variables: z.array(source.strict()).min(1).max(16),
+    command: z
+      .string()
+      .min(1)
+      .max(4096)
+      .regex(/^[^\p{Cf}\p{Cc}]+$/u)
+      .optional()
+      .describe(
+        "Generate one value from stdout, or a JSON object keyed by variable name for a batch. No secret literals.",
+      ),
+  })
+  .strict();
+
+type Entry = {
+  project: string;
+  workspace: string;
+  metadata: Proposal;
+  values: Map<string, string>;
+  snapshot: ProposalSnapshot;
+  saving: boolean;
+};
+function disposition(
+  existing?: Variable,
+  inherited?: Variable,
+): Proposal["rows"][number]["workspace"] {
+  if (existing?.proxyUrl || (!existing && inherited?.proxyUrl)) return "protected";
+  return existing ? "overwrite" : inherited ? "override" : "new";
+}
+function lookup(list: Variable[], name: string) {
+  return list.find((v) => v.name === name);
+}
+const lifetime = 600000;
+
+export class VariableProposals {
+  private decisions = new EventEmitter();
+  private pending = new Map<string, Entry>();
+  private completed = new Map<
+    string,
+    {
+      workspace: string;
+      project: string;
+      names: string[];
+      scope: Decision["scope"];
+      expiresAt: number;
+    }
+  >();
+  private timer = setInterval(() => this.prune(), 30000);
+  private controller = new AbortController();
+  constructor(private store: EnvironmentStore) {}
+  close() {
+    this.controller.abort();
+    clearInterval(this.timer);
+    this.pending.clear();
+    this.completed.clear();
+  }
+  private prune() {
+    for (const [id, e] of this.pending)
+      if (!e.saving && e.metadata.expiresAt <= Date.now()) this.pending.delete(id);
+    for (const [id, e] of this.completed) if (e.expiresAt <= Date.now()) this.completed.delete(id);
+  }
+  get empty() {
+    this.prune();
+    return !this.pending.size;
+  }
+  async list(project: ProjectScope) {
+    const workspace = await workspaceScope(project);
+    this.prune();
+    return [...this.pending.values()]
+      .filter((e) => e.project === project.id && e.workspace === workspace.id)
+      .map((e) => e.metadata);
+  }
+  private async get(project: ProjectScope, id: string) {
+    const workspace = await workspaceScope(project);
+    this.prune();
+    const e = this.pending.get(id);
+    if (!e || e.saving || e.workspace !== workspace.id || e.project !== project.id)
+      throw new Error("Proposal unavailable");
+    return e;
+  }
+  async reveal(project: ProjectScope, id: string, name: string) {
+    const value = (await this.get(project, id)).values.get(name);
+    if (!value) throw new Error("Proposal unavailable");
+    return { value };
+  }
+  async decide(project: ProjectScope, { id, selected, scope }: Decision) {
+    const entry = await this.get(project, id);
+    if (entry.saving || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
+    entry.saving = true;
+    try {
+      if (selected.length && entry.metadata.command) throw new Error("Generate first");
+      const names = selected.map((v) => v.name);
+      if (new Set(names).size !== names.length) throw new Error("Duplicate selection");
+      const additions = selected.map((v) => {
+        const row = entry.metadata.rows.find((r) => r.name === v.name);
+        if (!row || row[scope] === "protected" || (row[scope] !== "new" && !v.overwrite))
+          throw new Error("Review conflicts first");
+        return {
+          name: v.name,
+          description: v.description,
+          value: v.value ?? entry.values.get(v.name)!,
+          askFirst: v.askFirst,
+        };
+      });
+      if (additions.length)
+        await this.store.saveProposal(
+          project,
+          scope,
+          additions,
+          entry.snapshot,
+          entry.metadata.expiresAt,
+          entry.workspace,
+        );
+      this.pending.delete(id);
+      this.completed.set(id, {
+        project: project.id,
+        workspace: entry.workspace,
+        names,
+        scope,
+        expiresAt: Date.now() + lifetime,
+      });
+      this.decisions.emit(id);
+      if (this.completed.size > 256) this.completed.delete(this.completed.keys().next().value!);
+    } finally {
+      entry.saving = false;
+    }
+  }
+  async generate(project: ProjectScope, id: string) {
+    const entry = await this.get(project, id);
+    if (entry.saving || !entry.metadata.command || this.pending.get(id) !== entry)
+      throw new Error("Generator unavailable");
+    entry.saving = true;
+    const names = new Set(entry.metadata.rows.map((row) => row.name));
+    const values = new Map<string, string>();
+    try {
+      const output = await capture(
+        entry.metadata.cwd,
+        entry.metadata.command,
+        this.controller.signal,
+      );
+      if (names.size === 1)
+        values.set(
+          entry.metadata.rows[0].name,
+          variableInput.shape.value.parse(output.replace(/\r?\n$/, "")),
+        );
+      else {
+        const batch = z.record(variableName, variableInput.shape.value).parse(JSON.parse(output));
+        if (
+          Object.keys(batch).length !== names.size ||
+          [...names].some((name) => !Object.hasOwn(batch, name))
+        )
+          throw new Error("Wrong keys");
+        for (const name of names) values.set(name, batch[name]);
+      }
+
+      if (entry.metadata.expiresAt <= Date.now()) throw new Error("Expired");
+      entry.values = values;
+      delete entry.metadata.command;
+    } catch {
+      // A generator may have side effects. Never replay it after a failed capture.
+      this.pending.delete(id);
+      this.decisions.emit(id);
+      throw new Error("Generator failed. Output withheld. Request a new proposal.");
+    } finally {
+      entry.saving = false;
+    }
+  }
+  async create(project: ProjectScope, data: z.infer<typeof input>, signal: AbortSignal) {
+    const names = new Set(data.variables.map((v) => v.name));
+    if (
+      names.size !== data.variables.length ||
+      data.variables.some(
+        (v) => Number(!!v.randomBytes) + Number(!!v.publicValue) + Number(!!data.command) !== 1,
+      )
+    )
+      throw new Error("Invalid sources");
+    const { workspace, defaults, overrides } = await this.store.accessSnapshot(project);
+    this.prune();
+    if (
+      signal.aborted ||
+      this.pending.size >= 64 ||
+      [...this.pending.values()].filter((e) => e.workspace === workspace.id).length >= 8
+    )
+      throw new Error("Unavailable");
+    const values = new Map<string, string>();
+    if (!data.command)
+      for (const v of data.variables)
+        values.set(v.name, v.publicValue ?? randomBytes(v.randomBytes!).toString("base64url"));
+    const snapshot: ProposalSnapshot = new Map();
+    const rows = data.variables.map(({ name, description }) => {
+      const base = lookup(defaults, name);
+      const local = lookup(overrides, name);
+      snapshot.set(name, { base: proposalRevision(base), local: proposalRevision(local) });
+      return {
+        name,
+        description,
+        project: disposition(base),
+        workspace: disposition(local, base),
+      };
+    });
+    const id = randomUUID();
+    this.pending.set(id, {
+      project: project.id,
+      workspace: workspace.id,
+      metadata: {
+        id,
+        command: data.command,
+        cwd: project.cwd,
+        expiresAt: Date.now() + lifetime,
+        rows,
+      },
+      snapshot,
+      values,
+      saving: false,
+    });
+    return id;
+  }
+  register(mcp: McpServer, project: ProjectScope, lifetimeSignal: AbortSignal) {
+    mcp.registerTool(
+      "project_environment_propose_variable",
+      {
+        description:
+          "Propose variables for owner review. Nothing is saved until approved. Use randomBytes for secrets, publicValue only for public settings, or one generator command for the entire batch. Commands require separate user approval to run on the host, without saved variables. Only stdout becomes the proposal. Never include secrets in arguments.",
+        inputSchema: input,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          openWorldHint: true,
+          idempotentHint: false,
+        },
+      },
+      async (data, extra) => {
+        try {
+          const proposalId = await this.create(
+            project,
+            data,
+            AbortSignal.any([extra.signal, lifetimeSignal]),
+          );
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  kind: "environment.proposal",
+                  proposalId,
+                  message:
+                    "Ask the user to review in chat or Environment within 10 minutes. Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
+                }),
+              },
+            ],
+          };
+        } catch {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Check for duplicate names, pending limits and exactly one source per variable. A batch command replaces all per-variable sources.",
+              },
+            ],
+          };
+        }
+      },
+    );
+    mcp.registerTool(
+      "project_environment_proposal_status",
+      {
+        description:
+          "Check a variable proposal after user review. Returns saved names and scope only.",
+        inputSchema: z
+          .object({
+            proposalId: z.string().uuid(),
+            waitSeconds: z
+              .number()
+              .int()
+              .min(0)
+              .max(20)
+              .optional()
+              .describe("Wait up to 20 seconds for a decision. Omit for an immediate check."),
+          })
+          .strict(),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      async ({ proposalId, waitSeconds }, extra) => {
+        const workspace = await workspaceScope(project);
+        this.prune();
+        const current = this.pending.get(proposalId);
+        if (waitSeconds && current?.workspace === workspace.id && current.project === project.id) {
+          const timeout = AbortSignal.timeout(
+            Math.max(0, Math.min(current.metadata.expiresAt - Date.now(), waitSeconds * 1000)),
+          );
+          const signal = AbortSignal.any([timeout, lifetimeSignal, extra.signal]);
+          try {
+            await once(this.decisions, proposalId, { signal });
+          } catch (error) {
+            if (!timeout.aborted) throw error;
+          }
+          this.prune();
+        }
+        const done = this.completed.get(proposalId);
+        const pending = this.pending.get(proposalId);
+        const result =
+          done?.workspace === workspace.id && done.project === project.id
+            ? done.names.length
+              ? { status: "saved", names: done.names, scope: done.scope }
+              : { status: "rejected" }
+            : {
+                status:
+                  pending?.workspace === workspace.id && pending.project === project.id
+                    ? "pending"
+                    : "unavailable",
+              };
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      },
+    );
+  }
+}

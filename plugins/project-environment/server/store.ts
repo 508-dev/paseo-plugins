@@ -41,6 +41,11 @@ export interface StoredProjectMetadata {
   variables: z.infer<typeof variableMetadata>[];
 }
 export type Variable = z.infer<typeof variableInput> & { accessId?: string };
+// Keep only change detectors for existing values while an agent proposal awaits review.
+export function proposalRevision(variable: Variable | undefined) {
+  return variable && createHash("sha256").update(JSON.stringify(variable)).digest("hex");
+}
+export type ProposalSnapshot = Map<string, { base?: string; local?: string }>;
 export interface ProjectScope {
   id: string;
   cwd: string;
@@ -251,6 +256,42 @@ export class EnvironmentStore {
       // Existing route policies are changed together through configureProxy.
       const entry = previous ? { ...previous, description, value } : parsed.data;
       return [...next, entry].toSorted((a, b) => a.name.localeCompare(b.name));
+    });
+  }
+
+  async saveProposal(
+    project: ProjectScope,
+    scope: "workspace" | "project",
+    additions: Variable[],
+    snapshot: ProposalSnapshot,
+    expiresAt: number,
+    workspaceId: string,
+  ) {
+    return this.enqueue(async () => {
+      const { workspace, defaults, overrides } = await this.accessSnapshot(project);
+      const local = scope === "workspace";
+      const next = new Map((local ? overrides : defaults).map((v) => [v.name, v]));
+      for (const addition of additions) {
+        const name = addition.name;
+        const find = (list: Variable[]) => list.find((v) => v.name === name);
+        const expected = snapshot.get(name);
+        if (
+          !expected ||
+          workspace.id !== workspaceId ||
+          proposalRevision(find(defaults)) !== expected.base ||
+          (local && proposalRevision(find(overrides)) !== expected.local)
+        )
+          throw new Error("Destination changed");
+        const previous = next.get(name);
+        if ((previous ?? find(defaults))?.proxyUrl) throw new Error("Protected credential");
+        // Replacing a project secret must not carry over workspace auto-access exceptions.
+        next.set(name, variableInput.parse(addition));
+      }
+      if (next.size > 256 || expiresAt <= Date.now()) throw new Error("Proposal unavailable");
+      await this.write(
+        local ? workspace : project,
+        [...next.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
+      );
     });
   }
 

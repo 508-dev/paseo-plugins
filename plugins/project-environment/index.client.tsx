@@ -1,5 +1,6 @@
+import { ChatProposal } from "./client/proposals";
 import { ChatApproval } from "./client/access";
-import { approvalItem, transformApproval } from "./client/approval-timeline";
+import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
 import { messages } from "./client/messages";
 import type {
   PluginClientContext,
@@ -25,6 +26,12 @@ export default function contribute(client: PluginClientContext) {
     version: 1,
     schema: approvalItem,
     Component: ChatApproval,
+  });
+  client.addTimelineRenderer({
+    kind: "variable-proposal",
+    version: 1,
+    schema: proposalItem,
+    Component: ChatProposal,
   });
   client.addTimelineTransformer({
     id: "environment-approval",

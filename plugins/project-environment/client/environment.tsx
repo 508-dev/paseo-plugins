@@ -1,3 +1,4 @@
+import { ProposalQueue } from "./proposals";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
@@ -255,6 +256,7 @@ function ScopedEnvironment({
             : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
+      <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       <ApprovalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       {adding && (
         <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>

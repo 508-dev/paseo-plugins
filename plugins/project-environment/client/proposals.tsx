@@ -1,0 +1,427 @@
+import { useState, useMemo, useCallback } from "react";
+import { View, Text, Pressable } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { useAgent, useRpc, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  pendingVariables,
+  decideVariables,
+  revealProposal,
+  generateProposal,
+  type Proposal,
+  type Decision,
+} from "../shared/proposals";
+import { ActionButton } from "./action-button";
+import { Field } from "./field";
+
+type Context = { workspaceId: string; hostId: string; theme: PluginTheme };
+type Row = Decision["selected"][number] & { checked: boolean };
+const line = { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 } as const;
+
+const group = { gap: 10 };
+function useStyles({ colors }: PluginTheme) {
+  return useMemo(() => {
+    const title = { color: colors.foreground, fontWeight: "600", fontSize: 15 } as const;
+    return {
+      detail: { color: colors.foregroundMuted, fontSize: 13 },
+      danger: { color: colors.statusDanger, fontSize: 13 },
+      title,
+      heading: { ...title, fontSize: 17 },
+      name: { ...title, flex: 1 },
+      card: {
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 12,
+        backgroundColor: colors.surface1,
+        padding: 16,
+        gap: 12,
+      },
+      code: {
+        color: colors.foreground,
+        backgroundColor: colors.surface0,
+        padding: 10,
+        fontFamily: "monospace",
+      },
+      row: { borderTopWidth: 1, borderColor: colors.border, paddingTop: 10, gap: 7 },
+      check: {
+        flexDirection: "row" as const,
+        flex: 1,
+        alignItems: "center" as const,
+        gap: 8,
+        minHeight: 40,
+      },
+    };
+  }, [colors]);
+}
+export function ChatProposal({
+  agentId,
+  host,
+  theme,
+  item,
+}: PluginTimelineItemProps<{ proposalId: string }>) {
+  const workspaceId = useAgent(agentId, (a) => a.workspaceId);
+  return workspaceId ? (
+    <ProposalQueue
+      workspaceId={workspaceId}
+      hostId={host.id}
+      theme={theme}
+      proposalId={item.data.proposalId}
+    />
+  ) : null;
+}
+export function ProposalQueue({ proposalId, ...ctx }: Context & { proposalId?: string }) {
+  const { workspaceId, hostId, theme } = ctx;
+  const styles = useStyles(theme);
+  const list = useRpc(pendingVariables);
+  const query = useQuery({
+    queryKey: ["environment-proposals", hostId, workspaceId],
+    queryFn: () => list({ workspaceId }),
+    refetchInterval: ({ state }) =>
+      proposalId && state.data && !state.data.entries.some((p) => p.id === proposalId)
+        ? false
+        : 4000,
+    gcTime: 0,
+    retry: false,
+  });
+  const [receipt, setReceipt] = useState("");
+  if (query.isError)
+    return <Text style={styles.danger}>Could not load variable proposals. Retrying…</Text>;
+  const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
+  if (!entries?.length)
+    return proposalId ? (
+      <Text style={styles.detail}>
+        {query.isPending ? "Checking proposal…" : receipt || "Variable proposal closed or expired"}
+      </Text>
+    ) : null;
+  return (
+    <View style={group}>
+      {entries.map((p) => (
+        <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
+      ))}
+    </View>
+  );
+}
+
+function Review({
+  workspaceId,
+  hostId,
+  theme,
+  proposal,
+  onResult,
+}: Context & { proposal: Proposal; onResult(message: string): void }) {
+  const { id, rows, command } = proposal;
+  const decide = useRpc(decideVariables);
+  const generate = useRpc(generateProposal);
+  const reveal = useRpc(revealProposal);
+  const cache = useQueryClient();
+  const [scope, setScope] = useState<Decision["scope"]>("workspace");
+  const [draft, setDraft] = useState<Row[]>(() =>
+    rows.map((r) => ({
+      name: r.name,
+      description: r.description,
+      askFirst: true,
+      checked: r.workspace !== "protected",
+      overwrite: false,
+    })),
+  );
+  const [editing, setEditing] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const colors = theme.colors;
+  const styles = useStyles(theme);
+  const { detail, title } = styles;
+  const selected = useMemo(() => draft.filter((r) => r.checked), [draft]);
+  const conflicts = useMemo(
+    () => rows.filter((r, i) => draft[i].checked && r[scope] !== "new"),
+    [rows, draft, scope],
+  );
+  const valid =
+    selected.length > 0 && selected.every((r) => r.value !== "" && r.description.length <= 500);
+  const change = useCallback((i: number, patch: Partial<Row>) => {
+    setDraft((prev) => prev.map((row, index) => (index === i ? { ...row, ...patch } : row)));
+    setConfirm(false);
+  }, []);
+  const destination = useCallback(
+    (next: Decision["scope"]) => {
+      if (scope === next) return;
+      setScope(next);
+      setConfirm(false);
+      setEditing(undefined);
+      setDraft((prev) =>
+        prev.map((r, i) => ({ ...r, checked: r.checked && rows[i][next] !== "protected" })),
+      );
+    },
+    [scope, rows],
+  );
+  const edit = useCallback(
+    async (i: number) => {
+      const row = draft[i];
+      if (editing === row.name) {
+        setEditing(undefined);
+        return;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        if (row.value === undefined) change(i, await reveal({ workspaceId, id, name: row.name }));
+        setEditing(row.name);
+      } catch {
+        setError("Value unavailable. Check whether the proposal expired.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [draft, editing, change, reveal, workspaceId, id],
+  );
+  const act = useCallback(
+    async (action: "save" | "reject" | "generate") => {
+      if (action === "save" && conflicts.length && !confirm) {
+        setConfirm(true);
+        return;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        if (action === "generate") await generate({ workspaceId, id });
+        else {
+          const chosen =
+            action === "reject"
+              ? []
+              : selected.map(({ name, value, description, askFirst }) => ({
+                  name,
+                  value,
+                  description,
+                  askFirst,
+                  overwrite: confirm && conflicts.some((r) => r.name === name),
+                }));
+          await decide({ workspaceId, id, scope, selected: chosen });
+          onResult(
+            chosen.length
+              ? `Saved to ${scope === "project" ? "project defaults" : "this workspace"} · ${chosen.map((v) => v.name).join(", ")}`
+              : "Variable proposal rejected",
+          );
+        }
+      } catch {
+        const message =
+          action === "generate"
+            ? "Generation failed. Check the command before proposing again."
+            : "Could not apply this proposal. Check for changes or expiry and request a new proposal.";
+        setError(message);
+        onResult(message);
+        setConfirm(false);
+      } finally {
+        await Promise.all(
+          [
+            ["environment-proposals", hostId, workspaceId],
+            ["project-environment", hostId],
+            ["project-environment-catalogue", hostId],
+          ].map((queryKey) => cache.invalidateQueries({ queryKey })),
+        );
+        setBusy(false);
+      }
+    },
+    [
+      conflicts,
+      confirm,
+      generate,
+      workspaceId,
+      id,
+      selected,
+      decide,
+      scope,
+      onResult,
+      hostId,
+      cache,
+    ],
+  );
+  const destinations = useMemo(
+    () => ({ workspace: () => destination("workspace"), project: () => destination("project") }),
+    [destination],
+  );
+  const handlers = useMemo(
+    () =>
+      draft.map((r, i) => ({
+        state: { checked: r.checked, disabled: rows[i][scope] === "protected" || busy },
+        check: () => change(i, { checked: !r.checked }),
+        edit: () => void edit(i),
+        value: (value: string) => change(i, { value }),
+        description: (description: string) => change(i, { description }),
+        ask: () => change(i, { askFirst: true }),
+        automatic: () => change(i, { askFirst: false }),
+      })),
+    [draft, rows, scope, busy, change, edit],
+  );
+  const submit = useCallback(() => void act(command ? "generate" : "save"), [act, command]);
+  const dismiss = useCallback(
+    () => (confirm ? setConfirm(false) : void act("reject")),
+    [act, confirm],
+  );
+  return (
+    <View style={styles.card}>
+      <Text style={styles.heading}>
+        {command
+          ? "Run generator?"
+          : rows.length === 1
+            ? "Save proposed variable?"
+            : "Save proposed variables?"}
+      </Text>
+      <Text style={detail}>
+        {proposal.cwd} · Expires {new Date(proposal.expiresAt).toLocaleTimeString()}
+      </Text>
+      {command ? (
+        <>
+          <Text style={title}>{rows.map((r) => r.name).join(", ")}</Text>
+          <Text selectable style={styles.code}>
+            {command}
+          </Text>
+          <Text style={detail}>
+            Runs on this host with file and network access. No saved variables are injected. Review
+            the result before saving.
+          </Text>
+        </>
+      ) : (
+        <>
+          <View style={line}>
+            {(["workspace", "project"] as const).map((s) => (
+              <ActionButton
+                theme={theme}
+                key={s}
+                label={s === "project" ? "Project defaults" : "This workspace"}
+                selected={s === scope}
+                variant={s === scope ? "primary" : "outline"}
+                disabled={busy}
+                onPress={destinations[s]}
+              />
+            ))}
+          </View>
+          {scope === "project" && (
+            <Text style={detail}>
+              All workspaces inherit these values unless they have overrides.
+            </Text>
+          )}
+          {rows.map((row, i) => {
+            const r = draft[i],
+              blocked = row[scope] === "protected";
+            return (
+              <View key={row.name} style={styles.row}>
+                <View style={line}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={handlers[i].state}
+                    disabled={blocked || busy}
+                    onPress={handlers[i].check}
+                    style={styles.check}
+                  >
+                    <Icon
+                      name={r.checked ? "SquareCheck" : "Square"}
+                      color={r.checked ? colors.accent : colors.foregroundMuted}
+                      size={19}
+                    />
+                    <Text style={styles.name}>{r.name}</Text>
+                  </Pressable>
+                  {r.checked && (
+                    <ActionButton
+                      theme={theme}
+                      label={editing === r.name ? "Done" : "Edit"}
+                      disabled={busy}
+                      onPress={handlers[i].edit}
+                    />
+                  )}
+                </View>
+                {row[scope] !== "new" && (
+                  <Text style={styles.danger}>
+                    {blocked
+                      ? "Protected · cannot replace"
+                      : row[scope] === "override"
+                        ? "Overrides a project default"
+                        : "Replaces an existing value"}
+                  </Text>
+                )}
+                {editing === r.name && r.checked ? (
+                  <>
+                    <Field
+                      theme={theme}
+                      label="Proposed value"
+                      secure
+                      value={r.value ?? ""}
+                      onChangeText={handlers[i].value}
+                      disabled={busy}
+                    />
+                    <Field
+                      theme={theme}
+                      label="Description"
+                      value={r.description}
+                      onChangeText={handlers[i].description}
+                      disabled={busy}
+                    />
+                  </>
+                ) : (
+                  <Text style={detail}>•••••••• {r.description}</Text>
+                )}
+                {r.checked && (
+                  <View style={line}>
+                    <Text style={detail}>Agent access</Text>
+                    <ActionButton
+                      theme={theme}
+                      label={r.askFirst ? "✓ Ask first" : "Ask first"}
+                      selected={r.askFirst}
+                      disabled={busy}
+                      onPress={handlers[i].ask}
+                    />
+                    <ActionButton
+                      theme={theme}
+                      label={r.askFirst ? "Automatic" : "✓ Automatic"}
+                      selected={!r.askFirst}
+                      disabled={busy}
+                      onPress={handlers[i].automatic}
+                    />
+                  </View>
+                )}
+              </View>
+            );
+          })}
+          {selected.some((v) => !v.askFirst) && (
+            <Text style={detail}>Commands can read automatic values without approval.</Text>
+          )}
+          {selected.length < rows.length && (
+            <Text style={detail}>Saving discards unselected proposals.</Text>
+          )}
+          {confirm && (
+            <Text style={styles.danger}>
+              Replace or override {conflicts.map((r) => r.name).join(", ")} with the selected values
+              and access settings?
+            </Text>
+          )}
+        </>
+      )}
+      {!!error && <Text style={styles.danger}>{error}</Text>}
+      <View style={line}>
+        <ActionButton
+          theme={theme}
+          disabled={busy || (!command && !valid)}
+          variant={confirm ? "destructive" : "primary"}
+          label={
+            busy
+              ? "Working…"
+              : command
+                ? "Run generator"
+                : confirm
+                  ? "Confirm overwrite"
+                  : rows.length === 1
+                    ? "Save"
+                    : `Save selected (${selected.length})`
+          }
+          onPress={submit}
+        />
+        <ActionButton
+          theme={theme}
+          label={confirm ? "Cancel" : "Reject"}
+          disabled={busy}
+          onPress={dismiss}
+        />
+      </View>
+    </View>
+  );
+}

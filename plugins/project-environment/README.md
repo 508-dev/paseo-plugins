@@ -2,7 +2,19 @@
 
 Save environment variables in Paseo and let your agents use them in commands and API requests. Add an API key once, describe what it is for, and ask an agent to use it without editing `.env` files or pasting the key into chat.
 
-The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and two agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
+The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
+
+## Review agent proposals
+
+> Generate a 32-byte session secret using randomBytes and propose saving it as SESSION_SECRET. Check the proposal status after I review it.
+
+Review the card in chat or the workspace **Environment** panel. Select the variables to keep, choose **This workspace** or **Project defaults**, and choose **Ask first** or **Automatic** for each one. The defaults are this workspace and Ask first. **Edit** opens a masked value and editable description. **Save** discards unselected entries. Replacing a value or overriding a project default requires confirmation. Replacing a project default resets its workspace access exceptions. Protected credentials cannot be replaced through proposals.
+
+The broker keeps pending values in memory for ten minutes or until plugin reload. Rejecting a proposal discards it. The agent can wait up to 20 seconds per status call with `waitSeconds` and check the result for ten minutes with the proposal ID. Saving never starts an agent turn.
+
+For secrets, prefer `randomBytes` (16–128 bytes, generated inside the broker as base64url). Use `publicValue` only for non-sensitive settings. Tool arguments, descriptions and commands can appear in conversation history.
+
+For an external generator, review the command before choosing **Run generator**. This executes a shell command with host filesystem and network access and no saved variables injected. It can have side effects even if you reject the result. The broker captures stdout without returning it to the agent, discards stderr, and requires a separate save. A single value loses one trailing newline. For a batch, stdout must be a JSON object mapping exactly the requested names to strings. Failed or timed-out generators discard the proposal.
 
 ## Install
 
@@ -121,12 +133,16 @@ Then ask for an API operation:
 
 The agent submits code that references the variable by name, such as `os.environ["STRIPE_API_KEY"]` in Python or `$STRIPE_API_KEY` in a shell command. The plugin injects the actual value when that command runs. The API receives the credential; the agent receives the command's output with exact saved values redacted.
 
-The two tools are:
+### Agent tools
 
-| Tool                       | What it does                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `project_environment_list` | Lists available variable names and descriptions without returning values.    |
-| `project_environment_run`  | Runs a shell command in the workspace with the requested variables injected. |
+| Tool                                   | What it does                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `project_environment_list`             | Lists available variable names and descriptions without returning values.                       |
+| `project_environment_run`              | Runs a shell command in the workspace with the requested variables injected.                    |
+| `project_environment_request`          | Sends an approved IronProxy request.                                                            |
+| `project_environment_propose_request`  | Suggests an IronProxy route for review.                                                         |
+| `project_environment_propose_variable` | Proposes up to 16 generated values or public settings for review.                               |
+| `project_environment_proposal_status`  | Checks a proposal ID for saved names and scope, rejection, or a pending or unavailable request. |
 
 Use the environment command tool for commands that need saved variables. The agent's ordinary shell tool, existing terminals, and running development servers do not automatically receive them.
 

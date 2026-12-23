@@ -1,3 +1,9 @@
+import {
+  generateProposal,
+  pendingVariables,
+  revealProposal,
+  decideVariables,
+} from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -134,6 +140,27 @@ export default function contribute(server: PluginServerContext) {
         overwrite,
       ),
     };
+  });
+  server.handle(pendingVariables, async ({ workspaceId }, { paseo }) => {
+    await start();
+    if (broker.variableProposals.empty) return { entries: [] };
+    return {
+      entries: await broker.variableProposals.list(await resolveProject(paseo, workspaceId)),
+    };
+  });
+  server.handle(generateProposal, async ({ workspaceId, id }, { paseo }) => {
+    await start();
+    await broker.variableProposals.generate(await resolveProject(paseo, workspaceId), id);
+    return {};
+  });
+  server.handle(revealProposal, async ({ workspaceId, id, name }, { paseo }) => {
+    await start();
+    return broker.variableProposals.reveal(await resolveProject(paseo, workspaceId), id, name);
+  });
+  server.handle(decideVariables, async (input, { paseo }) => {
+    await start();
+    await broker.variableProposals.decide(await resolveProject(paseo, input.workspaceId), input);
+    return {};
   });
   server.handle(commandApprovals, async ({ workspaceId }, { paseo }) => {
     await start();
