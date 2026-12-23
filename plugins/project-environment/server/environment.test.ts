@@ -1133,6 +1133,15 @@ test("MCP proposals expose only a reference and report the reviewed subset", asy
       ],
     },
   });
+  expect(toolText(result)).not.toContain("Run command");
+  const generated = await client.callTool({
+    name,
+    arguments: {
+      variables: [{ name: "EXAMPLE", description: "Preview" }],
+      command: "printf example",
+    },
+  });
+  expect(toolText(generated)).toContain("Run command & preview");
   const { proposalId: id } = JSON.parse(toolText(result));
   const status = async () =>
     JSON.parse(

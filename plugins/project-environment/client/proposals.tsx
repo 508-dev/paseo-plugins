@@ -317,19 +317,17 @@ function Review({
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>
-        {command
-          ? `Prepare ${rows.map((r) => r.name).join(", ")}`
-          : rows.length === 1
-            ? "Save proposed variable?"
-            : "Save proposed variables?"}
+        {command ? "Generate environment variable" : "Save environment variable"}
+        {rows.length > 1 ? "s" : ""}
       </Text>
       <Text style={detail}>
         {proposal.cwd} · Expires {new Date(proposal.expiresAt).toLocaleTimeString()}
       </Text>
       {command ? (
         <>
+          <Text style={styles.title}>{rows.map((r) => r.name).join(", ")}</Text>
           <Text style={detail}>
-            Step 1 of 2 · Run the command below, then review the result and choose where to save it.
+            Step 1 of 2 · Run the command to preview the result. You’ll choose what to save next.
           </Text>
           <Text selectable style={styles.code}>
             {command}
@@ -463,7 +461,7 @@ function Review({
             busy
               ? "Working…"
               : command
-                ? "Run command"
+                ? "Run command & preview"
                 : confirm
                   ? "Confirm overwrite"
                   : rows.length === 1

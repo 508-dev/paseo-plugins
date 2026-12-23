@@ -305,7 +305,11 @@ export class VariableProposals {
                   kind: "environment.proposal",
                   proposalId,
                   message:
-                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. If shown, Run command prepares the values. Save is separate. Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
+                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. " +
+                    (data.command
+                      ? "Choose Run command & preview, then review and save separately. "
+                      : "The values are ready to review and save. ") +
+                    "Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
                 }),
               },
             ],

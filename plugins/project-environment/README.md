@@ -14,7 +14,9 @@ The broker keeps pending values in memory for ten minutes or until plugin reload
 
 For secrets, prefer `randomBytes` (16–128 bytes, generated inside the broker as base64url). Use `publicValue` only for non-sensitive settings. Tool arguments, descriptions and commands can appear in conversation history.
 
-For an external generator, review the command before choosing **Run command**. This executes a shell command with host filesystem and network access and no saved variables injected. It can have side effects even if you reject the result. The broker captures stdout without returning it to the agent, discards stderr, and requires a separate save. A single value loses one trailing newline. For a batch, stdout must be a JSON object mapping exactly the requested names to strings. Failed or timed-out generators discard the proposal.
+Ready values and broker-generated random secrets go straight to **Save environment variable**.
+
+For an external generator, **Generate environment variable** shows the command first. Review it before choosing **Run command & preview**. This executes a shell command with host filesystem and network access and no saved variables injected. It can have side effects even if you reject the result. The broker captures stdout without returning it to the agent, discards stderr, and requires a separate save. A single value loses one trailing newline. For a batch, stdout must be a JSON object mapping exactly the requested names to strings. Failed or timed-out generators discard the proposal.
 
 ## Install
 
