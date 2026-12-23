@@ -63,6 +63,9 @@ function lookup(list: Variable[], name: string) {
   return list.find((v) => v.name === name);
 }
 const lifetime = 600000;
+function newestFirst(a: ExpiredProposal, b: ExpiredProposal) {
+  return b.expiresAt - a.expiresAt;
+}
 const historyLifetime = 24 * 60 * 60 * 1000;
 
 export class VariableProposals {
@@ -106,8 +109,11 @@ export class VariableProposals {
       this.decisions.emit(id);
     }
     for (const [id, e] of this.expired)
-      if (e.summary.expiresAt + historyLifetime <= now || this.expired.size > 256)
-        this.expired.delete(id);
+      if (e.summary.expiresAt + historyLifetime <= now) this.expired.delete(id);
+    if (this.expired.size > 256) {
+      const history = [...this.expired.values()].map((e) => e.summary).toSorted(newestFirst);
+      for (const old of history.slice(256)) this.expired.delete(old.id);
+    }
     for (const [id, e] of this.completed) if (e.expiresAt <= now) this.completed.delete(id);
   }
   get empty() {
@@ -124,7 +130,7 @@ export class VariableProposals {
       expired: [...this.expired.values()]
         .filter(matches)
         .map((e) => e.summary)
-        .toReversed(),
+        .toSorted(newestFirst),
     };
   }
   async list(project: ProjectScope) {
@@ -217,8 +223,10 @@ export class VariableProposals {
       delete entry.metadata.command;
     } catch {
       // A generator may have side effects. Never replay it after a failed capture.
-      this.pending.delete(id);
-      this.decisions.emit(id);
+      entry.saving = false;
+      // Use the normal expiry path even when a command failed after its deadline.
+      this.prune();
+      if (this.pending.delete(id)) this.decisions.emit(id);
       throw new Error("Generator failed. Output withheld. Request a new proposal.");
     } finally {
       entry.saving = false;

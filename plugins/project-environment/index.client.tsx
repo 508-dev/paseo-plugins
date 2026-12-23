@@ -25,7 +25,6 @@ export default function contribute(client: PluginClientContext) {
   const withFooter = client as PluginClientContext & {
     addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;
   };
-  const hasFooter = typeof withFooter.addChatFooterItem === "function";
   withFooter.addChatFooterItem?.({ id: "environment-proposals", Component: WorkspaceProposals });
   client.addTimelineRenderer({
     kind: "environment-approval",
@@ -42,11 +41,8 @@ export default function contribute(client: PluginClientContext) {
   client.addTimelineTransformer({
     id: "environment-approval",
     query: { itemType: "tool_call" },
-    transform(input) {
-      const result = transformApproval(input);
-      if (hasFooter && result?.items[0]?.kind === "variable-proposal") return;
-      return result;
-    },
+    // Read-only transcripts never mount a footer, even on footer-capable clients.
+    transform: transformApproval,
   });
   const catalogueSearches = new Map<string, string>();
 

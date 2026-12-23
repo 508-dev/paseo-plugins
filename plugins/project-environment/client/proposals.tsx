@@ -132,7 +132,6 @@ export function ProposalQueue({
     retry: false,
   });
   const [receipt, setReceipt] = useState("");
-  if (query.isError && !query.data && footer) return null;
   if (query.isError && !query.data)
     return <Text style={styles.danger}>Could not load variable proposals. Retrying…</Text>;
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);

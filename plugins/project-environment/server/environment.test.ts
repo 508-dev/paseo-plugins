@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import * as executor from "./execute";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
@@ -1339,4 +1340,65 @@ test("a detached descendant holding both output pipes cannot delay a timeout", a
   });
   expect(result.stopped).toBe("timeout");
   expect(Date.now() - start).toBeLessThan(2200);
+});
+
+test("late generator completion keeps an expired receipt ordered by deadline, including under capacity pressure", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const client = new Client({ name: "expiry", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(await broker.endpoint(scope))));
+  cleanup.push(() => client.close());
+  const p = broker.variableProposals;
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const capture = vi.spyOn(executor, "capture");
+  const submit = (name: string) =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "private description" }], command: "printf fixture" },
+      new AbortController().signal,
+    );
+  try {
+    const first = await submit("FIRST");
+    const deadline = now + 600000;
+    now += 1000;
+    const second = await submit("SECOND");
+    capture.mockImplementationOnce(async () => {
+      now += 600001;
+      expect((await p.queue(scope)).expired.map((e) => e.id)).toEqual([second]);
+      return "withheld";
+    });
+    await expect(p.generate(scope, first)).rejects.toThrow("Output withheld");
+    const queue = await p.queue(scope);
+    expect(queue.entries).toEqual([]);
+    expect(queue.expired).toEqual([
+      { id: second, expiresAt: deadline + 1000, names: ["SECOND"] },
+      { id: first, expiresAt: deadline, names: ["FIRST"] },
+    ]);
+    const status = JSON.parse(
+      toolText(
+        await client.callTool({
+          name: "project_environment_proposal_status",
+          arguments: { proposalId: first },
+        }),
+      ),
+    );
+    expect(status).toEqual({ status: "expired", id: first, expiresAt: deadline, names: ["FIRST"] });
+    await expect(p.generate(scope, first)).rejects.toThrow();
+    await expect(p.reveal(scope, first, "FIRST")).rejects.toThrow();
+    for (let i = 0; i < 255; i++) {
+      await submit("NEXT");
+      if (i % 8 === 7) now += 601000;
+    }
+    now += 601000;
+    const history = (await p.queue(scope)).expired;
+    expect(history).toHaveLength(256);
+    expect(history.at(-1)?.id).toBe(second);
+    expect(history.some((e) => e.id === first)).toBe(false);
+  } finally {
+    capture.mockRestore();
+    clock.mockRestore();
+  }
 });
