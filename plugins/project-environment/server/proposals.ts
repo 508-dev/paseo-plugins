@@ -50,7 +50,7 @@ type Entry = {
   metadata: Proposal;
   values: Map<string, string>;
   snapshot: ProposalSnapshot;
-  saving: boolean;
+  busy: "save" | "generate" | null;
 };
 function disposition(
   existing?: Variable,
@@ -98,7 +98,8 @@ export class VariableProposals {
   private prune() {
     const now = Date.now();
     for (const [id, e] of this.pending) {
-      if (e.saving || e.metadata.expiresAt > now) continue;
+      // A write may already have committed, but generation can never save a value.
+      if (e.busy === "save" || e.metadata.expiresAt > now) continue;
       // Never keep commands, descriptions, snapshots or proposed values in history.
       this.pending.delete(id);
       this.expired.set(id, {
@@ -140,7 +141,7 @@ export class VariableProposals {
     const workspace = await workspaceScope(project);
     this.prune();
     const e = this.pending.get(id);
-    if (!e || e.saving || e.workspace !== workspace.id || e.project !== project.id)
+    if (!e || e.busy || e.workspace !== workspace.id || e.project !== project.id)
       throw new Error("Proposal unavailable");
     return e;
   }
@@ -151,8 +152,8 @@ export class VariableProposals {
   }
   async decide(project: ProjectScope, { id, selected, scope }: Decision) {
     const entry = await this.get(project, id);
-    if (entry.saving || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
-    entry.saving = true;
+    if (entry.busy || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
+    entry.busy = "save";
     try {
       if (selected.length && entry.metadata.command) throw new Error("Generate first");
       const names = selected.map((v) => v.name);
@@ -187,14 +188,14 @@ export class VariableProposals {
       });
       this.decisions.emit(id);
     } finally {
-      entry.saving = false;
+      entry.busy = null;
     }
   }
   async generate(project: ProjectScope, id: string) {
     const entry = await this.get(project, id);
-    if (entry.saving || !entry.metadata.command || this.pending.get(id) !== entry)
+    if (entry.busy || !entry.metadata.command || this.pending.get(id) !== entry)
       throw new Error("Generator unavailable");
-    entry.saving = true;
+    entry.busy = "generate";
     const names = new Set(entry.metadata.rows.map((row) => row.name));
     const values = new Map<string, string>();
     try {
@@ -223,13 +224,12 @@ export class VariableProposals {
       delete entry.metadata.command;
     } catch {
       // A generator may have side effects. Never replay it after a failed capture.
-      entry.saving = false;
       // Use the normal expiry path even when a command failed after its deadline.
       this.prune();
       if (this.pending.delete(id)) this.decisions.emit(id);
       throw new Error("Generator failed. Output withheld. Request a new proposal.");
     } finally {
-      entry.saving = false;
+      entry.busy = null;
     }
   }
   async create(project: ProjectScope, data: z.infer<typeof input>, signal: AbortSignal) {
@@ -280,7 +280,7 @@ export class VariableProposals {
       },
       snapshot,
       values,
-      saving: false,
+      busy: null,
     });
     return id;
   }

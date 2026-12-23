@@ -1342,7 +1342,7 @@ test("a detached descendant holding both output pipes cannot delay a timeout", a
   expect(Date.now() - start).toBeLessThan(2200);
 });
 
-test("late generator completion keeps an expired receipt ordered by deadline, including under capacity pressure", async () => {
+test("a running generator expires in the queue and MCP status before capture finishes", async () => {
   const { scope, directory } = await fixture();
   const broker = new EnvironmentBroker(path.join(directory, "broker"));
   await broker.start();
@@ -1365,12 +1365,21 @@ test("late generator completion keeps an expired receipt ordered by deadline, in
     const deadline = now + 600000;
     now += 1000;
     const second = await submit("SECOND");
-    capture.mockImplementationOnce(async () => {
-      now += 600001;
-      expect((await p.queue(scope)).expired.map((e) => e.id)).toEqual([second]);
-      return "withheld";
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
     });
-    await expect(p.generate(scope, first)).rejects.toThrow("Output withheld");
+    let finish!: (value: string) => void;
+    const output = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    capture.mockImplementationOnce(() => {
+      started();
+      return output;
+    });
+    const running = p.generate(scope, first);
+    await ready;
+    now += 600001;
     const queue = await p.queue(scope);
     expect(queue.entries).toEqual([]);
     expect(queue.expired).toEqual([
@@ -1386,8 +1395,58 @@ test("late generator completion keeps an expired receipt ordered by deadline, in
       ),
     );
     expect(status).toEqual({ status: "expired", id: first, expiresAt: deadline, names: ["FIRST"] });
+    finish("withheld");
+    await expect(running).rejects.toThrow("Output withheld");
+    expect(await p.queue(scope)).toEqual(queue);
     await expect(p.generate(scope, first)).rejects.toThrow();
     await expect(p.reveal(scope, first, "FIRST")).rejects.toThrow();
+    const late = await submit("LATE");
+    capture.mockImplementationOnce(async () => {
+      now += 600001;
+      throw new Error("capture failed");
+    });
+    await expect(p.generate(scope, late)).rejects.toThrow("Output withheld");
+    expect((await p.queue(scope)).expired[0].id).toBe(late);
+  } finally {
+    capture.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+test("expiry order and eviction follow deadlines even when an older save fails late", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const p = broker.variableProposals;
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const save = vi.spyOn(broker.store, "saveProposal");
+  const submit = (name: string) =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "", publicValue: "test" }] },
+      new AbortController().signal,
+    );
+  try {
+    const first = await submit("FIRST");
+    now += 1000;
+    const second = await submit("SECOND");
+    let intermediate: string[] = [];
+    save.mockImplementationOnce(async () => {
+      now += 600001;
+      intermediate = (await p.queue(scope)).expired.map((e) => e.id);
+      throw new Error("late save");
+    });
+    await expect(
+      p.decide(scope, {
+        id: first,
+        workspaceId: "w",
+        scope: "workspace",
+        selected: [{ name: "FIRST", description: "", askFirst: true, overwrite: false }],
+      }),
+    ).rejects.toThrow("late save");
+    expect(intermediate).toEqual([second]);
+    expect((await p.queue(scope)).expired.map((e) => e.id)).toEqual([second, first]);
     for (let i = 0; i < 255; i++) {
       await submit("NEXT");
       if (i % 8 === 7) now += 601000;
@@ -1398,7 +1457,7 @@ test("late generator completion keeps an expired receipt ordered by deadline, in
     expect(history.at(-1)?.id).toBe(second);
     expect(history.some((e) => e.id === first)).toBe(false);
   } finally {
-    capture.mockRestore();
+    save.mockRestore();
     clock.mockRestore();
   }
 });
