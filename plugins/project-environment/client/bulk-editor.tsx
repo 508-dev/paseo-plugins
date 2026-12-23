@@ -58,7 +58,10 @@ export function BulkEditor({
     const existing = parsed.variables
       .map(({ name }) => name)
       .filter((name) => savedNames.has(name));
-    return { existing, newCount: parsed.variables.length - existing.length };
+    const ask = parsed.variables
+      .filter((v) => !savedNames.has(v.name) && v.askFirst)
+      .map((v) => v.name);
+    return { ask, existing, newCount: parsed.variables.length - existing.length };
   }, [parsed, savedVariables]);
   const blocked = protect && Boolean(preview?.existing.length);
   const submit = useCallback(async () => {
@@ -162,6 +165,9 @@ export function BulkEditor({
           <Text style={styles.detail}>
             {preview.newCount} new · {preview.existing.length} existing
           </Text>
+          {preview.ask.length > 0 && (
+            <Text style={styles.detail}>Ask first · {preview.ask.join(", ")}</Text>
+          )}
           {preview.existing.length ? (
             <Text style={blocked ? styles.error : styles.detail}>
               {blocked

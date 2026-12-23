@@ -1,3 +1,5 @@
+import { ApprovalError, type CommandApprovals } from "./approvals";
+import { workspaceScope } from "./store";
 import { spawn } from "node:child_process";
 import { z } from "zod";
 import { variableName } from "../shared/environment";
@@ -5,6 +7,7 @@ import type { EnvironmentStore, ProjectScope } from "./store";
 
 export const executionInput = z
   .object({
+    approvalId: z.string().uuid().optional(),
     command: z.string().min(1).max(32768),
     variables: z.array(variableName).min(1).max(256),
     timeoutMs: z.number().int().min(100).max(120000).default(30000),
@@ -22,6 +25,7 @@ export interface ExecutionOptions {
   scope: ProjectScope;
   input: ExecutionInput;
   signal?: AbortSignal;
+  approvals?: CommandApprovals;
 }
 const OUTPUT_LIMIT = 1024 * 1024;
 const BASE_ENVIRONMENT = [
@@ -56,7 +60,7 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
   for (const name of BASE_ENVIRONMENT) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
-  for (const name of input.variables) {
+  const requested = input.variables.map((name) => {
     const variable = variables.find((entry) => entry.name === name);
     if (!variable)
       throw new Error(`Variable ${name} is unavailable. List available variables first.`);
@@ -65,7 +69,14 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
         "Use project_environment_request for " + name + ". Shell injection is disabled.",
       );
     env[name] = variable.value;
+    return variable;
+  });
+  if (input.approvalId || requested.some((v) => v.askFirst)) {
+    if (!options.approvals) throw new ApprovalError("Command requires approval");
+    const workspace = await workspaceScope(options.scope);
+    options.approvals.authorize(workspace.id, options.scope, input, requested);
   }
+  if (options.signal?.aborted) throw new Error("Canceled");
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", input.command], {
       cwd: options.scope.cwd,

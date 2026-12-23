@@ -1,4 +1,4 @@
-import { variableInput, variableName } from "./environment";
+import { suggestApproval, variableInput, variableName } from "./environment";
 import type { z } from "zod";
 
 type Variable = z.infer<typeof variableInput>;
@@ -18,6 +18,7 @@ export function parseBulkVariables(text: string): { variables: Variable[] } | { 
     }
     const variable = variableInput.safeParse({
       name,
+      ...(suggestApproval(name) ? { askFirst: true } : {}),
       value: line.slice(separator + 1),
       description: "",
     });

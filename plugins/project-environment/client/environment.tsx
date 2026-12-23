@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import {
   type AllowedRequest,
+  suggestApproval,
   proxyRoute,
   listVariables,
   saveVariable,
@@ -20,6 +21,8 @@ import {
 } from "../shared/environment";
 import { VariableCard } from "./variable-card";
 import { ActionButton } from "./action-button";
+import { ApprovalQueue, AccessSettings } from "./access";
+import { HostPicker } from "./host-picker";
 import { BulkEditor } from "./bulk-editor";
 import { ProxyRouteField } from "./proxy-route-field";
 import { Field } from "./field";
@@ -28,21 +31,27 @@ import { EnvironmentEditor } from "./editor";
 export function EnvironmentPanel(props: PluginWorkspacePanelProps) {
   return <WorkspaceEnvironment key={`${props.host.id}:${props.workspaceId}`} {...props} />;
 }
-function WorkspaceEnvironment({ theme, layout, host, workspaceId }: PluginWorkspacePanelProps) {
+function WorkspaceEnvironment({
+  theme,
+  layout,
+  host,
+  workspaceId,
+  navigation,
+}: PluginWorkspacePanelProps) {
   const [scope, setScope] = useState<"project" | "workspace">("project");
   const showProject = useCallback(() => setScope("project"), []);
   const showWorkspace = useCallback(() => setScope("workspace"), []);
   return (
     <ScopedEnvironment
       key={scope}
-      {...{ theme, layout, host, workspaceId, scope, showProject, showWorkspace }}
+      {...{ theme, layout, host, workspaceId, navigation, scope, showProject, showWorkspace }}
     />
   );
 }
 
 type ScopedEnvironmentProps = Pick<
   PluginWorkspacePanelProps,
-  "theme" | "layout" | "host" | "workspaceId"
+  "theme" | "layout" | "host" | "workspaceId" | "navigation"
 > & {
   scope: "project" | "workspace";
   showProject(): void;
@@ -54,6 +63,7 @@ function ScopedEnvironment({
   layout,
   host,
   workspaceId,
+  navigation,
   scope,
   showProject,
   showWorkspace,
@@ -62,6 +72,7 @@ function ScopedEnvironment({
   const project = useWorkspace(workspaceId, (workspace) => workspace.projectDisplayName);
   const workspaceName = useWorkspace(workspaceId, (workspace) => workspace.name);
   const isProject = scope === "project";
+  const [approval, setApproval] = useState<boolean | undefined>();
   const [useProxy, setUseProxy] = useState(false);
   const [url, setUrl] = useState("");
   const [method, setMethod] = useState<AllowedRequest["method"]>("GET");
@@ -121,6 +132,7 @@ function ScopedEnvironment({
   const pending = form.status === "pending";
   const openAdd = useCallback(() => {
     setEditor(new EnvironmentEditor({ save: saveExisting }));
+    setApproval(undefined);
     setUseProxy(false);
     setUrl("");
     setMethod("GET");
@@ -178,19 +190,24 @@ function ScopedEnvironment({
     ({ name, description }) =>
       name.toLowerCase().includes(query) || description.toLowerCase().includes(query),
   );
+  const transferableNames = useMemo(
+    () => savedVariables?.filter((v) => !v.proxyUrl).map((v) => v.name) ?? [],
+    [savedVariables],
+  );
   const target = useMemo(() => {
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
   }, [data, isProject, workspaceId]);
+  const askFirst = approval ?? suggestApproval(form.name);
   const submit = useCallback(async () => {
     const existingNames = savedVariables?.map((variable) => variable.name) ?? [];
-    await editor.save(existingNames, useProxy ? url : undefined, method);
+    await editor.save(existingNames, useProxy ? url : undefined, method, askFirst);
     const result = editor.getState();
     if (result.status === "saved" && typeof result.message === "object") {
       setAdding(false);
       toast.show(t("added", { name: result.message.name }), { variant: "success" });
     }
-  }, [editor, savedVariables, useProxy, url, method, toast, t]);
+  }, [editor, savedVariables, useProxy, url, method, toast, t, askFirst]);
   let messageStyle = styles.detail;
   if (form.status === "error") messageStyle = styles.error;
   if (form.status === "saved") messageStyle = styles.success;
@@ -202,7 +219,13 @@ function ScopedEnvironment({
     >
       <View style={styles.heading}>
         <View style={styles.toolbar}>
-          <Text style={styles.title}>{t("environment")}</Text>
+          <View>
+            <Text style={styles.title}>{t("environment")}</Text>
+            <HostPicker
+              {...{ host, theme, workspaceId, navigation, target }}
+              names={transferableNames}
+            />
+          </View>
           <ActionButton
             label={t("addVariable")}
             onPress={openAdd}
@@ -232,6 +255,7 @@ function ScopedEnvironment({
             : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
+      <ApprovalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       {adding && (
         <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>
           <Modal.Content>
@@ -280,6 +304,15 @@ function ScopedEnvironment({
                   onValueChange={setUseProxy}
                   disabled={pending}
                 />
+                {!useProxy && (
+                  <SettingsSwitch
+                    label="Ask first"
+                    hint="Review commands before they receive this value."
+                    value={askFirst}
+                    onValueChange={setApproval}
+                    disabled={pending}
+                  />
+                )}
                 {useProxy && (
                   <ProxyRouteField
                     method={method}
@@ -322,7 +355,17 @@ function ScopedEnvironment({
         </Modal>
       )}
       <View style={styles.section}>
-        <Text style={styles.subtitle}>{t("savedVariables")}</Text>
+        <View style={styles.toolbar}>
+          <Text style={styles.subtitle}>{t("savedVariables")}</Text>
+          {savedVariables && data && (
+            <AccessSettings
+              {...{ theme, workspaceId, scope }}
+              allowedDefaults={data.allowedDefaults}
+              variables={savedVariables}
+              refresh={invalidate}
+            />
+          )}
+        </View>
         <Field
           label={t("searchVariables")}
           placeholder={t("nameOrDescription")}
@@ -353,6 +396,7 @@ function ScopedEnvironment({
           matches?.map((variable) => (
             <VariableCard
               key={JSON.stringify([variable.name, variable.proxyUrl])}
+              askFirst={variable.askFirst}
               requests={variable.requests}
               proxyUrl={variable.proxyUrl}
               proxyMethod={variable.proxyMethod}

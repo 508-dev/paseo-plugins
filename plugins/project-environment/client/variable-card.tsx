@@ -22,6 +22,7 @@ interface VariableCardProps {
   target: VariableTarget;
   hostId: string;
   compact?: boolean;
+  askFirst?: boolean;
 
   requests?: AllowedRequest[];
   proxyUrl?: string;
@@ -36,6 +37,7 @@ export function VariableCard({
   target,
   hostId,
   compact,
+  askFirst,
   requests,
   proxyUrl,
   proxyMethod,
@@ -105,6 +107,7 @@ export function VariableCard({
   if (state.status === "success") messageStyle = styles.success;
   return (
     <View style={compact ? undefined : styles.card}>
+      {askFirst && !proxyUrl && <Text style={styles.description}>Ask first</Text>}
       {state.mode !== "view" ? (
         <Text selectable style={styles.title}>
           {name}

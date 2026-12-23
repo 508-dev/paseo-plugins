@@ -1,3 +1,5 @@
+import { transformApproval } from "../client/approval-timeline";
+import { repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -343,6 +345,44 @@ test("the same MCP client uses an updated API key without reopening its agent", 
       }),
     ),
   ).toContain("customer-1");
+  await broker.store.setAccess(scope, [{ name: "API_KEY", previous: false, askFirst: true }]);
+  const gated = { command: "true", variables: ["API_KEY"] };
+  const blocked = await client.callTool({ name: "project_environment_run", arguments: gated });
+  expect(blocked.isError).toBe(true);
+  const workspaceKey = (await workspaceScope(scope)).id;
+  const [approval] = broker.approvals.list(workspaceKey);
+  expect(JSON.stringify(blocked.content)).toContain(approval.id);
+  const item = {
+    type: "tool_call" as const,
+    callId: "run",
+    name: "project_environment.project_environment_run",
+    status: "failed" as const,
+    detail: { type: "unknown" as const, input: gated, output: blocked },
+    error: null,
+  };
+  const card = transformApproval({ phase: "complete", item });
+  expect(card).toEqual({
+    items: [
+      {
+        type: "plugin",
+        kind: "environment-approval",
+        version: 1,
+        data: { approvalId: approval.id },
+      },
+    ],
+  });
+  expect(transformApproval({ phase: "streaming", item })).toBeUndefined();
+  expect(
+    transformApproval({ phase: "complete", item: { ...item, name: "another_tool" } }),
+  ).toBeUndefined();
+  broker.approvals.decide(workspaceKey, approval.id, "once");
+  const retry = {
+    name: "project_environment_run",
+    arguments: { ...gated, approvalId: approval.id },
+  };
+  expect(toolText(await client.callTool(retry))).toContain('"exitCode":0');
+  expect((await client.callTool(retry)).isError).toBe(true);
+  await broker.store.setAccess(scope, [{ name: "API_KEY", previous: true, askFirst: false }]);
   await broker.close();
   const restarted = new EnvironmentBroker(path.join(directory, "broker"));
   await restarted.start();
@@ -695,7 +735,7 @@ test("bulk paste preserves literal values and reports invalid lines without thei
     ),
   ).toEqual({
     variables: [
-      { name: "API_SECRET", value: "abc==#literal", description: "" },
+      { name: "API_SECRET", value: "abc==#literal", description: "", askFirst: true },
       { name: "BASE_URL", value: "https://example.test", description: "" },
     ],
   });
@@ -884,4 +924,191 @@ test("catalogue edits preserve protection and cannot recreate a deleted variable
   await store.remove(scope, variable.name);
   await expect(store.updateExisting(target, variable)).rejects.toThrow();
   expect(await store.read(scope)).toEqual([]);
+});
+
+test("host discovery compares Git remotes without credentials or repository-name guesses", () => {
+  const key = repositoryKey("git@example.org:team/demo.git");
+  expect(key).toBe("example.org/team/demo");
+  expect(repositoryKey("https://user@example.org/team/demo.git/?ref=main")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org/team/demo")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org:22/team/demo")).toBe(key);
+  expect(repositoryKey("git://example.org:9418/team/demo")).toBe(key);
+  expect(repositoryKey("ssh://git@example.org:2222/team/demo")).not.toBe(key);
+  expect(repositoryKey("https://example.org/other/demo")).not.toBe(key);
+  expect(repositoryKey("https://other.example.org/team/demo")).not.toBe(key);
+  expect(repositoryKey("/local/demo")).toBeNull();
+  expect(repositoryKey(null)).toBeNull();
+});
+
+test("ask first requires an exact, single-use grant and respects timed revocation and rotation", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const workspace = await workspaceScope(scope);
+  const variable = {
+    name: "TEST_TOKEN",
+    description: "fixture",
+    value: "fixture-private",
+    askFirst: true,
+  };
+  await store.save(scope, variable);
+  const input = { command: 'test -n "$TEST_TOKEN"', variables: [variable.name] };
+  const run = (approvalId?: string, command = input.command) =>
+    execute({ scope, store, input: { ...input, command, approvalId }, approvals });
+  await expect(run()).rejects.toThrow("approvalId");
+  const [request] = approvals.list(workspace.id);
+  expect(JSON.stringify(request)).not.toContain(variable.value);
+  expect(() => approvals.decide("another", request.id, "once")).toThrow();
+  await expect(run(request.id)).rejects.toThrow("pending");
+  approvals.decide(workspace.id, request.id, "once");
+  await expect(run(request.id, "true")).rejects.toThrow();
+  const attempts = await Promise.allSettled([run(request.id), run(request.id)]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  expect(approvals.list(workspace.id)).toEqual([]);
+  await expect(run()).rejects.toThrow();
+  const [timed] = approvals.list(workspace.id);
+  approvals.decide(workspace.id, timed.id, "timed");
+  expect((await run(timed.id)).exitCode).toBe(0);
+  expect((await run(timed.id)).exitCode).toBe(0);
+  await store.save(scope, { ...variable, value: "rotated" });
+  await expect(run(timed.id)).rejects.toThrow();
+  approvals.decide(workspace.id, timed.id, "deny");
+  await expect(run(timed.id)).rejects.toThrow();
+  await expect(run()).rejects.toThrow();
+  const [denied] = approvals.list(workspace.id);
+  approvals.decide(workspace.id, denied.id, "deny");
+  await expect(run(denied.id)).rejects.toThrow();
+  await store.setAccess(scope, [{ name: variable.name, previous: true, askFirst: false }]);
+  expect((await run()).exitCode).toBe(0);
+});
+
+test("access updates are atomic and protected credentials stay proxy-only", async () => {
+  const { scope, store } = await fixture();
+  await store.save(scope, { name: "CONFIG", description: "", value: "demo" });
+  await store.save(scope, {
+    name: "TOKEN",
+    description: "",
+    value: "fixture",
+    proxyUrl: "https://example.com/api",
+  });
+  await expect(
+    store.setAccess(
+      scope,
+      ["CONFIG", "TOKEN"].map((name) => ({ name, previous: false, askFirst: true })),
+    ),
+  ).rejects.toThrow();
+  expect((await store.read(scope)).find((v) => v.name === "CONFIG")?.askFirst).toBeUndefined();
+});
+
+test("always allow persists selected names in one worktree and follows project rotation", async () => {
+  const { directory } = await fixture();
+  await execFileAsync("git", ["init", "--initial-branch=main", directory]);
+  await execFileAsync("git", [
+    "-C",
+    directory,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Initial",
+  ]);
+  const sibling = path.join(directory, "sibling");
+  await execFileAsync("git", ["-C", directory, "worktree", "add", "-b", "sibling", sibling]);
+  const project = await projectScope(directory);
+  const other = await projectScope(sibling);
+  const local = await workspaceScope(project);
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const storage = path.join(directory, "data");
+  const store = new EnvironmentStore(storage);
+  const shared = { name: "SHARED", value: "old", description: "", askFirst: true };
+  await store.save(project, shared);
+  await store.save(project, { ...shared, name: "ONCE" });
+  await store.save(project, { ...shared, name: "AUTO", askFirst: false });
+  await store.save(local, { ...shared, name: "LOCAL" });
+  const input = { variables: ["SHARED", "LOCAL", "ONCE", "AUTO"], command: "true" };
+  const run = (approvalId?: string) =>
+    execute({ store, scope: project, approvals, input: { ...input, approvalId } });
+  await expect(run()).rejects.toThrow("approvalId");
+  const [request] = approvals.list(local.id);
+  expect(request.eligible).toEqual(["SHARED", "LOCAL", "ONCE"]);
+  await expect(approvals.always(store, other, request.id, ["SHARED"])).rejects.toThrow();
+  await expect(approvals.always(store, project, request.id, ["AUTO"])).rejects.toThrow();
+  await approvals.always(store, project, request.id, ["SHARED", "LOCAL"]);
+  expect((await run(request.id)).exitCode).toBe(0);
+  await expect(run(request.id)).rejects.toThrow();
+  const reopened = new EnvironmentStore(storage);
+  expect((await reopened.read(local)).map((v) => v.name)).toEqual(["LOCAL"]);
+  expect((await reopened.accessSnapshot(other)).effective.get("SHARED")?.askFirst).toBe(true);
+  await reopened.save(project, { ...shared, value: "new" });
+  const saved = await reopened.accessSnapshot(project);
+  expect(saved.effective.get("SHARED")).toMatchObject({ value: "new", askFirst: false });
+  expect(saved.effective.get("ONCE")?.askFirst).toBe(true);
+  expect(saved.effective.get("LOCAL")?.askFirst).toBe(false);
+  await reopened.save(local, { ...shared, value: "override" });
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(true);
+  await reopened.remove(local, "SHARED");
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(false);
+  await reopened.revokeDefault(project, "SHARED");
+  expect((await reopened.accessSnapshot(project)).effective.get("SHARED")?.askFirst).toBe(true);
+});
+
+test("persistent approval rejects a stale selection and never follows a deleted or protected name", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const local = await workspaceScope(scope);
+  const variable = { name: "TOKEN", value: "original", askFirst: true, description: "" };
+  await store.save(scope, variable);
+  const request = async () => {
+    await expect(
+      execute({ store, scope, approvals, input: { variables: ["TOKEN"], command: "true" } }),
+    ).rejects.toThrow("approvalId");
+    return approvals.list(local.id).at(-1)!.id;
+  };
+  const stale = await request();
+  await store.save(scope, { ...variable, value: "rotated" });
+  await expect(approvals.always(store, scope, stale, ["TOKEN"])).rejects.toThrow();
+  await approvals.always(store, scope, await request(), ["TOKEN"]);
+  await store.remove(scope, "TOKEN");
+  await store.save(scope, variable);
+  expect((await store.accessSnapshot(scope)).effective.get("TOKEN")?.askFirst).toBe(true);
+  const pending = await request();
+  await store.configureProxy(scope, "TOKEN", null, "https://example.com/api");
+  await expect(approvals.always(store, scope, pending, ["TOKEN"])).rejects.toThrow();
+  await expect(store.readValue(scope, "TOKEN")).rejects.toThrow("IronProxy");
+});
+
+test("chat approvals accept only typed request references from environment tool results", () => {
+  const approvalId = "cc820808-607d-4456-9324-7870d3017c24";
+  const text = JSON.stringify({ kind: "environment.approval", approvalId });
+  const transform = (output: unknown, error: unknown = null) =>
+    transformApproval({
+      phase: "complete",
+      item: {
+        type: "tool_call",
+        callId: "run",
+        name: "mcp__project_environment__project_environment_run",
+        status: "failed",
+        error,
+        detail: { type: "unknown", input: { approvalId }, output },
+      },
+    });
+  for (const output of [text, [{ type: "text", text }], { content: [{ type: "text", text }] }]) {
+    expect(transform(output)?.items[0].data).toEqual({ approvalId });
+  }
+  expect(transform(null, { message: text })?.items[0].data).toEqual({ approvalId });
+  for (const other of [
+    null,
+    approvalId,
+    JSON.stringify({ approvalId }),
+    JSON.stringify({ output: text }),
+    text.replace(approvalId, "bad"),
+    "Denied",
+  ]) {
+    expect(transform(other)).toBeUndefined();
+  }
 });

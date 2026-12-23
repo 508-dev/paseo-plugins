@@ -38,6 +38,20 @@ Git worktrees of the same repository inherit the same project defaults. To overr
 
 <img src="docs/qa/workspace-override-compact.png" alt="A saved workspace override in the compact Variables panel" width="390">
 
+## Agent access
+
+In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.
+
+- **Automatic** lets commands receive the value immediately.
+- **Ask first** shows a request card in the agent chat when Paseo exposes the tool result. The same request is always available in the workspace Environment panel. Check the directory, command, request ID and all variable names. Choose **Allow once**, **Allow for 10 minutes** or **Deny**. Ask the agent to retry with its approval ID. Approval alone never launches the command. You can revoke an unused or timed approval from the panel.
+- **Protected** uses the IronProxy routes below. Commands cannot receive the value through the plugin.
+
+Choose **Always allow…** on a pending command to select individual Ask first variables. Confirm with **Always allow selected**. The original command gets one retry with all requested variables. Future commands in this workspace can read the selected values without approval, including after rotation. Inherited values continue to follow the project. A workspace override takes precedence. Protected credentials are excluded.
+
+In **Agent access**, choose **Restore Ask first** for an inherited exception, or check a local variable and save. Revoking a command retry only cancels that retry. Persistent permissions survive plugin reloads.
+
+Pending requests and temporary grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
+
 ## Protect a credential with IronProxy
 
 In the all-workspaces Variables catalogue, open the credential’s actions menu and choose **Protect**. The workspace Environment panel also offers **Protect**. Pick a preset or select an HTTP method and enter one exact public HTTPS endpoint. GET, POST, PUT, PATCH and DELETE are available for the first request. Agents must explicitly select the default operation by ID when it writes. The endpoint must accept an Authorization bearer token and must keep credentials out of its responses. Agent discovery includes the name, description, approved route and a hint to call `project_environment_request` with the name. Other requests and ordinary variables keep their existing behavior.
@@ -86,6 +100,10 @@ Results show project defaults and variables saved in individual active workspace
 ## Reveal or copy a value
 
 Tap the eye next to the variable name to reveal the value or the clipboard to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
+
+In a workspace’s Environment panel, the host name under the title opens **Other hosts** when other hosts are configured and navigation is available. It lists workspaces whose reported Git remote matches the current repository. Open a workspace to check its variables. Offline hosts and workspaces without Git remote information cannot provide matches.
+
+To transfer ordinary variables, select the source scope and open **Other hosts**. Select names and choose **Copy selected as NAME=value**. This writes plaintext to the device clipboard, which may retain a history. Open the destination workspace, choose the scope, then use **Add variable → Paste variables** and review conflicts. Only single-line names and values transfer. Descriptions and IronProxy policies stay on the source host. Protected credentials cannot be exported.
 
 Choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
 
