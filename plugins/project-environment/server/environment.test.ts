@@ -1305,3 +1305,22 @@ test("batch generators accept only the proposed keys and never save partial resu
   await p.decide(scope, decision);
   expect((await broker.store.readWorkspace(scope)).map((v) => v.value)).toEqual(["one", "two"]);
 });
+
+test("a detached descendant holding both output pipes cannot delay a timeout", async () => {
+  const { store, scope } = await fixture();
+  await store.save(scope, { name: "SETTING", description: "", value: "sample" });
+  const start = Date.now();
+  const result = await execute({
+    store,
+    scope,
+    input: {
+      command: node(
+        `require("node:child_process").spawn("sleep",["3"],{detached:true,stdio:"inherit"}).unref()`,
+      ),
+      variables: ["SETTING"],
+      timeoutMs: 400,
+    },
+  });
+  expect(result.stopped).toBe("timeout");
+  expect(Date.now() - start).toBeLessThan(2200);
+});

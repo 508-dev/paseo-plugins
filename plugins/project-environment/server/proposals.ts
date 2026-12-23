@@ -152,7 +152,6 @@ export class VariableProposals {
         expiresAt: Date.now() + lifetime,
       });
       this.decisions.emit(id);
-      if (this.completed.size > 256) this.completed.delete(this.completed.keys().next().value!);
     } finally {
       entry.saving = false;
     }
@@ -211,6 +210,8 @@ export class VariableProposals {
     if (
       signal.aborted ||
       this.pending.size >= 64 ||
+      // Reserve a receipt for every pending decision until its full lifetime elapses.
+      this.pending.size + this.completed.size >= 256 ||
       [...this.pending.values()].filter((e) => e.workspace === workspace.id).length >= 8
     )
       throw new Error("Unavailable");

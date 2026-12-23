@@ -114,6 +114,9 @@ function run(
     function stop(reason: NonNullable<ExecutionResult["stopped"]>) {
       if (stopped) return;
       stopped = reason;
+      // Detached descendants can keep inherited pipe descriptors open after the shell exits.
+      child.stdout.destroy();
+      child.stderr.destroy();
       if (child.pid) {
         try {
           process.kill(-child.pid, "SIGKILL");

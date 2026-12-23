@@ -42,17 +42,37 @@ function WorkspaceEnvironment({
   const [scope, setScope] = useState<"project" | "workspace">("project");
   const showProject = useCallback(() => setScope("project"), []);
   const showWorkspace = useCallback(() => setScope("workspace"), []);
+  const styles = useMemo(
+    () => ({
+      screen: { flex: 1, backgroundColor: theme.colors.surface0 },
+      content: {
+        padding: layout.compact ? 16 : 24,
+        gap: 20,
+        maxWidth: 900,
+        width: "100%" as const,
+        alignSelf: "center" as const,
+      },
+    }),
+    [theme, layout.compact],
+  );
   return (
-    <ScopedEnvironment
-      key={scope}
-      {...{ theme, layout, host, workspaceId, navigation, scope, showProject, showWorkspace }}
-    />
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
+      <ScopedEnvironment
+        key={scope}
+        {...{ theme, host, workspaceId, navigation, scope, showProject, showWorkspace }}
+      />
+    </ScrollView>
   );
 }
 
 type ScopedEnvironmentProps = Pick<
   PluginWorkspacePanelProps,
-  "theme" | "layout" | "host" | "workspaceId" | "navigation"
+  "theme" | "host" | "workspaceId" | "navigation"
 > & {
   scope: "project" | "workspace";
   showProject(): void;
@@ -61,7 +81,6 @@ type ScopedEnvironmentProps = Pick<
 
 function ScopedEnvironment({
   theme,
-  layout,
   host,
   workspaceId,
   navigation,
@@ -151,14 +170,6 @@ function ScopedEnvironment({
   );
   const styles = useMemo(
     () => ({
-      screen: { flex: 1, backgroundColor: theme.colors.surface0 },
-      content: {
-        padding: layout.compact ? 16 : 24,
-        gap: 20,
-        maxWidth: 900,
-        width: "100%" as const,
-        alignSelf: "center" as const,
-      },
       heading: { gap: 6 },
       toolbar: {
         flexDirection: "row" as const,
@@ -175,7 +186,7 @@ function ScopedEnvironment({
       section: { gap: 12 },
       actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
     }),
-    [theme, layout.compact],
+    [theme],
   );
   const { refetch } = variables;
   const retry = useCallback(() => {
@@ -213,11 +224,7 @@ function ScopedEnvironment({
   if (form.status === "error") messageStyle = styles.error;
   if (form.status === "saved") messageStyle = styles.success;
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
+    <>
       <View style={styles.heading}>
         <View style={styles.toolbar}>
           <View>
@@ -256,7 +263,6 @@ function ScopedEnvironment({
             : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
-      <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       <ApprovalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       {adding && (
         <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>
@@ -413,6 +419,6 @@ function ScopedEnvironment({
           ))}
       </View>
       <Text style={styles.detail}>{t("environmentPrivacy")}</Text>
-    </ScrollView>
+    </>
   );
 }

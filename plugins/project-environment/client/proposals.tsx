@@ -85,7 +85,7 @@ export function ProposalQueue({ proposalId, ...ctx }: Context & { proposalId?: s
     retry: false,
   });
   const [receipt, setReceipt] = useState("");
-  if (query.isError)
+  if (query.isError && !query.data)
     return <Text style={styles.danger}>Could not load variable proposals. Retrying…</Text>;
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
   if (!entries?.length)
@@ -96,6 +96,9 @@ export function ProposalQueue({ proposalId, ...ctx }: Context & { proposalId?: s
     ) : null;
   return (
     <View style={group}>
+      {query.isError && (
+        <Text style={styles.danger}>Refresh failed. Keeping your edits while retrying…</Text>
+      )}
       {entries.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
       ))}
