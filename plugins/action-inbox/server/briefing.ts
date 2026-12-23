@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import { lastFailure, recordFailure, runnerFailure } from "./briefing-diagnostics";
 import { briefingProviders } from "./briefing-providers";
 import type { z } from "zod";
 import { briefingInput, highlights } from "../shared/briefing";
@@ -63,6 +64,12 @@ export function briefingCommand(provider: string, model: string) {
   return null;
 }
 
+class RunnerError extends Error {
+  constructor(readonly reason: ReturnType<typeof runnerFailure>) {
+    super(reason);
+  }
+}
+
 function generate(command: NonNullable<ReturnType<typeof briefingCommand>>, input: Input) {
   // Desktop-launched daemons commonly lack the shell's native installer and Homebrew paths.
   const path = [
@@ -84,8 +91,8 @@ function generate(command: NonNullable<ReturnType<typeof briefingCommand>>, inpu
         killSignal: "SIGKILL",
         maxBuffer: 32768,
       },
-      (error, stdout) => {
-        if (error) reject(new Error("Tool-free generation unavailable"));
+      (error, stdout, stderr) => {
+        if (error) reject(new RunnerError(runnerFailure(error, stderr + "\n" + stdout)));
         else resolve(stdout);
       },
     );
@@ -94,7 +101,7 @@ function generate(command: NonNullable<ReturnType<typeof briefingCommand>>, inpu
   });
 }
 
-async function infer(input: Input, { paseo }: PluginHandlerContext) {
+async function selectModel({ paseo }: PluginHandlerContext) {
   const cwd = tmpdir();
   const [catalog, preferences] = await Promise.all([
     paseo.providers.snapshot({ cwd }),
@@ -116,18 +123,43 @@ async function infer(input: Input, { paseo }: PluginHandlerContext) {
     const ready = await paseo.providers.waitForReady({ cwd, timeoutMs: 5000 });
     choices = eligible(ready.entries);
   }
-  const supported = choices.flatMap(({ provider, model }) => {
-    const command = briefingCommand(provider, model);
-    return command ? [{ command, model: provider + "/" + model }] : [];
+  const choice = choices[0];
+  if (!choice) return null;
+  const command = briefingCommand(choice.provider, choice.model);
+  return command ? { command, model: choice.provider + "/" + choice.model } : null;
+}
+
+export async function readBriefingStatus(_input: unknown, context: PluginHandlerContext) {
+  const [choice, failure] = await Promise.all([
+    selectModel(context).catch(() => null),
+    lastFailure(),
+  ]);
+  return { model: choice?.model ?? null, lastFailure: failure };
+}
+
+async function infer(input: Input, context: PluginHandlerContext) {
+  const choice = await selectModel(context).catch(async () => {
+    await recordFailure("catalog", null);
+    throw new Error("Briefing catalog unavailable");
   });
-  for (const { command, model } of supported.slice(0, 2)) {
-    try {
-      return { model, picks: parseHighlights(await generate(command, input), input.items.length) };
-    } catch {
-      /* Try one other tool-free model. */
-    }
+  if (!choice) {
+    await recordFailure("unavailable", null);
+    throw new Error("No tool-free briefing model available");
   }
-  throw new Error("No available tool-free briefing model completed the request");
+  const { command, model } = choice;
+  let output: string;
+  try {
+    output = await generate(command, input);
+  } catch (error) {
+    await recordFailure(error instanceof RunnerError ? error.reason : "runner", model);
+    throw new Error("Briefing generation failed");
+  }
+  try {
+    return { model, picks: parseHighlights(output, input.items.length) };
+  } catch {
+    await recordFailure("invalid", model);
+    throw new Error("Invalid briefing response");
+  }
 }
 
 // Different filters can overlap. Share identical work and cap simultaneous calls.
@@ -140,7 +172,10 @@ export function createBriefingHandler(generateBrief = infer) {
     if (cached && cached.expires > Date.now()) return cached.result;
     const active = pending.get(key);
     if (active) return active;
-    if (pending.size >= 4) throw new Error("Briefing host is busy");
+    if (pending.size >= 4)
+      return recordFailure("busy", null).then(() => {
+        throw new Error("Briefing host is busy");
+      });
     const result = generateBrief(input, context)
       .then((value) => {
         cache.delete(key);
