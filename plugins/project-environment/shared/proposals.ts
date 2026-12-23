@@ -20,10 +20,16 @@ export const proposal = z.object({
 export type Proposal = z.infer<typeof proposal>;
 const workspace = z.object({ workspaceId: z.string().min(1) });
 const reference = workspace.extend({ id: proposal.shape.id });
+const expiredProposal = z.object({
+  id: proposal.shape.id,
+  expiresAt: proposal.shape.expiresAt,
+  names: z.array(variableName),
+});
+export type ExpiredProposal = z.infer<typeof expiredProposal>;
 export const pendingVariables = defineRpc({
   name: "environment.pending-variables",
   input: workspace,
-  output: z.object({ entries: z.array(proposal) }),
+  output: z.object({ entries: z.array(proposal), expired: z.array(expiredProposal).optional() }),
 });
 export const generateProposal = defineRpc({
   name: "environment.generate-proposal",

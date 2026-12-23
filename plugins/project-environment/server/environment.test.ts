@@ -1278,6 +1278,13 @@ test("generation requires a separate decision and withholds stderr, failures and
   try {
     Date.now = () => now() + 601000;
     await expect(p.generate(scope, expiring)).rejects.toThrow();
+    expect(await p.list(scope)).toEqual([]);
+    const { expired } = await p.queue(scope);
+    expect(expired).toEqual([{ id: expiring, expiresAt: expect.any(Number), names: [row.name] }]);
+    expect((await p.queue((await fixture()).scope)).expired).toEqual([]);
+    await expect(p.reveal(scope, expiring, row.name)).rejects.toThrow();
+    await expect(p.decide(scope, { ...decision, id: expiring })).rejects.toThrow();
+    Date.now = () => now() + 25 * 3600000;
     expect(p.empty).toBe(true);
   } finally {
     Date.now = now;

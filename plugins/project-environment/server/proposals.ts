@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { variableInput, variableName } from "../shared/environment";
-import type { Decision, Proposal } from "../shared/proposals";
+import type { Decision, Proposal, ExpiredProposal } from "../shared/proposals";
 import {
   proposalRevision,
   type ProposalSnapshot,
@@ -63,9 +63,14 @@ function lookup(list: Variable[], name: string) {
   return list.find((v) => v.name === name);
 }
 const lifetime = 600000;
+const historyLifetime = 24 * 60 * 60 * 1000;
 
 export class VariableProposals {
   private decisions = new EventEmitter();
+  private expired = new Map<
+    string,
+    { workspace: string; project: string; summary: ExpiredProposal }
+  >();
   private pending = new Map<string, Entry>();
   private completed = new Map<
     string,
@@ -84,23 +89,46 @@ export class VariableProposals {
     this.controller.abort();
     clearInterval(this.timer);
     this.pending.clear();
+    this.expired.clear();
     this.completed.clear();
   }
   private prune() {
-    for (const [id, e] of this.pending)
-      if (!e.saving && e.metadata.expiresAt <= Date.now()) this.pending.delete(id);
-    for (const [id, e] of this.completed) if (e.expiresAt <= Date.now()) this.completed.delete(id);
+    const now = Date.now();
+    for (const [id, e] of this.pending) {
+      if (e.saving || e.metadata.expiresAt > now) continue;
+      // Never keep commands, descriptions, snapshots or proposed values in history.
+      this.pending.delete(id);
+      this.expired.set(id, {
+        workspace: e.workspace,
+        project: e.project,
+        summary: { id, expiresAt: e.metadata.expiresAt, names: e.metadata.rows.map((r) => r.name) },
+      });
+      this.decisions.emit(id);
+    }
+    for (const [id, e] of this.expired)
+      if (e.summary.expiresAt + historyLifetime <= now || this.expired.size > 256)
+        this.expired.delete(id);
+    for (const [id, e] of this.completed) if (e.expiresAt <= now) this.completed.delete(id);
   }
   get empty() {
     this.prune();
-    return !this.pending.size;
+    return !this.pending.size && !this.expired.size;
   }
-  async list(project: ProjectScope) {
+  async queue(project: ProjectScope) {
     const workspace = await workspaceScope(project);
     this.prune();
-    return [...this.pending.values()]
-      .filter((e) => e.project === project.id && e.workspace === workspace.id)
-      .map((e) => e.metadata);
+    const matches = (e: { project: string; workspace: string }) =>
+      e.project === project.id && e.workspace === workspace.id;
+    return {
+      entries: [...this.pending.values()].filter(matches).map((e) => e.metadata),
+      expired: [...this.expired.values()]
+        .filter(matches)
+        .map((e) => e.summary)
+        .toReversed(),
+    };
+  }
+  async list(project: ProjectScope) {
+    return (await this.queue(project)).entries;
   }
   private async get(project: ProjectScope, id: string) {
     const workspace = await workspaceScope(project);
@@ -277,7 +305,7 @@ export class VariableProposals {
                   kind: "environment.proposal",
                   proposalId,
                   message:
-                    "Ask the user to review in chat or Environment within 10 minutes. Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
+                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. If shown, Run command prepares the values. Save is separate. Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
                 }),
               },
             ],
@@ -330,6 +358,13 @@ export class VariableProposals {
           }
           this.prune();
         }
+        const expired = this.expired.get(proposalId);
+        if (expired?.workspace === workspace.id && expired.project === project.id)
+          return {
+            content: [
+              { type: "text", text: JSON.stringify({ status: "expired", ...expired.summary }) },
+            ],
+          };
         const done = this.completed.get(proposalId);
         const pending = this.pending.get(proposalId);
         const result =
