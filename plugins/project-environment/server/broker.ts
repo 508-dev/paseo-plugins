@@ -1,3 +1,4 @@
+import { VariableProposals } from "./proposals";
 import { ApprovalError, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -31,7 +32,7 @@ const brokerState = z.object({
 });
 type BrokerState = z.infer<typeof brokerState>;
 export const toolInstructions =
-  "Use project_environment_list to discover available variable names and descriptions. For credentials marked IronProxy, use project_environment_request with the name. For commands needing ordinary variables, use project_environment_run and request only the variable names needed. Reference values through environment variables in code; never put values in tool arguments, source files, chat, or logs. Do not print or encode credentials. Commands have host filesystem/network access and can perform actions allowed by the credentials. Values are read fresh on every execution.";
+  "Use project_environment_list to discover available variable names and descriptions. For credentials marked IronProxy, use project_environment_request with the name. For commands needing ordinary variables, use project_environment_run and request only the variable names needed. Reference values through environment variables in code; never put values in tool arguments, source files, chat, or logs. Do not print or encode credentials. Commands have host filesystem/network access and can perform actions allowed by the credentials. Values are read fresh on every execution. To save generated variables, use project_environment_propose_variable with randomBytes or a generator command. Ask the user to review and check project_environment_proposal_status.";
 
 export class EnvironmentBroker {
   private server: Server | null = null;
@@ -41,10 +42,12 @@ export class EnvironmentBroker {
   private active = 0;
   private transports = new Set<StreamableHTTPServerTransport>();
   readonly store: EnvironmentStore;
+  readonly variableProposals: VariableProposals;
   readonly approvals = new CommandApprovals();
 
   constructor(private directory: string) {
     this.store = new EnvironmentStore(path.join(directory, "projects"));
+    this.variableProposals = new VariableProposals(this.store);
   }
 
   private drafts = new Map<string, AllowedRequest[]>();
@@ -292,6 +295,7 @@ export class EnvironmentBroker {
           };
         },
       );
+      this.variableProposals.register(mcp, binding.scope, this.lifetime.signal);
       response.on("close", () => {
         this.active -= 1;
         this.transports.delete(transport);
@@ -360,6 +364,7 @@ export class EnvironmentBroker {
 
   async close(): Promise<void> {
     this.lifetime.abort();
+    this.variableProposals.close();
     await Promise.all([...this.transports].map((transport) => transport.close()));
     const server = this.server;
     if (server) {

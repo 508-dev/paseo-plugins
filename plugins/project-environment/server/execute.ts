@@ -56,10 +56,7 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
   const input = executionInput.parse(options.input);
   if (options.signal?.aborted) throw new Error("Environment command canceled");
   const { variables, secrets } = await options.store.readEffective(options.scope);
-  const env: NodeJS.ProcessEnv = {};
-  for (const name of BASE_ENVIRONMENT) {
-    if (process.env[name] !== undefined) env[name] = process.env[name];
-  }
+  const env = baseEnvironment();
   const requested = input.variables.map((name) => {
     const variable = variables.find((entry) => entry.name === name);
     if (!variable)
@@ -77,9 +74,35 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
     options.approvals.authorize(workspace.id, options.scope, input, requested);
   }
   if (options.signal?.aborted) throw new Error("Canceled");
+  return run(options.scope.cwd, input, env, options.signal, secrets);
+}
+
+function baseEnvironment() {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of BASE_ENVIRONMENT) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
+  return env;
+}
+
+export async function capture(cwd: string, command: string, signal: AbortSignal) {
+  const result = await run(cwd, { command, timeoutMs: 30000 }, baseEnvironment(), signal, null);
+  if (result.stopped || result.exitCode !== 0) throw new Error("Generation failed");
+  return result.output;
+}
+
+// A null redaction list is internal capture mode. Never merge stderr into a proposed value.
+function run(
+  cwd: string,
+  input: { command: string; timeoutMs: number },
+  env: NodeJS.ProcessEnv,
+  abort: AbortSignal | undefined,
+  secrets: string[] | null,
+): Promise<ExecutionResult> {
+  if (abort?.aborted) throw new Error("Canceled");
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", input.command], {
-      cwd: options.scope.cwd,
+      cwd,
       env,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -91,6 +114,9 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
     function stop(reason: NonNullable<ExecutionResult["stopped"]>) {
       if (stopped) return;
       stopped = reason;
+      // Detached descendants can keep inherited pipe descriptors open after the shell exits.
+      child.stdout.destroy();
+      child.stderr.destroy();
       if (child.pid) {
         try {
           process.kill(-child.pid, "SIGKILL");
@@ -115,11 +141,11 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
       stop("canceled");
     }
     const timer = setTimeout(() => stop("timeout"), input.timeoutMs);
-    options.signal?.addEventListener("abort", cancel, { once: true });
-    if (options.signal?.aborted) cancel();
+    abort?.addEventListener("abort", cancel, { once: true });
+    if (abort?.aborted) cancel();
     function cleanup() {
       clearTimeout(timer);
-      options.signal?.removeEventListener("abort", cancel);
+      abort?.removeEventListener("abort", cancel);
     }
     child.stdout.on("data", (chunk: Buffer) => collect(stdout, chunk));
     child.stderr.on("data", (chunk: Buffer) => collect(stderr, chunk));
@@ -132,9 +158,11 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
       // A killed command may have printed only a prefix of a credential.
       const output = stopped
         ? "Command stopped; output withheld."
-        : [stdout, stderr]
-            .map((chunks) => redact(Buffer.concat(chunks).toString("utf8"), secrets))
-            .join("");
+        : secrets === null
+          ? Buffer.concat(stdout).toString("utf8")
+          : [stdout, stderr]
+              .map((chunks) => redact(Buffer.concat(chunks).toString("utf8"), secrets))
+              .join("");
       resolve({ output, exitCode, signal, stopped });
     });
   });

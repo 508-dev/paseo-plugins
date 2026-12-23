@@ -310,6 +310,8 @@ test("the same MCP client uses an updated API key without reopening its agent", 
     "project_environment_run",
     "project_environment_request",
     "project_environment_propose_request",
+    "project_environment_propose_variable",
+    "project_environment_proposal_status",
   ]);
   const command = node(
     `fetch('http://127.0.0.1:${address.port}', { headers: { Authorization: 'Bearer ' + process.env.API_KEY } }).then(r => r.text()).then(console.log)`,
@@ -1111,4 +1113,214 @@ test("chat approvals accept only typed request references from environment tool 
   ]) {
     expect(transform(other)).toBeUndefined();
   }
+});
+
+test("MCP proposals expose only a reference and report the reviewed subset", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const client = new Client({ name: "proposals", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(await broker.endpoint(scope))));
+  cleanup.push(() => client.close());
+  const name = "project_environment_propose_variable";
+  const result = await client.callTool({
+    name,
+    arguments: {
+      variables: [
+        { name: "SESSION_SECRET", description: "Generated", randomBytes: 32 },
+        { name: "REGION", description: "Region", publicValue: "west" },
+      ],
+    },
+  });
+  const { proposalId: id } = JSON.parse(toolText(result));
+  const status = async () =>
+    JSON.parse(
+      toolText(
+        await client.callTool({
+          name: "project_environment_proposal_status",
+          arguments: { proposalId: id },
+        }),
+      ),
+    );
+  expect(await status()).toEqual({ status: "pending" });
+  const card = transformApproval({
+    phase: "complete",
+    item: {
+      type: "tool_call",
+      callId: "proposal",
+      name: "project_environment." + name,
+      status: "completed",
+      detail: { type: "unknown", input: null, output: result },
+      error: null,
+    },
+  });
+  expect(card?.items[0]).toMatchObject({ kind: "variable-proposal", data: { proposalId: id } });
+  const proposals = broker.variableProposals;
+  const { value } = await proposals.reveal(scope, id, "SESSION_SECRET");
+  expect(value.length).toBe(43);
+  expect(JSON.stringify([result, card, await proposals.list(scope)])).not.toContain(value);
+  expect((await broker.store.readEffective(scope)).variables).toEqual([]);
+  const other = (await fixture()).scope;
+  expect(await proposals.list(other)).toEqual([]);
+  await expect(proposals.reveal(other, id, "SESSION_SECRET")).rejects.toThrow();
+  const decision = {
+    workspaceId: "workspace",
+    id,
+    scope: "workspace" as const,
+    selected: [
+      { name: "SESSION_SECRET", description: "Reviewed", askFirst: true, overwrite: false },
+    ],
+  };
+  await expect(proposals.decide(other, decision)).rejects.toThrow();
+  const waiting = client.callTool({
+    name: "project_environment_proposal_status",
+    arguments: { proposalId: id, waitSeconds: 5 },
+  });
+  const results = await Promise.allSettled([
+    proposals.decide(scope, decision),
+    proposals.decide(scope, decision),
+  ]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(JSON.parse(toolText(await waiting))).toEqual(await status());
+  expect(await status()).toEqual({
+    status: "saved",
+    names: ["SESSION_SECRET"],
+    scope: "workspace",
+  });
+  expect(await broker.store.read(scope)).toEqual([]);
+  expect(await broker.store.readWorkspace(scope)).toMatchObject([
+    { name: "SESSION_SECRET", value, description: "Reviewed", askFirst: true },
+  ]);
+  await expect(proposals.reveal(scope, id, "SESSION_SECRET")).rejects.toThrow();
+});
+
+test("confirmation cannot replace changed or protected values, including inherited defaults", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const { store, variableProposals: p } = broker;
+  const variable = { name: "REGION", description: "Default", value: "original" };
+  await store.save(scope, variable);
+  const create = () =>
+    p.create(
+      scope,
+      { variables: [{ name: "REGION", description: "Proposed", publicValue: "next" }] },
+      new AbortController().signal,
+    );
+  const id = await create();
+  expect((await p.list(scope))[0].rows[0]).toMatchObject({
+    workspace: "override",
+    project: "overwrite",
+  });
+  const row = {
+    name: "REGION",
+    description: "Edited",
+    value: "edited",
+    askFirst: false,
+    overwrite: false,
+  };
+  const decide = (proposalId: string, scopeName: "project" | "workspace", overwrite = true) =>
+    p.decide(scope, {
+      id: proposalId,
+      workspaceId: "w",
+      scope: scopeName,
+      selected: [{ ...row, overwrite }],
+    });
+  await expect(decide(id, "workspace", false)).rejects.toThrow();
+  await expect(decide(id, "project", false)).rejects.toThrow();
+  await store.save(scope, { ...variable, value: "changed" });
+  await expect(decide(id, "project")).rejects.toThrow();
+  await expect(decide(id, "workspace")).rejects.toThrow();
+  expect((await store.read(scope))[0].value).toBe("changed");
+  await decide(await create(), "project");
+  expect((await store.read(scope))[0]).toMatchObject({
+    value: "edited",
+    description: "Edited",
+    askFirst: false,
+  });
+  await store.remove(scope, "REGION");
+  await store.save(scope, { ...variable, proxyUrl: "https://example.org/api" });
+  const protectedId = await create();
+  await expect(decide(protectedId, "project")).rejects.toThrow();
+  await expect(decide(protectedId, "workspace")).rejects.toThrow();
+  expect(await store.readWorkspace(scope)).toEqual([]);
+});
+
+test("generation requires a separate decision and withholds stderr, failures and expired values", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const p = broker.variableProposals;
+  const row = { name: "SETTING", description: "Setting" };
+  const submit = (command: string) =>
+    p.create(scope, { variables: [row], command }, new AbortController().signal);
+  const id = await submit("printf 'generated\\n'; printf 'warning' >&2");
+  const decision = {
+    id,
+    workspaceId: "w",
+    scope: "workspace" as const,
+    selected: [{ ...row, askFirst: true, overwrite: false }],
+  };
+  await expect(p.reveal(scope, id, row.name)).rejects.toThrow();
+  await expect(p.decide(scope, decision)).rejects.toThrow();
+  await p.generate(scope, id);
+  await expect(p.generate(scope, id)).rejects.toThrow();
+  expect(await p.reveal(scope, id, row.name)).toEqual({ value: "generated" });
+  expect(await broker.store.readWorkspace(scope)).toEqual([]);
+  await p.decide(scope, { ...decision, selected: [] });
+  await expect(p.decide(scope, decision)).rejects.toThrow();
+  const bad = await submit("printf partial; exit 1");
+  await expect(p.generate(scope, bad)).rejects.toThrow("Output withheld");
+  expect(await p.list(scope)).toEqual([]);
+  const expiring = await submit("printf test");
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 601000;
+    await expect(p.generate(scope, expiring)).rejects.toThrow();
+    expect(p.empty).toBe(true);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("batch generators accept only the proposed keys and never save partial results", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const p = broker.variableProposals;
+  const variables = ["FIRST", "SECOND"].map((name) => ({ name, description: "Setting" }));
+  const submit = (command: string) =>
+    p.create(scope, { variables, command }, new AbortController().signal);
+  const bad = await submit(`printf '{"FIRST":"one","OTHER":"two"}'`);
+  await expect(p.generate(scope, bad)).rejects.toThrow("Output withheld");
+  const id = await submit(`printf '{"FIRST":"one","SECOND":"two"}'`);
+  await p.generate(scope, id);
+  const selected = variables.map((row) => ({ ...row, askFirst: true, overwrite: false }));
+  const decision = { workspaceId: "w", scope: "workspace" as const, id, selected };
+  await expect(
+    p.decide(scope, { ...decision, selected: [selected[0], selected[0]] }),
+  ).rejects.toThrow();
+  expect(await broker.store.readWorkspace(scope)).toEqual([]);
+  await p.decide(scope, decision);
+  expect((await broker.store.readWorkspace(scope)).map((v) => v.value)).toEqual(["one", "two"]);
+});
+
+test("a detached descendant holding both output pipes cannot delay a timeout", async () => {
+  const { store, scope } = await fixture();
+  await store.save(scope, { name: "SETTING", description: "", value: "sample" });
+  const start = Date.now();
+  const result = await execute({
+    store,
+    scope,
+    input: {
+      command: node(
+        `require("node:child_process").spawn("sleep",["3"],{detached:true,stdio:"inherit"}).unref()`,
+      ),
+      variables: ["SETTING"],
+      timeoutMs: 400,
+    },
+  });
+  expect(result.stopped).toBe("timeout");
+  expect(Date.now() - start).toBeLessThan(2200);
 });
