@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import * as executor from "./execute";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
@@ -1133,6 +1134,15 @@ test("MCP proposals expose only a reference and report the reviewed subset", asy
       ],
     },
   });
+  expect(toolText(result)).not.toContain("Run command");
+  const generated = await client.callTool({
+    name,
+    arguments: {
+      variables: [{ name: "EXAMPLE", description: "Preview" }],
+      command: "printf example",
+    },
+  });
+  expect(toolText(generated)).toContain("Run command & preview");
   const { proposalId: id } = JSON.parse(toolText(result));
   const status = async () =>
     JSON.parse(
@@ -1278,6 +1288,13 @@ test("generation requires a separate decision and withholds stderr, failures and
   try {
     Date.now = () => now() + 601000;
     await expect(p.generate(scope, expiring)).rejects.toThrow();
+    expect(await p.list(scope)).toEqual([]);
+    const { expired } = await p.queue(scope);
+    expect(expired).toEqual([{ id: expiring, expiresAt: expect.any(Number), names: [row.name] }]);
+    expect((await p.queue((await fixture()).scope)).expired).toEqual([]);
+    await expect(p.reveal(scope, expiring, row.name)).rejects.toThrow();
+    await expect(p.decide(scope, { ...decision, id: expiring })).rejects.toThrow();
+    Date.now = () => now() + 25 * 3600000;
     expect(p.empty).toBe(true);
   } finally {
     Date.now = now;
@@ -1323,4 +1340,124 @@ test("a detached descendant holding both output pipes cannot delay a timeout", a
   });
   expect(result.stopped).toBe("timeout");
   expect(Date.now() - start).toBeLessThan(2200);
+});
+
+test("a running generator expires in the queue and MCP status before capture finishes", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const client = new Client({ name: "expiry", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(await broker.endpoint(scope))));
+  cleanup.push(() => client.close());
+  const p = broker.variableProposals;
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const capture = vi.spyOn(executor, "capture");
+  const submit = (name: string) =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "private description" }], command: "printf fixture" },
+      new AbortController().signal,
+    );
+  try {
+    const first = await submit("FIRST");
+    const deadline = now + 600000;
+    now += 1000;
+    const second = await submit("SECOND");
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let finish!: (value: string) => void;
+    const output = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    capture.mockImplementationOnce(() => {
+      started();
+      return output;
+    });
+    const running = p.generate(scope, first);
+    await ready;
+    now += 600001;
+    const queue = await p.queue(scope);
+    expect(queue.entries).toEqual([]);
+    expect(queue.expired).toEqual([
+      { id: second, expiresAt: deadline + 1000, names: ["SECOND"] },
+      { id: first, expiresAt: deadline, names: ["FIRST"] },
+    ]);
+    const status = JSON.parse(
+      toolText(
+        await client.callTool({
+          name: "project_environment_proposal_status",
+          arguments: { proposalId: first },
+        }),
+      ),
+    );
+    expect(status).toEqual({ status: "expired", id: first, expiresAt: deadline, names: ["FIRST"] });
+    finish("withheld");
+    await expect(running).rejects.toThrow("Output withheld");
+    expect(await p.queue(scope)).toEqual(queue);
+    await expect(p.generate(scope, first)).rejects.toThrow();
+    await expect(p.reveal(scope, first, "FIRST")).rejects.toThrow();
+    const late = await submit("LATE");
+    capture.mockImplementationOnce(async () => {
+      now += 600001;
+      throw new Error("capture failed");
+    });
+    await expect(p.generate(scope, late)).rejects.toThrow("Output withheld");
+    expect((await p.queue(scope)).expired[0].id).toBe(late);
+  } finally {
+    capture.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+test("expiry order and eviction follow deadlines even when an older save fails late", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const p = broker.variableProposals;
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const save = vi.spyOn(broker.store, "saveProposal");
+  const submit = (name: string) =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "", publicValue: "test" }] },
+      new AbortController().signal,
+    );
+  try {
+    const first = await submit("FIRST");
+    now += 1000;
+    const second = await submit("SECOND");
+    let intermediate: string[] = [];
+    save.mockImplementationOnce(async () => {
+      now += 600001;
+      intermediate = (await p.queue(scope)).expired.map((e) => e.id);
+      throw new Error("late save");
+    });
+    await expect(
+      p.decide(scope, {
+        id: first,
+        workspaceId: "w",
+        scope: "workspace",
+        selected: [{ name: "FIRST", description: "", askFirst: true, overwrite: false }],
+      }),
+    ).rejects.toThrow("late save");
+    expect(intermediate).toEqual([second]);
+    expect((await p.queue(scope)).expired.map((e) => e.id)).toEqual([second, first]);
+    for (let i = 0; i < 255; i++) {
+      await submit("NEXT");
+      if (i % 8 === 7) now += 601000;
+    }
+    now += 601000;
+    const history = (await p.queue(scope)).expired;
+    expect(history).toHaveLength(256);
+    expect(history.at(-1)?.id).toBe(second);
+    expect(history.some((e) => e.id === first)).toBe(false);
+  } finally {
+    save.mockRestore();
+    clock.mockRestore();
+  }
 });

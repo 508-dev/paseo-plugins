@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { variableInput, variableName } from "../shared/environment";
-import type { Decision, Proposal } from "../shared/proposals";
+import type { Decision, Proposal, ExpiredProposal } from "../shared/proposals";
 import {
   proposalRevision,
   type ProposalSnapshot,
@@ -50,7 +50,7 @@ type Entry = {
   metadata: Proposal;
   values: Map<string, string>;
   snapshot: ProposalSnapshot;
-  saving: boolean;
+  busy: "save" | "generate" | null;
 };
 function disposition(
   existing?: Variable,
@@ -63,9 +63,17 @@ function lookup(list: Variable[], name: string) {
   return list.find((v) => v.name === name);
 }
 const lifetime = 600000;
+function newestFirst(a: ExpiredProposal, b: ExpiredProposal) {
+  return b.expiresAt - a.expiresAt;
+}
+const historyLifetime = 24 * 60 * 60 * 1000;
 
 export class VariableProposals {
   private decisions = new EventEmitter();
+  private expired = new Map<
+    string,
+    { workspace: string; project: string; summary: ExpiredProposal }
+  >();
   private pending = new Map<string, Entry>();
   private completed = new Map<
     string,
@@ -84,29 +92,56 @@ export class VariableProposals {
     this.controller.abort();
     clearInterval(this.timer);
     this.pending.clear();
+    this.expired.clear();
     this.completed.clear();
   }
   private prune() {
-    for (const [id, e] of this.pending)
-      if (!e.saving && e.metadata.expiresAt <= Date.now()) this.pending.delete(id);
-    for (const [id, e] of this.completed) if (e.expiresAt <= Date.now()) this.completed.delete(id);
+    const now = Date.now();
+    for (const [id, e] of this.pending) {
+      // A write may already have committed, but generation can never save a value.
+      if (e.busy === "save" || e.metadata.expiresAt > now) continue;
+      // Never keep commands, descriptions, snapshots or proposed values in history.
+      this.pending.delete(id);
+      this.expired.set(id, {
+        workspace: e.workspace,
+        project: e.project,
+        summary: { id, expiresAt: e.metadata.expiresAt, names: e.metadata.rows.map((r) => r.name) },
+      });
+      this.decisions.emit(id);
+    }
+    for (const [id, e] of this.expired)
+      if (e.summary.expiresAt + historyLifetime <= now) this.expired.delete(id);
+    if (this.expired.size > 256) {
+      const history = [...this.expired.values()].map((e) => e.summary).toSorted(newestFirst);
+      for (const old of history.slice(256)) this.expired.delete(old.id);
+    }
+    for (const [id, e] of this.completed) if (e.expiresAt <= now) this.completed.delete(id);
   }
   get empty() {
     this.prune();
-    return !this.pending.size;
+    return !this.pending.size && !this.expired.size;
   }
-  async list(project: ProjectScope) {
+  async queue(project: ProjectScope) {
     const workspace = await workspaceScope(project);
     this.prune();
-    return [...this.pending.values()]
-      .filter((e) => e.project === project.id && e.workspace === workspace.id)
-      .map((e) => e.metadata);
+    const matches = (e: { project: string; workspace: string }) =>
+      e.project === project.id && e.workspace === workspace.id;
+    return {
+      entries: [...this.pending.values()].filter(matches).map((e) => e.metadata),
+      expired: [...this.expired.values()]
+        .filter(matches)
+        .map((e) => e.summary)
+        .toSorted(newestFirst),
+    };
+  }
+  async list(project: ProjectScope) {
+    return (await this.queue(project)).entries;
   }
   private async get(project: ProjectScope, id: string) {
     const workspace = await workspaceScope(project);
     this.prune();
     const e = this.pending.get(id);
-    if (!e || e.saving || e.workspace !== workspace.id || e.project !== project.id)
+    if (!e || e.busy || e.workspace !== workspace.id || e.project !== project.id)
       throw new Error("Proposal unavailable");
     return e;
   }
@@ -117,8 +152,8 @@ export class VariableProposals {
   }
   async decide(project: ProjectScope, { id, selected, scope }: Decision) {
     const entry = await this.get(project, id);
-    if (entry.saving || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
-    entry.saving = true;
+    if (entry.busy || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
+    entry.busy = "save";
     try {
       if (selected.length && entry.metadata.command) throw new Error("Generate first");
       const names = selected.map((v) => v.name);
@@ -153,14 +188,14 @@ export class VariableProposals {
       });
       this.decisions.emit(id);
     } finally {
-      entry.saving = false;
+      entry.busy = null;
     }
   }
   async generate(project: ProjectScope, id: string) {
     const entry = await this.get(project, id);
-    if (entry.saving || !entry.metadata.command || this.pending.get(id) !== entry)
+    if (entry.busy || !entry.metadata.command || this.pending.get(id) !== entry)
       throw new Error("Generator unavailable");
-    entry.saving = true;
+    entry.busy = "generate";
     const names = new Set(entry.metadata.rows.map((row) => row.name));
     const values = new Map<string, string>();
     try {
@@ -189,11 +224,12 @@ export class VariableProposals {
       delete entry.metadata.command;
     } catch {
       // A generator may have side effects. Never replay it after a failed capture.
-      this.pending.delete(id);
-      this.decisions.emit(id);
+      // Use the normal expiry path even when a command failed after its deadline.
+      this.prune();
+      if (this.pending.delete(id)) this.decisions.emit(id);
       throw new Error("Generator failed. Output withheld. Request a new proposal.");
     } finally {
-      entry.saving = false;
+      entry.busy = null;
     }
   }
   async create(project: ProjectScope, data: z.infer<typeof input>, signal: AbortSignal) {
@@ -244,7 +280,7 @@ export class VariableProposals {
       },
       snapshot,
       values,
-      saving: false,
+      busy: null,
     });
     return id;
   }
@@ -277,7 +313,11 @@ export class VariableProposals {
                   kind: "environment.proposal",
                   proposalId,
                   message:
-                    "Ask the user to review in chat or Environment within 10 minutes. Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
+                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. " +
+                    (data.command
+                      ? "Choose Run command & preview, then review and save separately. "
+                      : "The values are ready to review and save. ") +
+                    "Call project_environment_proposal_status with waitSeconds to wait for review. Do not claim saved yet.",
                 }),
               },
             ],
@@ -330,6 +370,13 @@ export class VariableProposals {
           }
           this.prune();
         }
+        const expired = this.expired.get(proposalId);
+        if (expired?.workspace === workspace.id && expired.project === project.id)
+          return {
+            content: [
+              { type: "text", text: JSON.stringify({ status: "expired", ...expired.summary }) },
+            ],
+          };
         const done = this.completed.get(proposalId);
         const pending = this.pending.get(proposalId);
         const result =

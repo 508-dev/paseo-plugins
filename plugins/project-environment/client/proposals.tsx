@@ -10,6 +10,7 @@ import {
   revealProposal,
   generateProposal,
   type Proposal,
+  type ExpiredProposal,
   type Decision,
 } from "../shared/proposals";
 import { ActionButton } from "./action-button";
@@ -54,6 +55,48 @@ function useStyles({ colors }: PluginTheme) {
     };
   }, [colors]);
 }
+type FooterProps = Pick<PluginTimelineItemProps, "agentId" | "host" | "theme">;
+export function WorkspaceProposals({ agentId, host, theme }: FooterProps) {
+  const workspaceId = useAgent(agentId, (a) => a.workspaceId);
+  return workspaceId ? (
+    <ProposalQueue
+      key={host.id + ":" + workspaceId}
+      theme={theme}
+      workspaceId={workspaceId}
+      hostId={host.id}
+      footer
+    />
+  ) : null;
+}
+
+function ExpiredRequests({ entries, theme }: { entries: ExpiredProposal[]; theme: PluginTheme }) {
+  const styles = useStyles(theme);
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((v) => !v), []);
+  const shown = expanded ? entries : entries.slice(0, 1);
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>Expired variable requests · {entries.length}</Text>
+      {shown.map((entry) => (
+        <View key={entry.id}>
+          <Text style={styles.title}>{entry.names.join(", ")}</Text>
+          <Text style={styles.detail}>
+            Expired {new Date(entry.expiresAt).toLocaleString()} · {entry.id.slice(0, 8)}
+          </Text>
+        </View>
+      ))}
+      <Text style={styles.detail}>Nothing was saved. Ask the agent to submit a new request.</Text>
+      {entries.length > 1 && (
+        <ActionButton
+          theme={theme}
+          onPress={toggle}
+          label={expanded ? "Show latest only" : "Show all expired requests"}
+        />
+      )}
+    </View>
+  );
+}
+
 export function ChatProposal({
   agentId,
   host,
@@ -70,7 +113,11 @@ export function ChatProposal({
     />
   ) : null;
 }
-export function ProposalQueue({ proposalId, ...ctx }: Context & { proposalId?: string }) {
+export function ProposalQueue({
+  proposalId,
+  footer,
+  ...ctx
+}: Context & { proposalId?: string; footer?: boolean }) {
   const { workspaceId, hostId, theme } = ctx;
   const styles = useStyles(theme);
   const list = useRpc(pendingVariables);
@@ -88,20 +135,25 @@ export function ProposalQueue({ proposalId, ...ctx }: Context & { proposalId?: s
   if (query.isError && !query.data)
     return <Text style={styles.danger}>Could not load variable proposals. Retrying…</Text>;
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
-  if (!entries?.length)
+  const expired = query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
+  if (!entries?.length && !expired?.length)
     return proposalId ? (
       <Text style={styles.detail}>
         {query.isPending ? "Checking proposal…" : receipt || "Variable proposal closed or expired"}
       </Text>
+    ) : footer && receipt ? (
+      <Text style={styles.detail}>{receipt}</Text>
     ) : null;
   return (
     <View style={group}>
       {query.isError && (
         <Text style={styles.danger}>Refresh failed. Keeping your edits while retrying…</Text>
       )}
-      {entries.map((p) => (
+      {entries?.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
       ))}
+      {footer && !!receipt && !entries?.length && <Text style={styles.detail}>{receipt}</Text>}
+      {!!expired?.length && <ExpiredRequests entries={expired} theme={theme} />}
     </View>
   );
 }
@@ -134,7 +186,7 @@ function Review({
   const [confirm, setConfirm] = useState(false);
   const colors = theme.colors;
   const styles = useStyles(theme);
-  const { detail, title } = styles;
+  const { detail } = styles;
   const selected = useMemo(() => draft.filter((r) => r.checked), [draft]);
   const conflicts = useMemo(
     () => rows.filter((r, i) => draft[i].checked && r[scope] !== "new"),
@@ -264,24 +316,23 @@ function Review({
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>
-        {command
-          ? "Run generator?"
-          : rows.length === 1
-            ? "Save proposed variable?"
-            : "Save proposed variables?"}
+        {command ? "Generate environment variable" : "Save environment variable"}
+        {rows.length > 1 ? "s" : ""}
       </Text>
       <Text style={detail}>
         {proposal.cwd} · Expires {new Date(proposal.expiresAt).toLocaleTimeString()}
       </Text>
       {command ? (
         <>
-          <Text style={title}>{rows.map((r) => r.name).join(", ")}</Text>
+          <Text style={styles.title}>{rows.map((r) => r.name).join(", ")}</Text>
+          <Text style={detail}>
+            Step 1 of 2 · Run the command to preview the result. You’ll choose what to save next.
+          </Text>
           <Text selectable style={styles.code}>
             {command}
           </Text>
           <Text style={detail}>
-            Runs on this host with file and network access. No saved variables are injected. Review
-            the result before saving.
+            This command can change files and use the network. Paseo won’t inject saved variables.
           </Text>
         </>
       ) : (
@@ -409,7 +460,7 @@ function Review({
             busy
               ? "Working…"
               : command
-                ? "Run generator"
+                ? "Run command & preview"
                 : confirm
                   ? "Confirm overwrite"
                   : rows.length === 1

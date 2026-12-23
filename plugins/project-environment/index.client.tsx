@@ -1,4 +1,4 @@
-import { ChatProposal } from "./client/proposals";
+import { ChatProposal, WorkspaceProposals } from "./client/proposals";
 import { ChatApproval } from "./client/access";
 import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
 import { messages } from "./client/messages";
@@ -21,6 +21,11 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  // The pinned SDK predates chat footers. Older apps still render direct MCP results inline.
+  const withFooter = client as PluginClientContext & {
+    addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;
+  };
+  withFooter.addChatFooterItem?.({ id: "environment-proposals", Component: WorkspaceProposals });
   client.addTimelineRenderer({
     kind: "environment-approval",
     version: 1,
@@ -36,6 +41,7 @@ export default function contribute(client: PluginClientContext) {
   client.addTimelineTransformer({
     id: "environment-approval",
     query: { itemType: "tool_call" },
+    // Read-only transcripts never mount a footer, even on footer-capable clients.
     transform: transformApproval,
   });
   const catalogueSearches = new Map<string, string>();

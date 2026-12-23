@@ -144,9 +144,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(pendingVariables, async ({ workspaceId }, { paseo }) => {
     await start();
     if (broker.variableProposals.empty) return { entries: [] };
-    return {
-      entries: await broker.variableProposals.list(await resolveProject(paseo, workspaceId)),
-    };
+    return broker.variableProposals.queue(await resolveProject(paseo, workspaceId));
   });
   server.handle(generateProposal, async ({ workspaceId, id }, { paseo }) => {
     await start();
