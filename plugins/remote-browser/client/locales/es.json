@@ -13,6 +13,8 @@
   "forward": "Adelante",
   "reload": "Recargar",
   "reconnect": "Volver a conectar",
+  "devicePresets": "Perfiles de dispositivo",
+  "desktop": "Escritorio",
   "viewport": "Navegador interactivo del host",
   "connectingChrome": "Conectando con Chrome en el host…",
   "keyboardPlaceholder": "Toca para escribir en el campo activo de la página",

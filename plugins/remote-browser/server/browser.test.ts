@@ -5,8 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { launch } from "puppeteer-core";
 import { RemoteBrowser } from "./browser";
 import { BrowserStreams } from "./stream";
-import { decodeFrame } from "../shared/browser";
-import { normalizeUrl } from "../shared/browser";
+import { decodeFrame, DEVICES, normalizeUrl } from "../shared/browser";
 
 describe("browser URL validation", () => {
   it("defaults bare hostnames to HTTP so host localhost ports work", () => {
@@ -24,6 +23,12 @@ describe.skipIf(process.env.PASEO_BROWSER_INTEGRATION !== "1")("real host browse
   const browser = new RemoteBrowser();
   const server = createServer((request, response) => {
     response.setHeader("Content-Type", "text/html");
+    if (request.url === "/device") {
+      response.end(
+        `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${request.headers["user-agent"]}</title><button style="position:absolute;right:0;top:0;width:64px;height:48px" ontouchend="document.title='Touched'">Tap</button>`,
+      );
+      return;
+    }
     if (request.url === "/popup" || request.url === "/nested") {
       response.end(
         `<title>${request.url === "/popup" ? "Popup" : "Nested"}</title><button style="position:absolute;left:10px;top:10px;width:120px;height:40px" onclick="window.open('/nested')">Nested</button><button style="position:absolute;left:10px;top:80px;width:120px;height:40px" onclick="window.close()">Close</button>`,
@@ -126,6 +131,46 @@ describe.skipIf(process.env.PASEO_BROWSER_INTEGRATION !== "1")("real host browse
     const clicked = await browser.control({ action: "click", workspaceId: "test", x: 40, y: 30 });
     expect(clicked.title).toBe("Clicked");
   }, 30_000);
+  it("emulates mobile viewports and touch per workspace, and restores desktop", async () => {
+    const workspaceId = "devices";
+    const url = `127.0.0.1:${port}/device`;
+    const page = await browser.page(workspaceId);
+    const desktop = await browser.control({ action: "navigate", workspaceId, url }, false);
+    const independent = await browser.page("independent-device");
+    const select = (device: keyof typeof DEVICES) =>
+      browser.control({ action: "device", workspaceId, device }, false);
+
+    for (const [device, userAgent] of [
+      ["iphone", "iPhone"],
+      ["pixel", "Pixel 5"],
+      ["ipad", "iPad"],
+    ] as const) {
+      const result = await select(device);
+      expect(result.device).toBe(device);
+      expect(result.title).toContain(userAgent);
+      expect(await page.evaluate("[innerWidth, innerHeight, navigator.maxTouchPoints]")).toEqual([
+        DEVICES[device].width,
+        DEVICES[device].height,
+        1,
+      ]);
+    }
+    expect(independent.viewport()).toMatchObject({ width: 1024, height: 768 });
+
+    const x = DEVICES.ipad.width - 20;
+    await browser.control({ action: "click", workspaceId, device: "desktop", x, y: 20 }, false);
+    expect(await page.title()).toContain("iPad");
+    for (const phase of ["down", "up"] as const)
+      await browser.control(
+        { action: "pointer", workspaceId, phase, x, y: 20, button: "left" },
+        false,
+      );
+    expect(await page.title()).toBe("Touched");
+    expect((await select("desktop")).title).toBe(desktop.title);
+    expect(await page.evaluate("[innerWidth, innerHeight, navigator.maxTouchPoints]")).toEqual([
+      1024, 768, 0,
+    ]);
+  }, 30_000);
+
   it("streams changing pages without polling and bounds frames until the viewer acknowledges", async () => {
     const workspaceId = "streaming";
     const streams = new BrowserStreams();
@@ -137,13 +182,18 @@ describe.skipIf(process.env.PASEO_BROWSER_INTEGRATION !== "1")("real host browse
     const frames: Uint8Array[] = [];
     let streamId = "";
     let streamedTitle = "";
+    let streamedDevice: string | undefined;
+    const frameDevices: (string | undefined)[] = [];
     const done = streams.watch(browser, workspaceId, {
       signal: controller.signal,
       push: async (event) => {
-        if (event instanceof Uint8Array) frames.push(event);
-        else {
+        if (event instanceof Uint8Array) {
+          frames.push(event);
+          frameDevices.push(streamedDevice);
+        } else {
           streamId = event.streamId;
           streamedTitle = event.title;
+          streamedDevice = event.device;
         }
       },
     });
@@ -163,6 +213,11 @@ describe.skipIf(process.env.PASEO_BROWSER_INTEGRATION !== "1")("real host browse
       await browser.control({ action: "navigate", workspaceId, url: `127.0.0.1:${port}` }, false);
       await expect.poll(() => streamedTitle).toBe("Ready");
       await expect.poll(() => frames.length).toBe(3);
+      await browser.control({ action: "device", workspaceId, device: "iphone" }, false);
+      await expect.poll(() => streamedDevice).toBe("iphone");
+      streams.ack(streamId, 3);
+      await expect.poll(() => frames.length).toBe(4);
+      expect(frameDevices).toEqual(["desktop", "desktop", "desktop", "iphone"]);
     } finally {
       controller.abort();
       await done;
@@ -214,7 +269,7 @@ describe.skipIf(process.env.PASEO_BROWSER_INTEGRATION !== "1")("real host browse
     }).outputText;
     await page.addScriptTag({
       content: `(() => {
-      const Platform = { OS: "web" }; const VIEWPORT = { width: 1024, height: 768 };
+      const Platform = { OS: "web" }; const DEVICES = { desktop: { width: 1024, height: 768 } };
       ${javascript}
       window.received = [];
       window.unbindSurface = bindBrowserSurface(document.querySelector('#surface'), input => window.received.push(input));

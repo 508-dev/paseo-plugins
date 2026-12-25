@@ -1,16 +1,32 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
-export const VIEWPORT = { width: 1024, height: 768 } as const;
+export const DEVICES = {
+  desktop: { width: 1024, height: 768 },
+  iphone: { label: "iPhone 13", width: 390, height: 844 },
+  pixel: { label: "Pixel 5", width: 393, height: 851 },
+  ipad: { label: "iPad Mini", width: 768, height: 1024 },
+} as const;
+
+const devicePreset = z.enum(["desktop", "iphone", "pixel", "ipad"]);
+export type DevicePreset = z.infer<typeof devicePreset>;
+
+const browserState = z.object({
+  url: z.string(),
+  title: z.string(),
+  device: devicePreset.optional(),
+});
 
 export const browserRpc = defineRpc({
   name: "browser.control",
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("snapshot"), workspaceId: z.string() }),
+    z.object({ action: z.literal("device"), workspaceId: z.string(), device: devicePreset }),
     z.object({ action: z.literal("navigate"), workspaceId: z.string(), url: z.string() }),
     z.object({
       action: z.literal("click"),
       workspaceId: z.string(),
+      device: devicePreset.optional(),
       x: z.number().finite(),
       y: z.number().finite(),
     }),
@@ -30,6 +46,7 @@ export const browserRpc = defineRpc({
     z.object({
       action: z.literal("pointer"),
       workspaceId: z.string(),
+      device: devicePreset.optional(),
       phase: z.enum(["move", "down", "up"]),
       x: z.number().finite(),
       y: z.number().finite(),
@@ -39,7 +56,7 @@ export const browserRpc = defineRpc({
     z.object({ action: z.literal("forward"), workspaceId: z.string() }),
     z.object({ action: z.literal("reload"), workspaceId: z.string() }),
   ]),
-  output: z.object({ url: z.string(), title: z.string() }),
+  output: browserState,
 });
 
 export type BrowserAction = z.output<typeof browserRpc.input>;
@@ -59,11 +76,10 @@ export function normalizeUrl(input: string): string {
 export const browserStream = defineSubscription({
   name: "browser.stream",
   input: z.object({ workspaceId: z.string() }),
-  event: z.union([
-    z.instanceof(Uint8Array),
-    z.object({ streamId: z.string(), url: z.string(), title: z.string() }),
-  ]),
+  event: z.union([z.instanceof(Uint8Array), browserState.extend({ streamId: z.string() })]),
 });
+
+export type BrowserStreamEvent = z.output<typeof browserStream.event>;
 
 export const browserAck = defineRpc({
   name: "browser.ack",

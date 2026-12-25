@@ -13,6 +13,8 @@
   "forward": "前进",
   "reload": "重新加载",
   "reconnect": "重新连接",
+  "devicePresets": "设备预设",
+  "desktop": "桌面",
   "viewport": "可交互的主机浏览器",
   "connectingChrome": "正在连接主机上的 Chrome…",
   "keyboardPlaceholder": "点击后在当前网页输入框中输入内容",
