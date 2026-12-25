@@ -159,5 +159,7 @@
   "briefFix": "修复",
   "briefFixSent": "已发送 · {{agent}}",
   "prDeliveryUnknown": "{{agent}} 可能已收到请求。重试前请先确认。",
-  "prNotSent": "请求未发送。"
+  "prNotSent": "请求未发送。",
+  "resumingWatch": "正在恢复…",
+  "resumeFailed": "无法确认是否已恢复，请刷新检查。"
 }

@@ -25,6 +25,7 @@ import { completeFixScan, collectPullRequestPages } from "../shared/pull-request
 import { createHostPrFeed } from "./host-pr-feed";
 import {
   actionRows,
+  inlineResumeWatch,
   needsAttention,
   prKey,
   watchNeedsAttention,
@@ -187,6 +188,42 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     }));
   }
 
+  const [resumes, setResumes] = useState<Record<string, { pending: boolean; error?: string }>>({});
+  const resuming = useRef(new Set<string>());
+  async function resumeWatch(pr: HostedPr, id: string) {
+    const { watch } = await act(pr.hostId, { operation: "resume", id });
+    if (!watch || watch.id !== id || watch.status !== "watching")
+      throw new Error(t("resumeFailed"));
+    feed.update(pr.hostId, (row) => ({
+      ...row,
+      watches: row.watches.map((item) => (item.id === id ? watch : item)),
+    }));
+  }
+  async function resumeInline(pr: HostedPr, id: string) {
+    const key = JSON.stringify([pr.hostId, id]);
+    if (resuming.current.has(key)) return;
+    resuming.current.add(key);
+    setResumes((prev) => ({ ...prev, [key]: { pending: true } }));
+    try {
+      await resumeWatch(pr, id);
+      setResumes((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    } catch (failure) {
+      setResumes((prev) => ({
+        ...prev,
+        [key]: {
+          pending: false,
+          error: failure instanceof Error ? failure.message : String(failure),
+        },
+      }));
+    } finally {
+      resuming.current.delete(key);
+    }
+  }
+
   const [direct, setDirect] = useState<Record<string, DirectFix>>({});
   const sending = useRef(new Set<string>());
   function choose(pr: HostedPr, operation: Selection["operation"]) {
@@ -282,11 +319,21 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   }
   function prControls(pr: HostedPr, priority = false) {
     const fix = sent[prKey(pr)];
+    const paused = inlineResumeWatch(pr);
+    const resume = paused && resumes[JSON.stringify([pr.hostId, paused.id])];
     const open = () => openPr(pr);
     const attempt = fix ? undefined : direct[prKey(pr)];
     const compactReceipt = priority && layout.compact && fix && navigation;
     return (
       <>
+        {resume?.error && (
+          <Text
+            accessibilityRole="alert"
+            style={{ color: theme.colors.statusDanger, fontSize: 13 }}
+          >
+            {resume.error}
+          </Text>
+        )}
         {attempt && attempt.status !== "pending" && (
           <Text
             accessibilityRole="alert"
@@ -367,15 +414,23 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               {...buttons}
               slim={priority}
               variant="outline"
+              disabled={resume?.pending}
+              label={
+                paused && priority && layout.compact
+                  ? t("prPaused") + " · " + t("prWatchSettings")
+                  : undefined
+              }
               icon={pr.watches.some(watchNeedsAttention) ? "CircleAlert" : "Bell"}
               danger={pr.watches.some(watchNeedsAttention)}
               onPress={() => setManagedUrl(prKey(pr))}
             >
-              {pr.watches.length > 1
-                ? `${t("prWatching")} · ${pr.watches.length}`
-                : pr.watches.some(watchNeedsAttention)
-                  ? t(watchKeys[pr.watches[0].status])
-                  : t("prWatching")}
+              {paused && priority && layout.compact
+                ? null
+                : pr.watches.length > 1
+                  ? `${t("prWatching")} · ${pr.watches.length}`
+                  : pr.watches.some(watchNeedsAttention)
+                    ? t(watchKeys[pr.watches[0].status])
+                    : t("prWatching")}
             </InboxButton>
           ) : canAddWatch(pr) ? (
             <InboxButton
@@ -389,6 +444,18 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               {priority ? null : t("prWatch")}
             </InboxButton>
           ) : null}
+          {paused && (
+            <InboxButton
+              {...buttons}
+              slim={priority}
+              icon="Play"
+              variant="outline"
+              disabled={resume?.pending}
+              onPress={() => void resumeInline(pr, paused.id)}
+            >
+              {t(resume?.pending ? "resumingWatch" : "resumeWatch")}
+            </InboxButton>
+          )}
           {!priority && (
             <InboxButton {...buttons} icon="ExternalLink" label={t("prOpenLink")} onPress={open}>
               {layout.compact ? null : t("prOpenLink")}
@@ -725,14 +792,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           pr={managed}
           onClose={() => setManagedUrl(null)}
           onAdd={() => choose(managed, "watch")}
-          onRestart={async (id) => {
-            const { watch } = await act(managed.hostId, { operation: "resume", id });
-            if (watch)
-              feed.update(managed.hostId, (row) => ({
-                ...row,
-                watches: row.watches.map((item) => (item.id === id ? watch : item)),
-              }));
-          }}
+          onRestart={(id) => resumeWatch(managed, id)}
           onStop={(id) => stopWatch(managed, id)}
         />
       ) : null}

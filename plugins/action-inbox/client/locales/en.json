@@ -166,5 +166,7 @@
   "briefFix": "Fix",
   "briefFixSent": "Sent · {{agent}}",
   "prDeliveryUnknown": "{{agent}} may already have this request. Check before retrying.",
-  "prNotSent": "Request not sent."
+  "prNotSent": "Request not sent.",
+  "resumingWatch": "Resuming…",
+  "resumeFailed": "Could not confirm the watch resumed. Refresh to check."
 }

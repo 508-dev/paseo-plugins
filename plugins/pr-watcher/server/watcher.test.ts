@@ -253,6 +253,84 @@ describe("watcher delivery", () => {
     }
   });
 
+  it.each(["check", "conflict", "review"])(
+    "resumes once for a new %s after an hour",
+    async (reason) => {
+      const start = Date.parse("2026-11-11T00:00:00Z");
+      let current = new Date(start);
+      const failed = {
+        name: "ci: test",
+        conclusion: "FAILURE",
+        completedAt: current.toISOString(),
+        detailsUrl: null,
+      };
+      let snapshot: PullRequestSnapshot = { ...base, mergeStateStatus: "DIRTY", checks: [failed] };
+      const store = new WatchStore(file);
+      const send = vi.fn(async (_prompt: string) => undefined);
+      const watcher = new Watcher(
+        store,
+        async () => snapshot,
+        () => current,
+      );
+      await watcher.start();
+      watcher.attachPaseo({ agents: { ref: () => ({ send }) } } as unknown as PaseoApi);
+      const watch = await watcher.add("agent-1", "owner/repo#12");
+      Object.assign(store.get(watch.id)!, {
+        status: "paused",
+        followupsSent: 5,
+        lastSentAt: current.toISOString(),
+      });
+      current = new Date(start + 59 * 60_000);
+      const review = {
+        id: "new",
+        author: "alice",
+        state: "CHANGES_REQUESTED",
+        body: "",
+        submittedAt: current.toISOString(),
+      };
+      if (reason === "conflict") {
+        snapshot = { ...snapshot, mergeStateStatus: "UNSTABLE" };
+        await watcher.poll();
+      }
+      snapshot = {
+        ...snapshot,
+        mergeStateStatus: "DIRTY",
+        headRefOid: "new-head",
+        checks: [{ ...failed, completedAt: current.toISOString() }],
+        reviews: [
+          { ...review, id: "comment", state: "COMMENTED" },
+          { ...review, id: "approved", state: "APPROVED" },
+          { ...review, id: "superseded", submittedAt: new Date(start + 1000).toISOString() },
+          { ...review, id: "historic", submittedAt: new Date(start - 1000).toISOString() },
+        ],
+      };
+      if (reason === "check") snapshot.checks.push({ ...failed, name: "ci" });
+      if (reason === "review") snapshot.reviews.push(review);
+      await watcher.poll();
+      expect(watcher.list()[0]?.status).toBe("paused");
+      current = new Date(start + 60 * 60_000);
+      snapshot.isDraft = true;
+      await watcher.poll();
+      expect(send).not.toHaveBeenCalled();
+      snapshot.isDraft = false;
+      await watcher.poll();
+      current = new Date(start + 75 * 60_000);
+      await watcher.poll();
+      expect(send).toHaveBeenCalledTimes(1);
+      const lines = send.mock.calls[0]![0].split("\n").filter((line) => line.startsWith("- "));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(
+        reason === "check"
+          ? "Check ci failure"
+          : reason === "review"
+            ? "changes requested"
+            : "merge conflict",
+      );
+      expect(watcher.list()[0]).toMatchObject({ status: "watching", followupsSent: 1 });
+      watcher.stop();
+    },
+  );
+
   it("pauses after five follow-ups and backs off GitHub errors", async () => {
     let current = new Date("2026-11-11T00:00:00Z");
     let snapshot: PullRequestSnapshot = base;
@@ -276,8 +354,21 @@ describe("watcher delivery", () => {
       await watcher.poll();
     }
     expect(send).toHaveBeenCalledTimes(5);
-    current = new Date(current.getTime() + 11 * 60_000);
-    snapshot = { ...base, headRefOid: "head-6", mergeStateStatus: "DIRTY" };
+    current = new Date(current.getTime() + 90 * 60_000);
+    snapshot = {
+      ...base,
+      headRefOid: "head-6",
+      mergeStateStatus: "DIRTY",
+      reviews: [
+        {
+          id: "new",
+          author: "bot",
+          state: "COMMENTED",
+          body: "",
+          submittedAt: current.toISOString(),
+        },
+      ],
+    };
     await watcher.poll();
     expect(watcher.list()[0]).toMatchObject({ status: "paused", followupsSent: 5 });
 
