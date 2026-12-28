@@ -1,3 +1,4 @@
+import { HostNavigation, HostDirectory, useHostFilter } from "./host-directory";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -346,15 +347,20 @@ export function VariableCatalogueScreen({
   layout,
   host,
   openEditor,
+  navigation,
   initialSearch,
   params,
   openScreen,
   onSearchChange,
 }: CatalogueScreenProps) {
   const { t } = useTranslation(messages);
+  const hosts = useHostFilter(host.id, host.label, true);
+  const showLocal = !!params.project || hosts.local;
+  const remote = params.project ? [] : hosts.remote;
   const read = useRpc(variableCatalogue);
   const catalogue = useQuery({
     queryKey: ["project-environment-catalogue", host.id],
+    enabled: showLocal,
     queryFn: () => read({}),
   });
   const [query, setQuery] = useState(initialSearch);
@@ -401,6 +407,7 @@ export function VariableCatalogueScreen({
   const projects = filterVariableCatalogue(
     projectId ? all.filter((p) => p.scopeId === projectId) : all,
     query,
+    host.label,
   );
   const count = projects.reduce(
     (total, project) =>
@@ -412,67 +419,79 @@ export function VariableCatalogueScreen({
   let emptyText = t("emptyCatalogue");
   if (catalogue.data?.projects.length) emptyText = t("noSearchResults");
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.introduction}>
-        {projectId && (
-          <ActionButton label={t("variables")} icon="ArrowLeft" onPress={back} theme={theme} />
+    <HostNavigation.Provider value={navigation}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.introduction}>
+          {projectId && (
+            <ActionButton label={t("variables")} icon="ArrowLeft" onPress={back} theme={theme} />
+          )}
+          <Text style={styles.title}>
+            {projectId ? all.find((p) => p.scopeId === projectId)?.name : t("variables")}
+          </Text>
+          {!projectId && hosts.selector}
+          {remote.length > 0 && <Text style={styles.detail}>{t("remoteDirectory")}</Text>}
+        </View>
+
+        <Field
+          label={t("searchVariables")}
+          value={query}
+          placeholder={t("catalogueSearch")}
+          onChangeText={changeQuery}
+          theme={theme}
+        />
+        {showLocal && (
+          <>
+            {remote.length > 0 && <Text style={styles.title}>{host.label}</Text>}
+            <ProxyStatus theme={theme} hostId={host.id} />
+            <View style={styles.toolbar}>
+              <Text style={styles.detail}>
+                {t("catalogueCount", {
+                  variables: t("variableCount", { count }),
+                  projects: t("projectCount", { count: projects.length }),
+                })}
+              </Text>
+              <ActionButton
+                label={catalogue.isFetching ? t("refreshing") : t("refresh")}
+                disabled={catalogue.isFetching}
+                onPress={refresh}
+                theme={theme}
+              />
+            </View>
+            {catalogue.isPending ? <Text style={styles.detail}>{t("loadingSaved")}</Text> : null}
+            {catalogue.isError ? (
+              <Text accessibilityRole="alert" style={styles.detail}>
+                {t("catalogueError")}
+              </Text>
+            ) : null}
+            {catalogue.isSuccess && !projects.length ? (
+              <Text style={styles.detail}>{emptyText}</Text>
+            ) : null}
+            {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
+              <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
+            ) : null}
+            {projects.map((project) => (
+              <ProjectResults
+                key={project.scopeId}
+                project={project}
+                compact={layout.compact}
+                searching={query.trim().length > 0}
+                hostId={host.id}
+                theme={theme}
+                openProject={projectId ? undefined : openProject}
+                openEditor={openEditor}
+              />
+            ))}
+            <Text style={styles.detail}>{t("cataloguePrivacy")}</Text>
+          </>
         )}
-        <Text style={styles.title}>
-          {projectId ? all.find((p) => p.scopeId === projectId)?.name : t("variables")}
-        </Text>
-        <Text style={styles.detail}>{t("catalogueIntro", { host: host.label })}</Text>
-      </View>
-      <ProxyStatus theme={theme} hostId={host.id} />
-      <Field
-        label={t("searchVariables")}
-        value={query}
-        placeholder={t("nameOrDescription")}
-        onChangeText={changeQuery}
-        theme={theme}
-      />
-      <View style={styles.toolbar}>
-        <Text style={styles.detail}>
-          {t("catalogueCount", {
-            variables: t("variableCount", { count }),
-            projects: t("projectCount", { count: projects.length }),
-          })}
-        </Text>
-        <ActionButton
-          label={catalogue.isFetching ? t("refreshing") : t("refresh")}
-          disabled={catalogue.isFetching}
-          onPress={refresh}
-          theme={theme}
-        />
-      </View>
-      {catalogue.isPending ? <Text style={styles.detail}>{t("loadingSaved")}</Text> : null}
-      {catalogue.isError ? (
-        <Text accessibilityRole="alert" style={styles.detail}>
-          {t("catalogueError")}
-        </Text>
-      ) : null}
-      {catalogue.isSuccess && !projects.length ? (
-        <Text style={styles.detail}>{emptyText}</Text>
-      ) : null}
-      {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
-        <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
-      ) : null}
-      {projects.map((project) => (
-        <ProjectResults
-          key={project.scopeId}
-          project={project}
-          compact={layout.compact}
-          searching={query.trim().length > 0}
-          hostId={host.id}
-          theme={theme}
-          openProject={projectId ? undefined : openProject}
-          openEditor={openEditor}
-        />
-      ))}
-      <Text style={styles.detail}>{t("cataloguePrivacy")}</Text>
-    </ScrollView>
+        {remote.map((other) => (
+          <HostDirectory key={other.serverId} host={other} query={query} theme={theme} />
+        ))}
+      </ScrollView>
+    </HostNavigation.Provider>
   );
 }

@@ -107,7 +107,7 @@ Blank lines and lines beginning with `#` are skipped. Everything after the first
 
 ## Find variables across projects
 
-Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Search by name or description to find matching variables across projects and workspaces on the selected host. Values are excluded from the search response and are never used for matching.
+Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Combine words from the current host label, project, workspace, variable name and description. For example, `508 staging token` finds token matches in a Staging workspace under a 508 project. Select **All hosts** or a connected host to browse remote projects and workspaces by name. Open a remote workspace and choose Project environment to search its variables. Remote variable metadata is not fetched by the directory. Values are excluded from the search response and are never used for matching.
 
 Results show project defaults and variables saved in individual active workspaces. Choose **Open variables** beside a workspace to manage both scopes. Project defaults remain listed when there is no active workspace. Older entries whose project cannot be identified appear under **Unidentified project**. Use **Refresh** to reload the list after changes elsewhere.
 
@@ -121,7 +121,9 @@ In a workspace’s Environment panel, the host name under the title opens **Othe
 
 To transfer ordinary variables, select the source scope and open **Other hosts**. Select names and choose **Copy selected as NAME=value**. This writes plaintext to the device clipboard, which may retain a history. Open the destination workspace, choose the scope, then use **Add variable → Paste variables** and review conflicts. Only single-line names and values transfer. Descriptions and IronProxy policies stay on the source host. Protected credentials cannot be exported.
 
-Choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
+In **Copy to…**, select another host to find a destination workspace. For workspace variables, matching Git repositories appear first. Review the destination before choosing **Copy NAME=value and open workspace**. This places one ordinary single-line assignment on the plaintext clipboard. It does not save anything remotely. In the destination's Project environment panel choose the scope and **Add variable → Paste variables**. Check for conflicts and review agent access before use. Descriptions and access settings are not included. Protected credentials stay on their host.
+
+For a same-host copy, choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
 
 ## Ask an agent to use it
 

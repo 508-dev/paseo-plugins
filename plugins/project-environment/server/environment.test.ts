@@ -1,6 +1,6 @@
 import contribute from "../index.server";
 import { transformApproval } from "../client/approval-timeline";
-import { repositoryKey } from "../client/host-matching";
+import { hostWorkspaces, repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -1827,3 +1827,74 @@ test.each(["service", "hook"])(
     await expect(list()).rejects.toMatchObject({ code: 500 });
   },
 );
+
+test("catalogue terms span a host, project, workspace and variable without leaking sibling matches", () => {
+  const variable = { name: "TOKEN", description: "deploy" };
+  const projects = [
+    {
+      scopeId: "scope",
+      name: "508 Infra",
+      directory: null,
+      variables: [variable],
+      workspaces: ["Staging", "Production"].map((name) => ({
+        id: name,
+        name,
+        directory: "private-path",
+        variables: [variable],
+      })),
+    },
+  ];
+  const search = (query: string) => filterVariableCatalogue(projects, query, "Minibox");
+  expect(search("508 infra")[0]).toEqual(projects[0]);
+  expect(search("mini 508 staging DEPLOY tok")[0]).toMatchObject({
+    variables: [],
+    workspaces: [{ id: "Staging" }],
+  });
+  expect(search("production staging")).toEqual([]);
+  expect(search("private-path")).toEqual([]);
+  expect(search("macbook")).toEqual([]);
+});
+
+test("host directory follows pages and returns only workspace labels, paths and normalized repository identity", async () => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          id: "first",
+          name: "Build",
+          projectDisplayName: "Tools",
+          workspaceDirectory: "/build",
+          gitRuntime: { remoteUrl: "https://example.org/team/tools.git?ignore=1" },
+          metadata: { unrelated: true },
+        },
+      ],
+      pageInfo: { nextCursor: "more" },
+    })
+    .mockResolvedValueOnce({
+      entries: [
+        { id: "second", name: "Scratch", projectDisplayName: null, workspaceDirectory: "/scratch" },
+      ],
+      pageInfo: {},
+    });
+  const entries = await hostWorkspaces({ workspaces: { list } } as unknown as Parameters<
+    typeof hostWorkspaces
+  >[0]);
+  expect(list.mock.calls[1][0].page.cursor).toBe("more");
+  expect(entries).toEqual([
+    {
+      id: "first",
+      name: "Build",
+      projectDisplayName: "Tools",
+      workspaceDirectory: "/build",
+      repository: "example.org/team/tools",
+    },
+    {
+      id: "second",
+      name: "Scratch",
+      projectDisplayName: null,
+      workspaceDirectory: "/scratch",
+      repository: null,
+    },
+  ]);
+});

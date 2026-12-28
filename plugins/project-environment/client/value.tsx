@@ -153,6 +153,7 @@ export function ValueControls({
       </View>
       {action === "copy" && (
         <CopyDestination
+          protectedValue={!!proxyUrl}
           name={name}
           source={target}
           hostId={hostId}
@@ -185,7 +186,13 @@ export function ValueControls({
         </Text>
       ) : null}
       {!compact && (
-        <CopyDestination name={name} source={target} hostId={hostId} theme={theme}>
+        <CopyDestination
+          protectedValue={!!proxyUrl}
+          name={name}
+          source={target}
+          hostId={hostId}
+          theme={theme}
+        >
           {children}
         </CopyDestination>
       )}
