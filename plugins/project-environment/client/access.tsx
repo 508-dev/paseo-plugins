@@ -51,6 +51,23 @@ function useStyles(theme: PluginTheme) {
   );
 }
 
+export function WorkspaceApprovals({
+  agentId,
+  theme,
+  host,
+}: Pick<PluginTimelineItemProps, "agentId" | "theme" | "host">) {
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  return workspaceId ? (
+    <ApprovalQueue
+      key={host.id + ":" + workspaceId}
+      theme={theme}
+      hostId={host.id}
+      workspaceId={workspaceId}
+      footer
+    />
+  ) : null;
+}
+
 export function ChatApproval({
   agentId,
   theme,
@@ -74,7 +91,8 @@ export function ApprovalQueue({
   workspaceId,
   hostId,
   approvalId,
-}: Context & { hostId: string; approvalId?: string }) {
+  footer,
+}: Context & { hostId: string; approvalId?: string; footer?: boolean }) {
   const read = useRpc(commandApprovals);
   const cache = useQueryClient();
   const query = useQuery({
@@ -83,7 +101,7 @@ export function ApprovalQueue({
     refetchInterval: ({ state }) =>
       approvalId && state.data && !state.data.entries.some((entry) => entry.id === approvalId)
         ? false
-        : 4000,
+        : 2000,
     gcTime: 0,
     retry: false,
   });
@@ -98,7 +116,9 @@ export function ApprovalQueue({
   }, [refetch, cache, hostId, workspaceId]);
   if (query.isError)
     return <Text style={styles.error}>Could not check command approvals. Retrying…</Text>;
-  const entries = query.data?.entries.filter((entry) => !approvalId || entry.id === approvalId);
+  const entries = query.data?.entries.filter((entry) =>
+    footer ? entry.state === "pending" : !approvalId || entry.id === approvalId,
+  );
   if (!entries?.length) {
     if (!approvalId) return null;
     return (
@@ -169,7 +189,7 @@ function ApprovalCard({
     <View style={styles.card}>
       <Text style={styles.title}>
         {waiting
-          ? "Allow this command to use environment variables?"
+          ? "Run this command with workspace variables?"
           : request.state === "once"
             ? "Allowed once"
             : "Allowed for 10 minutes"}
@@ -181,10 +201,11 @@ function ApprovalCard({
       <Text style={styles.title}>{request.names.join(", ")}</Text>
       {!selecting && (
         <Text style={styles.detail}>
-          {!waiting && "Tell the agent to retry the command. "}
-          {request.remembered
-            ? `Always allowed in this workspace: ${request.remembered.join(", ")}. Change this in Agent access. Revoking the retry only cancels this command’s grant.`
-            : "The command receives these values and can send them over the network. Approval applies to this exact command on retry."}
+          {waiting
+            ? "If you allow access, the command runs automatically and can send these values over the network."
+            : request.state === "once"
+              ? "Approved for this command only. The agent will continue automatically."
+              : "The agent can reuse this grant for the same command until it expires."}
         </Text>
       )}
       <Text style={styles.detail}>
@@ -201,7 +222,7 @@ function ApprovalCard({
           <Text style={styles.title}>Always allow in this workspace</Text>
           <Text style={styles.detail}>
             Future commands can read the selected raw values without asking, including after
-            rotation. Other workspaces keep their settings. This command gets one retry with all
+            rotation. Other workspaces keep their settings. This command runs immediately with all
             listed variables.
           </Text>
           {request.eligible.map((name) => (
@@ -255,7 +276,7 @@ function ApprovalCard({
           )}
           <ActionButton
             theme={theme}
-            label={waiting ? "Deny" : request.remembered ? "Revoke retry" : "Revoke"}
+            label={waiting ? "Deny" : "Revoke"}
             disabled={pending}
             onPress={deny}
           />
