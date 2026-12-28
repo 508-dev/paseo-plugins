@@ -1,7 +1,12 @@
 import { useState, useMemo, useCallback } from "react";
 import { View, Text, Pressable } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useAgent, useRpc, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import {
+  useAgent,
+  useWorkspace,
+  useRpc,
+  type PluginTimelineItemProps,
+} from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -166,6 +171,7 @@ function Review({
   onResult,
 }: Context & { proposal: Proposal; onResult(message: string): void }) {
   const { id, rows, command } = proposal;
+  const projectless = useWorkspace(workspaceId, (w) => w.projectId === null);
   const decide = useRpc(decideVariables);
   const generate = useRpc(generateProposal);
   const reveal = useRpc(revealProposal);
@@ -338,17 +344,19 @@ function Review({
       ) : (
         <>
           <View style={line}>
-            {(["workspace", "project"] as const).map((s) => (
-              <ActionButton
-                theme={theme}
-                key={s}
-                label={s === "project" ? "Project defaults" : "This workspace"}
-                selected={s === scope}
-                variant={s === scope ? "primary" : "outline"}
-                disabled={busy}
-                onPress={destinations[s]}
-              />
-            ))}
+            {(["workspace", "project"] as const)
+              .filter((s) => !projectless || s === "workspace")
+              .map((s) => (
+                <ActionButton
+                  theme={theme}
+                  key={s}
+                  label={s === "project" ? "Project defaults" : "This workspace"}
+                  selected={s === scope}
+                  variant={s === scope ? "primary" : "outline"}
+                  disabled={busy}
+                  onPress={destinations[s]}
+                />
+              ))}
           </View>
           {scope === "project" && (
             <Text style={detail}>

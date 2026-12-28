@@ -31,23 +31,42 @@ import { ProxySetupError, verifyProxy } from "./server/ironproxy";
 import { parseBulkVariables } from "./shared/bulk-paste";
 import { EnvironmentBroker, toolInstructions } from "./server/broker";
 import { buildVariableCatalogue, readWorkspaceDirectory } from "./server/catalogue";
+import { placedScope, refreshPlacement } from "./server/placement";
 import { projectScope, workspaceScope } from "./server/store";
 
-async function resolveProject(paseo: PluginHandlerContext["paseo"], workspaceId: string) {
-  const workspace = await paseo.workspaces.ref(workspaceId).refresh();
-  if (!workspace) throw new Error("Workspace is unavailable");
-  return projectScope(workspace.workspaceDirectory);
-}
-
-async function resolveSource(paseo: PluginHandlerContext["paseo"], target: VariableTarget) {
-  return target.kind === "project"
-    ? { id: target.scopeId }
-    : workspaceScope(await resolveProject(paseo, target.workspaceId));
-}
-
 export default function contribute(server: PluginServerContext) {
-  const home = process.env.PASEO_HOME ?? path.join(homedir(), ".paseo");
-  const broker = new EnvironmentBroker(path.join(home, "plugin-data", "project-environment"));
+  // Older SDK typings predate the host-provided data directory and service client.
+  const { dataDir, paseo: service } = server as PluginServerContext & {
+    dataDir?: string;
+    paseo?: PluginHandlerContext["paseo"];
+  };
+  const home = dataDir
+    ? path.dirname(path.dirname(dataDir))
+    : (process.env.PASEO_HOME ?? path.join(homedir(), ".paseo"));
+  async function resolveProject(
+    paseo: PluginHandlerContext["paseo"],
+    workspaceId: string,
+    scope?: "project" | "workspace",
+  ) {
+    const workspace = await paseo.workspaces.ref(workspaceId).refresh();
+    if (!workspace) throw new Error("Workspace is unavailable");
+    if (scope === "project" && workspace.projectId === null)
+      throw new Error("Workspace has no project");
+    return placedScope(workspace, home);
+  }
+
+  async function resolveSource(paseo: PluginHandlerContext["paseo"], target: VariableTarget) {
+    return target.kind === "project"
+      ? { id: target.scopeId }
+      : workspaceScope(await resolveProject(paseo, target.workspaceId));
+  }
+
+  const broker = new EnvironmentBroker(
+    dataDir ?? path.join(home, "plugin-data", "project-environment"),
+    service
+      ? (scope) => refreshPlacement(scope, (id) => service.workspaces.ref(id).refresh(), home)
+      : undefined,
+  );
   const ready = broker.start();
   void ready.catch(() =>
     console.error(
@@ -57,7 +76,7 @@ export default function contribute(server: PluginServerContext) {
   function start() {
     return ready;
   }
-  server.before("agent.create", async ({ request }) => {
+  server.addHook("agent.create.before", async ({ request }) => {
     await start();
     const scope = await projectScope(request.config.cwd);
     const url = await broker.endpoint(scope);
@@ -74,7 +93,7 @@ export default function contribute(server: PluginServerContext) {
     };
   });
   // Resume existing MCP connections at the same port after plugin/daemon reload.
-  server.before("agent.session_open", async () => {
+  server.addHook("agent.open.before", async () => {
     await start();
   });
   server.handle(variableCatalogue, async (_input, { paseo }) => {
@@ -85,6 +104,7 @@ export default function contribute(server: PluginServerContext) {
     ]);
     return buildVariableCatalogue({
       store: broker.store,
+      home,
       projects: projects.projects,
       workspaces,
       bindings: broker.scopes(),
@@ -114,7 +134,7 @@ export default function contribute(server: PluginServerContext) {
         ...workspaces.map((workspace) => ({
           target: { kind: "workspace" as const, workspaceId: workspace.id },
           label: workspace.name,
-          projectName: workspace.projectDisplayName,
+          projectName: workspace.projectDisplayName ?? undefined,
           directory: workspace.workspaceDirectory,
         })),
       ].toSorted(
@@ -157,7 +177,10 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(decideVariables, async (input, { paseo }) => {
     await start();
-    await broker.variableProposals.decide(await resolveProject(paseo, input.workspaceId), input);
+    await broker.variableProposals.decide(
+      await resolveProject(paseo, input.workspaceId, input.scope),
+      input,
+    );
     return {};
   });
   server.handle(commandApprovals, async ({ workspaceId }, { paseo }) => {
@@ -181,7 +204,7 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(setAccess, async ({ workspaceId, scope, changes }, { paseo }) => {
     await start();
-    const project = await resolveProject(paseo, workspaceId);
+    const project = await resolveProject(paseo, workspaceId, scope);
     await broker.store.setAccess(
       scope === "workspace" ? await workspaceScope(project) : project,
       changes,
@@ -267,7 +290,7 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(saveVariable, async ({ workspaceId, scope, variable }, { paseo }) => {
     await start();
-    const project = await resolveProject(paseo, workspaceId);
+    const project = await resolveProject(paseo, workspaceId, scope);
     if (variable.proxyUrl) await verifyProxy();
     await broker.store.save(
       scope === "workspace" ? await workspaceScope(project) : project,
@@ -279,7 +302,7 @@ export default function contribute(server: PluginServerContext) {
     const parsed = parseBulkVariables(text);
     if ("message" in parsed) return { status: "rejected", message: parsed.message } as const;
     await start();
-    const project = await resolveProject(paseo, workspaceId);
+    const project = await resolveProject(paseo, workspaceId, scope);
     return broker.store.saveMany(
       scope === "workspace" ? await workspaceScope(project) : project,
       parsed.variables,
@@ -288,7 +311,7 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(removeVariable, async ({ workspaceId, scope, name }, { paseo }) => {
     await start();
-    const project = await resolveProject(paseo, workspaceId);
+    const project = await resolveProject(paseo, workspaceId, scope);
     await broker.store.remove(
       scope === "workspace" ? await workspaceScope(project) : project,
       name,
@@ -300,3 +323,6 @@ export default function contribute(server: PluginServerContext) {
     await broker.close();
   };
 }
+
+// Personal Paseo opt-in. Both service and caller-scoped clients handle null project fields.
+contribute.projectlessWorkspaces = true;

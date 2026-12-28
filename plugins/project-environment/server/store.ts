@@ -46,7 +46,13 @@ export function proposalRevision(variable: Variable | undefined) {
   return variable && createHash("sha256").update(JSON.stringify(variable)).digest("hex");
 }
 export type ProposalSnapshot = Map<string, { base?: string; local?: string }>;
+export function directoryId(directory: string) {
+  return createHash("sha256").update(directory).digest("hex");
+}
+
 export interface ProjectScope {
+  managedRoot?: string;
+  projectDirectory?: string;
   id: string;
   cwd: string;
 }
@@ -73,14 +79,18 @@ export async function projectScope(directory: string): Promise<ProjectScope> {
     if (!notRepository)
       throw new Error("Cannot resolve project environment scope", { cause: error });
   }
-  return { id: createHash("sha256").update(identity).digest("hex"), cwd };
+  return { id: directoryId(identity), cwd };
 }
 
 export async function workspaceScope(project: ProjectScope): Promise<StorageScope> {
+  if (project.managedRoot) {
+    const id = directoryId(project.managedRoot);
+    return { id, projectScopeId: id, cwd: project.managedRoot };
+  }
   let cwd = project.cwd;
   // Paseo groups directories within a Git checkout into a single workspace.
   // Resolve from the saved command directory so existing agent URLs inherit overrides.
-  if (createHash("sha256").update(cwd).digest("hex") !== project.id) {
+  if (directoryId(cwd) !== project.id) {
     const result = await execFileAsync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
       timeout: 5000,
@@ -88,7 +98,7 @@ export async function workspaceScope(project: ProjectScope): Promise<StorageScop
     cwd = await realpath(result.stdout.replace(/\r?\n$/, ""));
   }
   return {
-    id: createHash("sha256").update(cwd).digest("hex"),
+    id: directoryId(cwd),
     projectScopeId: project.id,
     cwd,
   };
@@ -433,7 +443,7 @@ export class EnvironmentStore {
   }
 
   private async write(
-    scope: StorageKey & { cwd?: string },
+    scope: StorageKey & { cwd?: string; projectDirectory?: string },
     variables: Variable[],
     allowedDefaults?: Record<string, string>,
   ) {
@@ -447,7 +457,7 @@ export class EnvironmentStore {
           : { ...metadata, value },
     );
     return privateWrite(this.file(scope), {
-      directory: scope.cwd,
+      directory: scope.projectDirectory ?? scope.cwd,
       variables: records,
       allowedDefaults,
     });

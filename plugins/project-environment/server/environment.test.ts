@@ -15,6 +15,7 @@ import { EnvironmentBroker } from "./broker";
 import { EnvironmentStore, projectScope, workspaceScope } from "./store";
 import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
+import { placedScope, refreshPlacement } from "./placement";
 import { buildVariableCatalogue } from "./catalogue";
 import {
   filterVariableCatalogue,
@@ -507,6 +508,91 @@ test("legacy variables remain discoverable after their workspace disappears", as
   });
   expect(orphaned.projects[0].name).toBe("Unidentified project");
   expect(orphaned.projects[0].variables[0].name).toBe("LEGACY_KEY");
+});
+
+test("managed workspace keeps its own variables and an open agent inherits assigned defaults", async () => {
+  const { directory: home } = await fixture();
+  const id = "wks_0123456789abcdef";
+  const root = path.join(home, "workspaces", id);
+  const nested = path.join(root, "files");
+  const repo = path.join(home, "repo");
+  await mkdir(nested, { recursive: true });
+  await mkdir(repo);
+  await execFileAsync("git", ["init", "-q", repo]);
+  const project = { projectId: "project", projectDisplayName: "Example", projectRootPath: repo };
+  const unassigned = {
+    id,
+    workspaceDirectory: root,
+    projectId: null,
+    projectRootPath: null,
+    projectDisplayName: null,
+    name: "Scratch",
+  };
+  let current:
+    | typeof unassigned
+    | (Omit<typeof unassigned, keyof typeof project> & typeof project) = unassigned;
+  const broker = new EnvironmentBroker(path.join(home, "broker"), (s) =>
+    refreshPlacement(s, async (key) => (key === id ? current : null), home),
+  );
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const store = broker.store;
+  const local = await workspaceScope(await placedScope(unassigned, home));
+  const variable = { name: "REGION", value: "sample", description: "workspace" };
+  await store.save(local, variable);
+  const destination = await projectScope(repo);
+  await store.save(destination, { ...variable, description: "project" });
+  await store.save(destination, { ...variable, name: "BASE", description: "default" });
+  const catalogue = () =>
+    buildVariableCatalogue({
+      home,
+      store,
+      projects: [project],
+      workspaces: [current],
+      bindings: broker.scopes(),
+    });
+  const before = await catalogue();
+  expect(
+    variableCatalogue.output.parse(before).projects.find((p) => p.name === "Scratch")?.workspaces[0]
+      .variables[0].name,
+  ).toBe("REGION");
+  const client = new Client({ name: "placement-test", version: "1" });
+  const url = await broker.endpoint(await projectScope(nested));
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  cleanup.push(() => client.close());
+  const list = async () =>
+    JSON.parse(toolText(await client.callTool({ name: "project_environment_list", arguments: {} })))
+      .variables;
+  expect(await list()).toEqual([{ name: "REGION", description: "workspace" }]);
+  current = { ...unassigned, ...project };
+  await execFileAsync("git", ["init", "-q", root]);
+  const assigned = await placedScope(current, home);
+  expect(assigned.id).toBe(destination.id);
+  expect(await workspaceScope(assigned)).toEqual(local);
+  expect(await list()).toEqual([
+    { name: "BASE", description: "default" },
+    { name: "REGION", description: "workspace" },
+  ]);
+  const execution = await client.callTool({
+    name: "project_environment_run",
+    arguments: {
+      variables: ["REGION", "BASE"],
+      command: 'test -n "$REGION" && test -n "$BASE" && test "$PWD" = ' + quote(nested),
+    },
+  });
+  expect(JSON.parse(toolText(execution)).exitCode).toBe(0);
+  await store.save(assigned, { ...variable, name: "AFTER" });
+  expect((await store.catalogue()).find((entry) => entry.scopeId === assigned.id)?.directory).toBe(
+    repo,
+  );
+  const after = await catalogue();
+  expect(after.projects).toHaveLength(1);
+  expect(after.projects[0].workspaces[0].variables[0].name).toBe("REGION");
+  expect((await store.read(destination)).find((v) => v.name === "REGION")?.description).toBe(
+    "project",
+  );
+  await expect(refreshPlacement(assigned, async () => null, home)).rejects.toThrow("unavailable");
+  await expect(placedScope(current, home, repo)).rejects.toThrow("directory changed");
 });
 
 test("different projects stay separate and shared workspaces are grouped once", async () => {

@@ -45,6 +45,7 @@
   "cataloguePrivacy": "Values stay hidden until you choose Reveal or Copy. Revealed values hide after 30 seconds.",
   "projectScope": "Shared across workspaces in {{project}}.",
   "thisProject": "this project",
+  "workspaceOnly": "Saved only in {{workspace}}. This workspace has no project.",
   "workspaceScope": "Saved for {{workspace}} only. Add a name from Project defaults to override it here. Removing the override restores the project value.",
   "thisWorkspace": "this workspace",
   "savedVariables": "Saved variables",

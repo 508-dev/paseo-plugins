@@ -43,6 +43,7 @@
   "cataloguePrivacy": "「表示」または「コピー」を選ぶまで値は隠れています。表示した値は 30 秒後に隠れます。",
   "projectScope": "{{project}} 内のワークスペースで共有します。",
   "thisProject": "このプロジェクト",
+  "workspaceOnly": "{{workspace}} にのみ保存されます。このワークスペースにはプロジェクトがありません。",
   "workspaceScope": "{{workspace}} にのみ保存されます。プロジェクトの既定値と同じ名前を追加すると上書きできます。削除するとプロジェクトの値に戻ります。",
   "thisWorkspace": "このワークスペース",
   "savedVariables": "保存済みの変数",

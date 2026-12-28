@@ -45,6 +45,7 @@
   "cataloguePrivacy": "Los valores permanecen ocultos hasta que elijas Revelar o Copiar. Los valores revelados se ocultan después de 30 segundos.",
   "projectScope": "Compartidas entre los espacios de trabajo de {{project}}.",
   "thisProject": "este proyecto",
+  "workspaceOnly": "Solo se guardan en {{workspace}}. Este espacio de trabajo no tiene proyecto.",
   "workspaceScope": "Se guardan solo para {{workspace}}. Añade un nombre de Valores del proyecto para sustituirlo aquí. Al quitar esa variable se recupera el valor del proyecto.",
   "thisWorkspace": "este espacio de trabajo",
   "savedVariables": "Variables guardadas",

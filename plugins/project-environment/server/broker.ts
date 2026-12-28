@@ -45,7 +45,11 @@ export class EnvironmentBroker {
   readonly variableProposals: VariableProposals;
   readonly approvals = new CommandApprovals();
 
-  constructor(private directory: string) {
+  constructor(
+    private directory: string,
+    private resolvePlacement: (scope: ProjectScope) => Promise<ProjectScope> = async (scope) =>
+      scope,
+  ) {
     this.store = new EnvironmentStore(path.join(directory, "projects"));
     this.variableProposals = new VariableProposals(this.store);
   }
@@ -93,6 +97,7 @@ export class EnvironmentBroker {
         return;
       }
       this.active += 1;
+      let placement = binding.scope;
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -112,7 +117,7 @@ export class EnvironmentBroker {
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async () => {
-          const { variables } = await this.store.readEffective(binding.scope);
+          const { variables } = await this.store.readEffective(placement);
           const metadata = variables.map(
             ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) =>
               proxyUrl
@@ -169,7 +174,7 @@ export class EnvironmentBroker {
             const result = await execute({
               approvals: this.approvals,
               store: this.store,
-              scope: binding.scope,
+              scope: placement,
               input,
               signal,
             });
@@ -209,7 +214,7 @@ export class EnvironmentBroker {
         },
         async ({ name, operation, body }, extra) => {
           try {
-            const { variables, secrets } = await this.store.readEffective(binding.scope);
+            const { variables, secrets } = await this.store.readEffective(placement);
             const credential = variables.find((v) => v.name === name);
             if (!credential?.proxyUrl)
               return {
@@ -267,17 +272,15 @@ export class EnvironmentBroker {
           inputSchema: z.object({ name: variableName, request: allowedRequest }).strict(),
         },
         async ({ name, request: draft }) => {
-          const local = (await this.store.readWorkspace(binding.scope)).find(
-            (v) => v.name === name,
-          );
+          const local = (await this.store.readWorkspace(placement)).find((v) => v.name === name);
           const credential =
-            local ?? (await this.store.read(binding.scope)).find((v) => v.name === name);
+            local ?? (await this.store.read(placement)).find((v) => v.name === name);
           if (!credential?.proxyUrl)
             return {
               isError: true,
               content: [{ type: "text", text: "Choose an existing protected credential." }],
             };
-          const id = local ? (await workspaceScope(binding.scope)).id : binding.scope.id;
+          const id = local ? (await workspaceScope(placement)).id : placement.id;
           const key = JSON.stringify([id, local ? "workspace" : "project", name]);
           const drafts = (this.drafts.get(key) ?? []).filter((d) => d.id !== draft.id);
           if (drafts.length >= 32 || (!this.drafts.has(key) && this.drafts.size >= 1024))
@@ -295,14 +298,18 @@ export class EnvironmentBroker {
           };
         },
       );
-      this.variableProposals.register(mcp, binding.scope, this.lifetime.signal);
+
       response.on("close", () => {
         this.active -= 1;
         this.transports.delete(transport);
         void mcp.close();
       });
-      void mcp
-        .connect(transport)
+      void this.resolvePlacement(binding.scope)
+        .then((scope) => {
+          placement = scope;
+          this.variableProposals.register(mcp, scope, this.lifetime.signal);
+          return mcp.connect(transport);
+        })
         .then(() => transport.handleRequest(request, response))
         .catch(() => {
           if (!response.headersSent) response.writeHead(500).end();

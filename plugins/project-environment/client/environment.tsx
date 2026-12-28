@@ -39,7 +39,9 @@ function WorkspaceEnvironment({
   workspaceId,
   navigation,
 }: PluginWorkspacePanelProps) {
-  const [scope, setScope] = useState<"project" | "workspace">("project");
+  const projectId = useWorkspace(workspaceId, (w) => w.projectId ?? "");
+  const [chosenScope, setScope] = useState<"project" | "workspace">("project");
+  const scope = projectId === "" ? "workspace" : chosenScope;
   const showProject = useCallback(() => setScope("project"), []);
   const showWorkspace = useCallback(() => setScope("workspace"), []);
   const styles = useMemo(
@@ -63,8 +65,8 @@ function WorkspaceEnvironment({
     >
       <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
       <ScopedEnvironment
-        key={scope}
-        {...{ theme, host, workspaceId, navigation, scope, showProject, showWorkspace }}
+        key={JSON.stringify([scope, projectId])}
+        {...{ theme, host, workspaceId, navigation, projectId, scope, showProject, showWorkspace }}
       />
     </ScrollView>
   );
@@ -74,6 +76,7 @@ type ScopedEnvironmentProps = Pick<
   PluginWorkspacePanelProps,
   "theme" | "host" | "workspaceId" | "navigation"
 > & {
+  projectId: string | null;
   scope: "project" | "workspace";
   showProject(): void;
   showWorkspace(): void;
@@ -85,6 +88,7 @@ function ScopedEnvironment({
   workspaceId,
   navigation,
   scope,
+  projectId,
   showProject,
   showWorkspace,
 }: ScopedEnvironmentProps) {
@@ -101,7 +105,8 @@ function ScopedEnvironment({
   const remove = useRpc(removeVariable);
   const queryClient = useQueryClient();
   const variables = useQuery({
-    queryKey: ["project-environment", host.id, workspaceId],
+    queryKey: ["project-environment", host.id, workspaceId, projectId],
+    retry: false,
     queryFn: () => list({ workspaceId }),
   });
   const [notice, setNotice] = useState<
@@ -241,26 +246,30 @@ function ScopedEnvironment({
             variant="primary"
           />
         </View>
-        <View style={styles.actions}>
-          <ActionButton
-            label={t("projectDefaults")}
-            theme={theme}
-            onPress={showProject}
-            variant={isProject ? "primary" : "outline"}
-            selected={isProject}
-          />
-          <ActionButton
-            label={t("workspaceVariables")}
-            theme={theme}
-            onPress={showWorkspace}
-            variant={isProject ? "outline" : "primary"}
-            selected={!isProject}
-          />
-        </View>
+        {projectId !== "" && (
+          <View style={styles.actions}>
+            <ActionButton
+              label={t("projectDefaults")}
+              theme={theme}
+              onPress={showProject}
+              variant={isProject ? "primary" : "outline"}
+              selected={isProject}
+            />
+            <ActionButton
+              label={t("workspaceVariables")}
+              theme={theme}
+              onPress={showWorkspace}
+              variant={isProject ? "outline" : "primary"}
+              selected={!isProject}
+            />
+          </View>
+        )}
         <Text style={styles.detail}>
-          {isProject
-            ? t("projectScope", { project: project ?? t("thisProject") })
-            : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
+          {projectId === ""
+            ? t("workspaceOnly", { workspace: workspaceName ?? t("thisWorkspace") })
+            : isProject
+              ? t("projectScope", { project: project ?? t("thisProject") })
+              : t("workspaceScope", { workspace: workspaceName ?? t("thisWorkspace") })}
         </Text>
       </View>
       <ApprovalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
@@ -350,6 +359,12 @@ function ScopedEnvironment({
                     disabled={pending || !variables.isSuccess}
                   />
                 </View>
+                {variables.isError && (
+                  <View style={styles.actions}>
+                    <Text style={styles.error}>{t("loadError")}</Text>
+                    <ActionButton label={t("retry")} onPress={retry} theme={theme} />
+                  </View>
+                )}
                 {form.message ? (
                   <Text accessibilityRole="alert" style={messageStyle}>
                     {typeof form.message === "string"
