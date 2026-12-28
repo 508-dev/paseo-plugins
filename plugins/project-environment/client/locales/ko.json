@@ -43,6 +43,7 @@
   "cataloguePrivacy": "표시 또는 복사를 선택할 때까지 값이 숨겨집니다. 표시한 값은 30초 후 숨겨집니다.",
   "projectScope": "{{project}}의 여러 작업공간에서 공유합니다.",
   "thisProject": "이 프로젝트",
+  "workspaceOnly": "{{workspace}}에만 저장됩니다. 이 작업공간에는 프로젝트가 없습니다.",
   "workspaceScope": "{{workspace}}에만 저장됩니다. 프로젝트 기본값과 같은 이름을 추가하면 덮어쓸 수 있습니다. 재정의를 제거하면 프로젝트 값이 복원됩니다.",
   "thisWorkspace": "이 작업공간",
   "savedVariables": "저장된 변수",

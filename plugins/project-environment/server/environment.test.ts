@@ -1,3 +1,4 @@
+import contribute from "../index.server";
 import { transformApproval } from "../client/approval-timeline";
 import { repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
@@ -15,8 +16,10 @@ import { EnvironmentBroker } from "./broker";
 import { EnvironmentStore, projectScope, workspaceScope } from "./store";
 import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
+import { placedScope, refreshPlacement } from "./placement";
 import { buildVariableCatalogue } from "./catalogue";
 import {
+  saveVariable,
   filterVariableCatalogue,
   variableCatalogue,
   readVariableValue,
@@ -594,6 +597,102 @@ test("legacy variables remain discoverable after their workspace disappears", as
   });
   expect(orphaned.projects[0].name).toBe("Unidentified project");
   expect(orphaned.projects[0].variables[0].name).toBe("LEGACY_KEY");
+});
+
+test("managed workspace keeps its own variables and an open agent inherits assigned defaults", async () => {
+  const { directory: home } = await fixture();
+  const id = "wks_0123456789abcdef";
+  const root = path.join(home, "workspaces", id);
+  const nested = path.join(root, "files");
+  const repo = path.join(home, "repo");
+  await mkdir(nested, { recursive: true });
+  await mkdir(repo);
+  await execFileAsync("git", ["init", "-q", repo]);
+  const project = { projectId: "project", projectDisplayName: "Example", projectRootPath: repo };
+  const unassigned = {
+    id,
+    workspaceDirectory: root,
+    projectId: null,
+    projectRootPath: null,
+    projectDisplayName: null,
+    name: "Scratch",
+  };
+  let current:
+    | typeof unassigned
+    | (Omit<typeof unassigned, keyof typeof project> & typeof project) = unassigned;
+  const broker = new EnvironmentBroker(path.join(home, "broker"), (s) =>
+    refreshPlacement(s, async (key) => (key === id ? current : null), home),
+  );
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const store = broker.store;
+  const local = await workspaceScope(await placedScope(unassigned, home));
+  const variable = { name: "REGION", value: "sample", description: "workspace" };
+  await store.save(local, variable);
+  const destination = await projectScope(repo);
+  await store.save(destination, { ...variable, description: "project" });
+  await store.save(destination, { ...variable, name: "BASE", description: "default" });
+  const catalogue = () =>
+    buildVariableCatalogue({
+      home,
+      store,
+      projects: [project],
+      workspaces: [current],
+      bindings: broker.scopes(),
+    });
+  const before = await catalogue();
+  expect(
+    variableCatalogue.output.parse(before).projects.find((p) => p.name === "Scratch")?.workspaces[0]
+      .variables[0].name,
+  ).toBe("REGION");
+  const client = new Client({ name: "placement-test", version: "1" });
+  const url = await broker.endpoint(await projectScope(nested));
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  cleanup.push(() => client.close());
+  const list = async () =>
+    JSON.parse(toolText(await client.callTool({ name: "project_environment_list", arguments: {} })))
+      .variables;
+  expect(await list()).toEqual([{ name: "REGION", description: "workspace" }]);
+  await store.setAccess(local, [{ name: "REGION", previous: false, askFirst: true }]);
+  const paused = client.callTool({
+    name: "project_environment_run",
+    arguments: { command: "echo ran > stale", variables: ["REGION"] },
+  });
+  await vi.waitFor(() => expect(broker.approvals.list(local.id)).toHaveLength(1));
+  const [pending] = broker.approvals.list(local.id);
+  current = { ...unassigned, ...project };
+  broker.approvals.decide(local.id, pending.id, "once");
+  expect((await paused).isError).toBe(true);
+  await expect(readFile(path.join(nested, "stale"))).rejects.toMatchObject({ code: "ENOENT" });
+  await store.setAccess(local, [{ name: "REGION", previous: true, askFirst: false }]);
+  await execFileAsync("git", ["init", "-q", root]);
+  const assigned = await placedScope(current, home);
+  expect(assigned.id).toBe(destination.id);
+  expect(await workspaceScope(assigned)).toEqual(local);
+  expect(await list()).toEqual([
+    { name: "BASE", description: "default" },
+    { name: "REGION", description: "workspace" },
+  ]);
+  const execution = await client.callTool({
+    name: "project_environment_run",
+    arguments: {
+      variables: ["REGION", "BASE"],
+      command: 'test -n "$REGION" && test -n "$BASE" && test "$PWD" = ' + quote(nested),
+    },
+  });
+  expect(JSON.parse(toolText(execution)).exitCode).toBe(0);
+  await store.save(assigned, { ...variable, name: "AFTER" });
+  expect((await store.catalogue()).find((entry) => entry.scopeId === assigned.id)?.directory).toBe(
+    repo,
+  );
+  const after = await catalogue();
+  expect(after.projects).toHaveLength(1);
+  expect(after.projects[0].workspaces[0].variables[0].name).toBe("REGION");
+  expect((await store.read(destination)).find((v) => v.name === "REGION")?.description).toBe(
+    "project",
+  );
+  await expect(refreshPlacement(assigned, async () => null, home)).rejects.toThrow("unavailable");
+  await expect(placedScope(current, home, repo)).rejects.toThrow("directory changed");
 });
 
 test("different projects stay separate and shared workspaces are grouped once", async () => {
@@ -1548,3 +1647,183 @@ test("expiry order and eviction follow deadlines even when an older save fails l
     clock.mockRestore();
   }
 });
+
+test("managed placement keeps the existing Git workspace document and access exceptions", async () => {
+  const { directory: home, store } = await fixture();
+  const id = "wks_0011223344556677";
+  const root = path.join(home, "workspaces", id);
+  await mkdir(root, { recursive: true });
+  await execFileAsync("git", ["init", "-q", root]);
+  const git = await projectScope(root);
+  const local = await workspaceScope(git);
+  const assigned = await placedScope(
+    { id, workspaceDirectory: root, projectId: "example", projectRootPath: root },
+    home,
+  );
+  const shared = { name: "REGION", value: "example", description: "default" };
+  await store.save(git, shared);
+  await store.save(git, { ...shared, name: "REVIEW", askFirst: true });
+  await store.save(local, { ...shared, description: "local" });
+  await store.allowAlways(git, ["REVIEW"], () => {});
+  const snapshot = await store.accessSnapshot(assigned);
+  expect(snapshot.effective.get("REGION")?.description).toBe("local");
+  expect(snapshot.effective.get("REVIEW")?.askFirst).toBe(false);
+  await store.save(snapshot.workspace, { ...shared, description: "updated" });
+  expect((await store.read(local))[0].description).toBe("updated");
+  expect((await store.read(git))[0].description).toBe("default");
+});
+
+test("a cancellation POST can stop a pending command while all execution slots are busy", async () => {
+  const { directory, scope } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const url = await broker.endpoint(scope);
+  const workspace = (await workspaceScope(scope)).id;
+  const variable = { name: "CHECK", value: "sample", description: "" };
+  await broker.store.save(scope, { ...variable, askFirst: true });
+  await broker.store.save(scope, { ...variable, name: "AUTO" });
+  const post = (message: unknown) =>
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(message),
+    });
+  const run = (id: number, name: string, command: string) =>
+    post({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "project_environment_run", arguments: { command, variables: [name] } },
+    });
+  const paused = run(42, "CHECK", "echo ran > ran");
+  await vi.waitFor(() => expect(broker.approvals.list(workspace)).toHaveLength(1));
+  const [entry] = broker.approvals.list(workspace);
+  const busy = Array.from({ length: 4 }, (_, i) =>
+    run(i, "AUTO", `touch started${i}; while [ ! -f release ]; do sleep 0.05; done`),
+  );
+  try {
+    await vi.waitFor(
+      () => Promise.all(busy.map((_, i) => stat(path.join(directory, "started" + i)))),
+      { timeout: 4000 },
+    );
+    expect((await run(99, "AUTO", "false")).status).toBe(429);
+    expect(
+      (await post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 42 } }))
+        .status,
+    ).toBe(202);
+    expect(await (await paused).text()).toContain("Approval canceled");
+    expect(() => broker.approvals.decide(workspace, entry.id, "once")).toThrow();
+    await expect(stat(path.join(directory, "ran"))).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await writeFile(path.join(directory, "release"), "");
+    await Promise.all(busy);
+  }
+});
+
+test("a persisted always grant succeeds even when its command is canceled during persistence", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const workspace = (await workspaceScope(scope)).id;
+  await store.save(scope, { name: "CHECK", description: "", value: "sample", askFirst: true });
+  await expect(
+    execute({ scope, store, approvals, input: { variables: ["CHECK"], command: "true" } }),
+  ).rejects.toThrow("approvalId");
+  const [request] = approvals.list(workspace);
+  const controller = new AbortController();
+  const waiting = expect(approvals.wait(request.id, controller.signal)).rejects.toThrow("canceled");
+  const persist = store.allowAlways.bind(store);
+  vi.spyOn(store, "allowAlways").mockImplementation(async (...args) => {
+    const result = await persist(...args);
+    controller.abort();
+    return result;
+  });
+  await approvals.always(store, scope, request.id, ["CHECK"]);
+  await waiting;
+  expect(approvals.empty).toBe(true);
+  expect((await store.readEffective(scope)).variables[0].askFirst).toBe(false);
+});
+
+test.each(["service", "hook"])(
+  "projectless agent uses the %s client across assignment",
+  async (mode) => {
+    const { directory: home } = await fixture();
+    const id = "wks_0123456789abcdef";
+    const root = path.join(home, "workspaces", id);
+    const repo = path.join(home, "repo");
+    await mkdir(root, { recursive: true });
+    await mkdir(repo);
+    await execFileAsync("git", ["init", "-q", repo]);
+    vi.stubEnv("PASEO_HOME", home);
+    cleanup.push(async () => {
+      vi.unstubAllEnvs();
+    });
+    const dataDir = path.join(home, "plugin-data", "project-environment");
+    const workspace = { id, workspaceDirectory: root, projectId: null, projectRootPath: null };
+    const refresh = vi
+      .fn<
+        () => Promise<
+          | typeof workspace
+          | { id: string; workspaceDirectory: string; projectId: string; projectRootPath: string }
+          | null
+        >
+      >()
+      .mockResolvedValue(workspace);
+    const paseo = {
+      workspaces: {
+        ref: (key: string) => {
+          expect(key).toBe(id);
+          return { refresh };
+        },
+      },
+    };
+    const addHook = vi.fn();
+    const handle = vi.fn();
+    const close = contribute({
+      addHook,
+      handle,
+      ...(mode === "service" ? { dataDir, paseo } : {}),
+    } as unknown as Parameters<typeof contribute>[0]);
+    cleanup.push(close);
+    const save = handle.mock.calls.find(([rpc]) => rpc === saveVariable)![1];
+    const variable = { name: "LOCAL", description: "local", value: "sample" };
+    const caller = { paseo: { workspaces: { ref: () => ({ refresh: async () => workspace }) } } };
+    await expect(save({ workspaceId: id, scope: "project", variable }, caller)).rejects.toThrow(
+      "Workspace has no project",
+    );
+    await save({ workspaceId: id, scope: "workspace", variable }, caller);
+    const create = addHook.mock.calls.find(([name]) => name === "agent.create.before")![1];
+    const { config } = await create(
+      { request: { config: { cwd: root } } },
+      mode === "hook" ? { paseo } : caller,
+    );
+    const client = new Client({ name: "hook-test", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(config.mcpServers.project_environment.url)),
+    );
+    cleanup.push(() => client.close());
+    const list = () => client.callTool({ name: "project_environment_list", arguments: {} });
+    expect(JSON.parse(toolText(await list())).variables).toEqual([
+      { name: "LOCAL", description: "local" },
+    ]);
+    refresh.mockResolvedValue({ ...workspace, projectId: "project", projectRootPath: repo });
+    await save(
+      {
+        workspaceId: id,
+        scope: "project",
+        variable: { ...variable, name: "BASE", description: "default" },
+      },
+      { paseo },
+    );
+    expect(JSON.parse(toolText(await list())).variables).toEqual([
+      { name: "BASE", description: "default" },
+      { name: "LOCAL", description: "local" },
+    ]);
+    refresh.mockResolvedValue(null);
+    await expect(list()).rejects.toMatchObject({ code: 500 });
+  },
+);

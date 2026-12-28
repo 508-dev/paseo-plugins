@@ -43,6 +43,7 @@
   "cataloguePrivacy": "选择“显示”或“复制”前，变量值保持隐藏。显示的值会在 30 秒后隐藏。",
   "projectScope": "在 {{project}} 的各工作区中共享。",
   "thisProject": "此项目",
+  "workspaceOnly": "仅保存在 {{workspace}}。此工作区不属于任何项目。",
   "workspaceScope": "仅为 {{workspace}} 保存。添加与项目默认值同名的变量可覆盖默认值。移除覆盖后会恢复项目值。",
   "thisWorkspace": "此工作区",
   "savedVariables": "已保存的变量",

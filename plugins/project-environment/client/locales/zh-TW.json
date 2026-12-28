@@ -43,6 +43,7 @@
   "cataloguePrivacy": "選取「顯示」或「複製」前，變數值會保持隱藏。顯示的值會在 30 秒後隱藏。",
   "projectScope": "在 {{project}} 的各工作區中共用。",
   "thisProject": "此專案",
+  "workspaceOnly": "僅儲存在 {{workspace}}。此工作區不屬於任何專案。",
   "workspaceScope": "僅為 {{workspace}} 儲存。新增與專案預設值同名的變數可覆寫預設值。移除覆寫後會還原專案值。",
   "thisWorkspace": "此工作區",
   "savedVariables": "已儲存的變數",

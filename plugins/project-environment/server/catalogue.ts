@@ -1,4 +1,5 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import { managedId, placedScope } from "./placement";
 import path from "node:path";
 import type { CatalogueProject } from "../shared/environment";
 import { EnvironmentStore, projectScope, type ProjectScope } from "./store";
@@ -13,15 +14,17 @@ export type ProjectReference = Pick<
   PaseoProject,
   "projectId" | "projectDisplayName" | "projectRootPath"
 >;
-export type WorkspaceReference = Pick<
-  PaseoWorkspace,
-  "id" | "name" | "projectId" | "projectDisplayName" | "projectRootPath" | "workspaceDirectory"
->;
+export type WorkspaceReference = Pick<PaseoWorkspace, "id" | "name" | "workspaceDirectory"> & {
+  projectId: string | null;
+  projectDisplayName: string | null;
+  projectRootPath: string | null;
+};
 interface CatalogueOptions {
   store: EnvironmentStore;
   projects: ProjectReference[];
   workspaces: WorkspaceReference[];
   bindings: ProjectScope[];
+  home?: string;
   resolveScope?: typeof projectScope;
 }
 interface Location {
@@ -50,6 +53,7 @@ export async function buildVariableCatalogue({
   projects,
   workspaces,
   bindings,
+  home,
   resolveScope = projectScope,
 }: CatalogueOptions) {
   const saved = await store.catalogue();
@@ -62,8 +66,8 @@ export async function buildVariableCatalogue({
   for (const workspace of workspaces) {
     locations.push({
       directory: workspace.workspaceDirectory,
-      root: workspace.projectRootPath,
-      name: workspace.projectDisplayName,
+      root: workspace.projectRootPath ?? workspace.workspaceDirectory,
+      name: workspace.projectDisplayName ?? workspace.name,
       workspace: {
         id: workspace.id,
         name: workspace.name,
@@ -73,9 +77,7 @@ export async function buildVariableCatalogue({
     });
   }
   const resolved = new Map<string, ProjectScope | null>();
-  const workspaceDirectories = new Set(
-    workspaces.map(({ workspaceDirectory }) => workspaceDirectory),
-  );
+  const workspaceDirectories = new Map(workspaces.map((w) => [w.workspaceDirectory, w]));
   const localVariables = new Map<string, CatalogueProject["variables"]>();
   const directories = [...new Set(locations.map((location) => location.directory))];
   // Limit Git subprocesses while resolving worktree ownership, once per directory.
@@ -84,7 +86,11 @@ export async function buildVariableCatalogue({
       directories.slice(offset, offset + 8).map(async (directory) => {
         let scope: ProjectScope;
         try {
-          scope = await resolveScope(directory);
+          const w = workspaceDirectories.get(directory);
+          scope =
+            w && managedId(directory, home) === w.id
+              ? await placedScope(w, home)
+              : await resolveScope(directory);
         } catch {
           resolved.set(directory, null);
           return;
