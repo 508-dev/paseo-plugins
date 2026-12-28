@@ -1,6 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -57,7 +67,7 @@ export interface ProjectScope {
   cwd: string;
 }
 
-type StorageKey = { id: string; projectScopeId?: string };
+type StorageKey = { id: string; projectScopeId?: string; managedRoot?: string };
 type StorageScope = StorageKey & ProjectScope;
 
 export async function projectScope(directory: string): Promise<ProjectScope> {
@@ -85,7 +95,7 @@ export async function projectScope(directory: string): Promise<ProjectScope> {
 export async function workspaceScope(project: ProjectScope): Promise<StorageScope> {
   if (project.managedRoot) {
     const id = directoryId(project.managedRoot);
-    return { id, projectScopeId: id, cwd: project.managedRoot };
+    return { id, projectScopeId: id, cwd: project.managedRoot, managedRoot: project.managedRoot };
   }
   let cwd = project.cwd;
   // Paseo groups directories within a Git checkout into a single workspace.
@@ -135,16 +145,35 @@ export class EnvironmentStore {
   private writes: Promise<unknown> = Promise.resolve();
   constructor(private directory: string) {}
 
-  private file(scope: StorageKey): string {
-    return scope.projectScopeId
-      ? path.join(this.directory, "workspaces", scope.projectScopeId, `${scope.id}.json`)
-      : path.join(this.directory, `${scope.id}.json`);
+  private async file(scope: StorageKey) {
+    if (!scope.projectScopeId) return path.join(this.directory, `${scope.id}.json`);
+    const fileFor = (parent: string) =>
+      path.join(this.directory, "workspaces", parent, `${scope.id}.json`);
+    const current = fileFor(scope.projectScopeId);
+    if (!scope.managedRoot) return current;
+    // Existing managed Git workspaces used the checkout's common Git directory.
+    // Keep writing the original document, including its access exceptions. Never
+    // discover a parent repository outside the managed workspace.
+    const exists = async (file: string) => {
+      try {
+        await lstat(file);
+        return true;
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+        throw error;
+      }
+    };
+    if (!(await exists(path.join(scope.managedRoot, ".git")))) return current;
+    const legacy = fileFor((await projectScope(scope.managedRoot)).id);
+    if (legacy === current || !(await exists(legacy))) return current;
+    if (await exists(current)) throw new Error("Conflicting workspace variable stores");
+    return legacy;
   }
 
   private async document(
     scope: StorageKey,
   ): Promise<{ variables: Variable[]; allowedDefaults: Record<string, string> }> {
-    const data = await readJson(this.file(scope));
+    const data = await readJson(await this.file(scope));
     if (data === null) return { variables: [], allowedDefaults: {} };
     const result = documentSchema.safeParse(data);
     if (!result.success) throw new Error("Project environment storage is invalid");
@@ -344,7 +373,7 @@ export class EnvironmentStore {
     { name, description, value }: Pick<Variable, "name" | "description" | "value">,
   ) {
     return this.enqueue(async () => {
-      const document = await readJson(this.file(scope));
+      const document = await readJson(await this.file(scope));
       const { directory } = z.object({ directory: z.string().optional() }).parse(document);
       const variables = await this.read(scope);
       const entry = variables.find((v) => v.name === name);
@@ -365,7 +394,7 @@ export class EnvironmentStore {
     method: NonNullable<Variable["proxyMethod"]> = "GET",
   ) {
     return this.enqueue(async () => {
-      const document = await readJson(this.file(scope));
+      const document = await readJson(await this.file(scope));
       const directory = z.object({ directory: z.string().optional() }).parse(document).directory;
       const variables = await this.read(scope);
       const entry = variables.find((v) => v.name === name);
@@ -410,7 +439,7 @@ export class EnvironmentStore {
     name: string,
     overwrite = false,
   ): Promise<CopyStatus> {
-    if (this.file(source) === this.file(destination)) return "same-scope";
+    if ((await this.file(source)) === (await this.file(destination))) return "same-scope";
     return this.enqueue(async () => {
       const variable = (await this.read(source)).find((entry) => entry.name === name);
       if (!variable) return "missing";
@@ -456,7 +485,7 @@ export class EnvironmentStore {
           ? { ...metadata, accessId: metadata.accessId ?? randomUUID(), approvalValue: value }
           : { ...metadata, value },
     );
-    return privateWrite(this.file(scope), {
+    return privateWrite(await this.file(scope), {
       directory: scope.projectDirectory ?? scope.cwd,
       variables: records,
       allowedDefaults,

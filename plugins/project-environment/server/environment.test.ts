@@ -1645,3 +1645,103 @@ test("expiry order and eviction follow deadlines even when an older save fails l
     clock.mockRestore();
   }
 });
+
+test("managed placement keeps the existing Git workspace document and access exceptions", async () => {
+  const { directory: home, store } = await fixture();
+  const id = "wks_0011223344556677";
+  const root = path.join(home, "workspaces", id);
+  await mkdir(root, { recursive: true });
+  await execFileAsync("git", ["init", "-q", root]);
+  const git = await projectScope(root);
+  const local = await workspaceScope(git);
+  const assigned = await placedScope(
+    { id, workspaceDirectory: root, projectId: "example", projectRootPath: root },
+    home,
+  );
+  const shared = { name: "REGION", value: "example", description: "default" };
+  await store.save(git, shared);
+  await store.save(git, { ...shared, name: "REVIEW", askFirst: true });
+  await store.save(local, { ...shared, description: "local" });
+  await store.allowAlways(git, ["REVIEW"], () => {});
+  const snapshot = await store.accessSnapshot(assigned);
+  expect(snapshot.effective.get("REGION")?.description).toBe("local");
+  expect(snapshot.effective.get("REVIEW")?.askFirst).toBe(false);
+  await store.save(snapshot.workspace, { ...shared, description: "updated" });
+  expect((await store.read(local))[0].description).toBe("updated");
+  expect((await store.read(git))[0].description).toBe("default");
+});
+
+test("a cancellation POST can stop a pending command while all execution slots are busy", async () => {
+  const { directory, scope } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const url = await broker.endpoint(scope);
+  const workspace = (await workspaceScope(scope)).id;
+  const variable = { name: "CHECK", value: "sample", description: "" };
+  await broker.store.save(scope, { ...variable, askFirst: true });
+  await broker.store.save(scope, { ...variable, name: "AUTO" });
+  const post = (message: unknown) =>
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(message),
+    });
+  const run = (id: number, name: string, command: string) =>
+    post({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "project_environment_run", arguments: { command, variables: [name] } },
+    });
+  const paused = run(42, "CHECK", "echo ran > ran");
+  await vi.waitFor(() => expect(broker.approvals.list(workspace)).toHaveLength(1));
+  const [entry] = broker.approvals.list(workspace);
+  const busy = Array.from({ length: 4 }, (_, i) =>
+    run(i, "AUTO", `touch started${i}; while [ ! -f release ]; do sleep 0.05; done`),
+  );
+  try {
+    await vi.waitFor(
+      () => Promise.all(busy.map((_, i) => stat(path.join(directory, "started" + i)))),
+      { timeout: 4000 },
+    );
+    expect((await run(99, "AUTO", "false")).status).toBe(429);
+    expect(
+      (await post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 42 } }))
+        .status,
+    ).toBe(202);
+    expect(await (await paused).text()).toContain("Approval canceled");
+    expect(() => broker.approvals.decide(workspace, entry.id, "once")).toThrow();
+    await expect(stat(path.join(directory, "ran"))).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await writeFile(path.join(directory, "release"), "");
+    await Promise.all(busy);
+  }
+});
+
+test("a persisted always grant succeeds even when its command is canceled during persistence", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const workspace = (await workspaceScope(scope)).id;
+  await store.save(scope, { name: "CHECK", description: "", value: "sample", askFirst: true });
+  await expect(
+    execute({ scope, store, approvals, input: { variables: ["CHECK"], command: "true" } }),
+  ).rejects.toThrow("approvalId");
+  const [request] = approvals.list(workspace);
+  const controller = new AbortController();
+  const waiting = expect(approvals.wait(request.id, controller.signal)).rejects.toThrow("canceled");
+  const persist = store.allowAlways.bind(store);
+  vi.spyOn(store, "allowAlways").mockImplementation(async (...args) => {
+    const result = await persist(...args);
+    controller.abort();
+    return result;
+  });
+  await approvals.always(store, scope, request.id, ["CHECK"]);
+  await waiting;
+  expect(approvals.empty).toBe(true);
+  expect((await store.readEffective(scope)).variables[0].askFirst).toBe(false);
+});

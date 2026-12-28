@@ -139,7 +139,8 @@ export class CommandApprovals {
           throw new Error("Request changed");
       });
       this.prune();
-      if (this.entries.get(id) !== entry) throw new Error("Request unavailable");
+      // Persistence succeeded even if the waiting command was canceled during the write.
+      if (this.entries.get(id) !== entry) return;
       entry.signature = signature(after);
       request.remembered = [...new Set(names)];
       request.state = "once";

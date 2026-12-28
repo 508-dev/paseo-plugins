@@ -2,8 +2,11 @@ import { VariableProposals } from "./proposals";
 import { ApprovalError, ApprovalRequired, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import { CancelledNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import {
+  CancelledNotificationSchema,
+  JSONRPCNotificationSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import path from "node:path";
@@ -35,12 +38,31 @@ type BrokerState = z.infer<typeof brokerState>;
 export const toolInstructions =
   "Use project_environment_list to discover available variable names and descriptions. For credentials marked IronProxy, use project_environment_request with the name. For commands needing ordinary variables, use project_environment_run and request only the variable names needed. Reference values through environment variables in code; never put values in tool arguments, source files, chat, or logs. Do not print or encode credentials. Commands have host filesystem/network access and can perform actions allowed by the credentials. Values are read fresh on every execution. To save generated variables, use project_environment_propose_variable with randomBytes or a generator command. Ask the user to review and check project_environment_proposal_status.";
 
+// A cancellation is a separate HTTP POST. When the four execution slots are
+// busy, accept only a small, validated notification on the overflow path.
+async function readCancellation(request: IncomingMessage) {
+  if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json")
+    return;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 8192) return;
+    chunks.push(chunk);
+  }
+  const notification = JSONRPCNotificationSchema.safeParse(
+    JSON.parse(Buffer.concat(chunks).toString("utf8")),
+  );
+  if (notification.success) return CancelledNotificationSchema.safeParse(notification.data).data;
+}
+
 export class EnvironmentBroker {
   private server: Server | null = null;
   private state: BrokerState = { port: 1, bindings: [] };
   private changes: Promise<unknown> = Promise.resolve();
   private lifetime = new AbortController();
   private active = 0;
+  private controlRequests = 0;
   private slots = new EventEmitter().setMaxListeners(128);
   private pendingCalls = new Map<
     AbortController,
@@ -98,8 +120,31 @@ export class EnvironmentBroker {
         response.writeHead(405, { Allow: "POST" }).end();
         return;
       }
+      const cancelWait = (id: string | number | undefined) => {
+        for (const [controller, call] of this.pendingCalls) {
+          if (call.binding === binding && call.id === id) controller.abort();
+        }
+      };
       if (this.active >= 4) {
-        response.writeHead(429).end();
+        if (this.controlRequests >= 4 || !this.pendingCalls.size) {
+          response.writeHead(429).end();
+          return;
+        }
+        this.controlRequests++;
+        request.setTimeout(5000, () => request.destroy());
+        void readCancellation(request)
+          .then((notification) => {
+            if (!notification) {
+              response.writeHead(429, { Connection: "close" }).end();
+              return;
+            }
+            cancelWait(notification.params.requestId);
+            return response.writeHead(202).end();
+          })
+          .catch(() => response.writeHead(400).end())
+          .finally(() => {
+            this.controlRequests--;
+          });
         return;
       }
       this.active += 1;
@@ -124,9 +169,7 @@ export class EnvironmentBroker {
       // Stateless HTTP delivers cancellation on a separate POST. IDs may overlap
       // across clients, so fail closed for matching waits in this workspace only.
       mcp.server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
-        for (const [controller, call] of this.pendingCalls) {
-          if (call.binding === binding && call.id === params.requestId) controller.abort();
-        }
+        cancelWait(params.requestId);
       });
       mcp.registerTool(
         "project_environment_list",
