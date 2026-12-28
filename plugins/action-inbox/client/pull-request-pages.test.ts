@@ -54,7 +54,7 @@ it("replaces the cached load-more page while keeping contributions from other pa
 });
 
 import { createHostPrFeed } from "./host-pr-feed";
-import { actionRows, prKey } from "../shared/next-actions";
+import { inlineResumeWatch, actionRows, prKey } from "../shared/next-actions";
 import type { InboxCard } from "../shared/inbox-model";
 import { vi } from "vitest";
 
@@ -128,4 +128,27 @@ it("requires complete verified target enumeration before bypassing the picker", 
   const pages = replacePullRequestPage(new Map(), undefined, { ...page, nextCursor: "more" });
   expect(completeFixScan(replacePullRequestPage(pages, "wrong", page))).toBe(false);
   expect(completeFixScan(replacePullRequestPage(pages, "more", page))).toBe(true);
+});
+
+it("offers one-tap resume only for a single supported paused watch on a non-closed PR", () => {
+  const watch = {
+    id: "w",
+    agentId: "agent",
+    status: "paused" as const,
+    canResume: true,
+    lastError: "cap",
+  };
+  const row = { ...pr(1, "work"), targets: [], watches: [watch] };
+  expect(inlineResumeWatch(row)).toBe(watch);
+  expect(inlineResumeWatch({ ...row, status: "closed" })).toBeUndefined();
+  expect(
+    inlineResumeWatch({ ...row, watches: [watch, { ...watch, id: "other" }] }),
+  ).toBeUndefined();
+  for (const other of [
+    { ...watch, canResume: undefined },
+    { ...watch, status: "uncertain" as const },
+    { ...watch, status: "watching" as const },
+  ]) {
+    expect(inlineResumeWatch({ ...row, watches: [other] })).toBeUndefined();
+  }
 });

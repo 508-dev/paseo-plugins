@@ -11,6 +11,7 @@ import { WatchStore, type WatchRecord } from "./state.js";
 
 const pollIntervalMs = 120_000;
 const sendCooldownMs = 10 * 60_000;
+const resumeCooldownMs = 60 * 60_000;
 const maxFollowups = 5;
 const maxWatches = 20;
 const pausedMessage = `Reached ${maxFollowups} automatic follow-ups. Still monitoring for recovery.`;
@@ -27,6 +28,41 @@ function recovered(snapshot: PullRequestSnapshot, watch: WatchRecord) {
   return snapshot.checks.every((check) =>
     ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(check.conclusion?.toUpperCase() ?? ""),
   );
+}
+
+// Check IDs include both a head and a run timestamp. Neither identifies a new problem.
+function sameCheck(id: string, name: string) {
+  if (!id.startsWith("check:")) return false;
+  // Names can contain colons. Strip the GitHub completion time or conclusion from the end.
+  const key = id.slice(id.indexOf(":", 6) + 1);
+  return key.replace(/:(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+Z?|[^:]+)$/, "") === name;
+}
+
+function resumeEvents(snapshot: PullRequestSnapshot, watch: WatchRecord, now: number) {
+  const last = Date.parse(watch.lastSentAt ?? "");
+  if (snapshot.isDraft || !Number.isFinite(last) || now - last < resumeCooldownMs) return [];
+  const seen = new Set(watch.seenIds);
+  return actionableEvents({
+    ...snapshot,
+    mergeStateStatus: watch.seenIds.some((id) => id.startsWith("conflict:"))
+      ? "UNKNOWN"
+      : snapshot.mergeStateStatus,
+    checks: snapshot.checks.filter(
+      (check) => !watch.seenIds.some((id) => sameCheck(id, check.name)),
+    ),
+    reviews: snapshot.reviews.filter(
+      (review) =>
+        review.state === "CHANGES_REQUESTED" &&
+        Date.parse(review.submittedAt) > last &&
+        snapshot.reviewDecision !== "APPROVED" &&
+        !snapshot.reviews.some(
+          (later) =>
+            later.author === review.author &&
+            later.state === "APPROVED" &&
+            Date.parse(later.submittedAt) > Date.parse(review.submittedAt),
+        ),
+    ),
+  }).filter((event) => !seen.has(event.id));
 }
 
 function resetBudget(watch: WatchRecord) {
@@ -195,22 +231,35 @@ export class Watcher {
       await this.store.save();
       return;
     }
-    if (watch.status === "paused") {
-      if (recovered(snapshot, watch)) {
-        resetBudget(watch);
-        watch.seenIds = actionableEvents(snapshot).map((event) => event.id);
-      } else {
-        watch.lastError = pausedMessage;
-      }
-      await this.store.save();
-      return;
-    }
-    // A clean poll ends this conflict episode, even if the PR head has not changed.
+    // End a conflict episode only on explicit evidence, including while paused.
     if (["CLEAN", "BEHIND", "HAS_HOOKS", "UNSTABLE"].includes(snapshot.mergeStateStatus)) {
       watch.seenIds = watch.seenIds.filter((id) => !id.startsWith("conflict:"));
     }
     const seen = new Set(watch.seenIds);
-    const events = actionableEvents(snapshot).filter((event) => !seen.has(event.id));
+    const current = actionableEvents(snapshot);
+    let events = current.filter((event) => !seen.has(event.id));
+    if (watch.status === "paused") {
+      if (recovered(snapshot, watch)) {
+        resetBudget(watch);
+        watch.seenIds = current.map((event) => event.id);
+        await this.store.save();
+        return;
+      }
+      events = resumeEvents(snapshot, watch, this.now().getTime());
+      if (!events.length) {
+        watch.lastError = pausedMessage;
+        await this.store.save();
+        return;
+      }
+      resetBudget(watch);
+      // Baseline unrelated activity so the next poll cannot replay it.
+      const sending = new Set(events.map((event) => event.id));
+      watch.seenIds.push(
+        ...current
+          .filter((event) => !seen.has(event.id) && !sending.has(event.id))
+          .map((event) => event.id),
+      );
+    }
     if (events.length === 0) {
       await this.store.save();
       return;
