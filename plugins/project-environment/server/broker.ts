@@ -1,8 +1,9 @@
 import { VariableProposals } from "./proposals";
-import { ApprovalError, CommandApprovals } from "./approvals";
+import { ApprovalError, ApprovalRequired, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { CancelledNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import path from "node:path";
@@ -40,6 +41,11 @@ export class EnvironmentBroker {
   private changes: Promise<unknown> = Promise.resolve();
   private lifetime = new AbortController();
   private active = 0;
+  private slots = new EventEmitter().setMaxListeners(128);
+  private pendingCalls = new Map<
+    AbortController,
+    { binding: BrokerState["bindings"][number]; id: string | number }
+  >();
   private transports = new Set<StreamableHTTPServerTransport>();
   readonly store: EnvironmentStore;
   readonly variableProposals: VariableProposals;
@@ -98,6 +104,14 @@ export class EnvironmentBroker {
       }
       this.active += 1;
       let placement = binding.scope;
+      let holdsSlot = true;
+      const releaseSlot = () => {
+        if (!holdsSlot) return;
+        holdsSlot = false;
+        this.active -= 1;
+        this.slots.emit("available");
+      };
+      const disconnected = new AbortController();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -107,6 +121,13 @@ export class EnvironmentBroker {
         { name: "project-environment", version: "0.1.0" },
         { instructions: toolInstructions },
       );
+      // Stateless HTTP delivers cancellation on a separate POST. IDs may overlap
+      // across clients, so fail closed for matching waits in this workspace only.
+      mcp.server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
+        for (const [controller, call] of this.pendingCalls) {
+          if (call.binding === binding && call.id === params.requestId) controller.abort();
+        }
+      });
       mcp.registerTool(
         "project_environment_list",
         {
@@ -140,7 +161,7 @@ export class EnvironmentBroker {
                       description,
                       mode: "ask-first",
                       usage:
-                        "Use project_environment_run. Ask the user to approve in chat or Environment and retry with the returned approvalId.",
+                        "Use project_environment_run. The call waits for approval in chat or Environment and continues automatically. Do not submit a duplicate command.",
                     }
                   : { name, description },
           );
@@ -151,7 +172,7 @@ export class EnvironmentBroker {
         "project_environment_run",
         {
           description:
-            "Run a shell command in this workspace with named environment variables injected from current storage. Use for API calls and SDK scripts requiring credentials. " +
+            "Run a shell command in this workspace with named environment variables injected from current storage. Ask first commands wait for approval and run automatically. Only reuse a returned approvalId for an identical command during a timed grant. " +
             toolInstructions,
           inputSchema: executionInput,
           annotations: {
@@ -162,21 +183,50 @@ export class EnvironmentBroker {
           },
         },
         async (input, extra) => {
-          const controller = new AbortController();
-          function cancel() {
-            controller.abort();
-          }
-          this.lifetime.signal.addEventListener("abort", cancel, { once: true });
-          extra.signal.addEventListener("abort", cancel, { once: true });
-          if (this.lifetime.signal.aborted || extra.signal.aborted) cancel();
+          const signal = AbortSignal.any([this.lifetime.signal, extra.signal, disconnected.signal]);
+          const options = {
+            approvals: this.approvals,
+            store: this.store,
+            scope: placement,
+            input,
+            signal,
+          };
           try {
-            const signal = controller.signal;
-            const result = await execute({
-              approvals: this.approvals,
-              store: this.store,
-              scope: placement,
-              input,
-              signal,
+            const result = await execute(options).catch(async (error: unknown) => {
+              if (!(error instanceof ApprovalRequired)) throw error;
+              const { approvalId } = error;
+              // Human review must not occupy one of the four execution slots.
+              releaseSlot();
+              this.pendingCalls.set(disconnected, { binding, id: extra.requestId });
+              try {
+                const grant = await this.approvals.wait(approvalId, signal);
+                // Several decisions can arrive together. Queue behind running commands
+                // without exceeding the normal broker limit or reviving a canceled call.
+                if (this.active >= 4) {
+                  const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
+                  while (this.active >= 4)
+                    await once(this.slots, "available", { signal: deadline });
+                }
+                if (signal.aborted) throw new ApprovalError("Command canceled before execution.");
+                // Request IDs are only unique within a client. Once execution
+                // starts, only its own connection can cancel the process.
+                this.pendingCalls.delete(disconnected);
+                holdsSlot = true;
+                this.active += 1;
+                // Re-read storage and consume the exact grant before spawning.
+                const scope = await this.resolvePlacement(binding.scope);
+                const completed = await execute({
+                  ...options,
+                  scope,
+                  input: { ...input, approvalId },
+                });
+                return grant === "timed" ? { ...completed, approvalId } : completed;
+              } catch (failure) {
+                this.approvals.discard(approvalId);
+                throw failure;
+              } finally {
+                this.pendingCalls.delete(disconnected);
+              }
             });
             const isError = result.exitCode !== 0 || result.stopped !== null;
             return { content: [{ type: "text", text: JSON.stringify(result) }], isError };
@@ -193,9 +243,6 @@ export class EnvironmentBroker {
               ],
               isError: true,
             };
-          } finally {
-            this.lifetime.signal.removeEventListener("abort", cancel);
-            extra.signal.removeEventListener("abort", cancel);
           }
         },
       );
@@ -300,7 +347,9 @@ export class EnvironmentBroker {
       );
 
       response.on("close", () => {
-        this.active -= 1;
+        this.pendingCalls.delete(disconnected);
+        disconnected.abort();
+        releaseSlot();
         this.transports.delete(transport);
         void mcp.close();
       });

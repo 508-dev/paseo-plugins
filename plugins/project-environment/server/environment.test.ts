@@ -351,40 +351,16 @@ test("the same MCP client uses an updated API key without reopening its agent", 
   ).toContain("customer-1");
   await broker.store.setAccess(scope, [{ name: "API_KEY", previous: false, askFirst: true }]);
   const gated = { command: "true", variables: ["API_KEY"] };
-  const blocked = await client.callTool({ name: "project_environment_run", arguments: gated });
-  expect(blocked.isError).toBe(true);
+  const waiting = client.callTool({ name: "project_environment_run", arguments: gated });
   const workspaceKey = (await workspaceScope(scope)).id;
+  await vi.waitFor(() => expect(broker.approvals.list(workspaceKey)).toHaveLength(1));
   const [approval] = broker.approvals.list(workspaceKey);
-  expect(JSON.stringify(blocked.content)).toContain(approval.id);
-  const item = {
-    type: "tool_call" as const,
-    callId: "run",
-    name: "project_environment.project_environment_run",
-    status: "failed" as const,
-    detail: { type: "unknown" as const, input: gated, output: blocked },
-    error: null,
-  };
-  const card = transformApproval({ phase: "complete", item });
-  expect(card).toEqual({
-    items: [
-      {
-        type: "plugin",
-        kind: "environment-approval",
-        version: 1,
-        data: { approvalId: approval.id },
-      },
-    ],
-  });
-  expect(transformApproval({ phase: "streaming", item })).toBeUndefined();
-  expect(
-    transformApproval({ phase: "complete", item: { ...item, name: "another_tool" } }),
-  ).toBeUndefined();
   broker.approvals.decide(workspaceKey, approval.id, "once");
   const retry = {
     name: "project_environment_run",
     arguments: { ...gated, approvalId: approval.id },
   };
-  expect(toolText(await client.callTool(retry))).toContain('"exitCode":0');
+  expect(toolText(await waiting)).toContain('"exitCode":0');
   expect((await client.callTool(retry)).isError).toBe(true);
   await broker.store.setAccess(scope, [{ name: "API_KEY", previous: true, askFirst: false }]);
   await broker.close();
@@ -420,6 +396,117 @@ test("the same MCP client uses an updated API key without reopening its agent", 
   expect(await readFile(path.join(directory, "broker", "broker.json"), "utf8")).not.toContain(
     "private-key",
   );
+});
+
+test("MCP resumes the waiting command only for a valid decision and cleans up cancellations", async () => {
+  const { directory, scope } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const url = await broker.endpoint(scope);
+  const client = new Client({ name: "approval-test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  cleanup.push(() => client.close());
+  const workspace = (await workspaceScope(scope)).id;
+  const variable = { name: "CHECK", description: "", value: "fixture", askFirst: true };
+  await broker.store.save(scope, variable);
+  const args = { command: 'test -n "$CHECK" && echo ok >> runs', variables: ["CHECK"] };
+  const run = (approvalId?: string, signal?: AbortSignal) =>
+    client.callTool(
+      { name: "project_environment_run", arguments: { ...args, approvalId } },
+      undefined,
+      { signal },
+    );
+  const next = async () => {
+    await vi.waitFor(() => expect(broker.approvals.list(workspace)).toHaveLength(1));
+    return broker.approvals.list(workspace)[0].id;
+  };
+  const denied = run();
+  broker.approvals.decide(workspace, await next(), "deny");
+  expect(JSON.stringify(await denied)).toContain("Approval denied");
+  const stale = run();
+  const id = await next();
+  await broker.store.save(scope, { ...variable, value: "changed" });
+  broker.approvals.decide(workspace, id, "once");
+  expect((await stale).isError).toBe(true);
+  const controller = new AbortController();
+  const canceled = run(undefined, controller.signal).catch(() => null);
+  const canceledId = await next();
+  controller.abort();
+  await canceled;
+  await vi.waitFor(() => expect(broker.approvals.empty).toBe(true));
+  expect(() => broker.approvals.decide(workspace, canceledId, "once")).toThrow();
+  const timed = run();
+  const timedId = await next();
+  await expect(readFile(path.join(scope.cwd, "runs"))).rejects.toMatchObject({ code: "ENOENT" });
+  broker.approvals.decide(workspace, timedId, "timed");
+  expect(JSON.parse(toolText(await timed)).approvalId).toBe(timedId);
+  expect(toolText(await run(timedId))).toContain('"exitCode":0');
+  broker.approvals.decide(workspace, timedId, "deny");
+  const always = run();
+  await broker.approvals.always(broker.store, scope, await next(), ["CHECK"]);
+  expect(toolText(await always)).toContain('"exitCode":0');
+  expect(broker.approvals.empty).toBe(true);
+  expect(await readFile(path.join(scope.cwd, "runs"), "utf8")).toBe("ok\nok\nok\n");
+});
+
+test("four paused commands leave the broker available and disconnect cancels their cards", async () => {
+  const { directory, scope } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const url = await broker.endpoint(scope);
+  const client = new Client({ name: "disconnect-test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  cleanup.push(() => client.close());
+  const workspace = (await workspaceScope(scope)).id;
+  await broker.store.save(scope, {
+    name: "CHECK",
+    description: "",
+    value: "fixture",
+    askFirst: true,
+  });
+  const calls = [];
+  for (let i = 0; i < 4; i++) {
+    calls.push(
+      client
+        .callTool({
+          name: "project_environment_run",
+          arguments: { command: "true", variables: ["CHECK"] },
+        })
+        .catch(() => null),
+    );
+    await vi.waitFor(() => expect(broker.approvals.list(workspace)).toHaveLength(i + 1));
+  }
+  expect(
+    toolText(await client.callTool({ name: "project_environment_list", arguments: {} })),
+  ).toContain("continues automatically");
+  await client.close();
+  await Promise.all(calls);
+  await vi.waitFor(() => expect(broker.approvals.empty).toBe(true));
+});
+
+test("pending command waits expire without another panel refresh", async () => {
+  const { scope, store } = await fixture();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const workspace = (await workspaceScope(scope)).id;
+  await store.save(scope, { name: "CHECK", description: "", value: "fixture", askFirst: true });
+  await expect(
+    execute({ scope, store, approvals, input: { variables: ["CHECK"], command: "true" } }),
+  ).rejects.toThrow("approvalId");
+  const [request] = approvals.list(workspace);
+  vi.useFakeTimers();
+  try {
+    const waiting = approvals.wait(request.id, new AbortController().signal);
+    const expired = expect(waiting).rejects.toThrow("Approval expired");
+    await vi.advanceTimersByTimeAsync(600001);
+    await expired;
+    expect(approvals.empty).toBe(true);
+    expect(() => approvals.decide(workspace, request.id, "once")).toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("the editor clears entered secrets and does not expose transport errors", async () => {
@@ -564,7 +651,18 @@ test("managed workspace keeps its own variables and an open agent inherits assig
     JSON.parse(toolText(await client.callTool({ name: "project_environment_list", arguments: {} })))
       .variables;
   expect(await list()).toEqual([{ name: "REGION", description: "workspace" }]);
+  await store.setAccess(local, [{ name: "REGION", previous: false, askFirst: true }]);
+  const paused = client.callTool({
+    name: "project_environment_run",
+    arguments: { command: "echo ran > stale", variables: ["REGION"] },
+  });
+  await vi.waitFor(() => expect(broker.approvals.list(local.id)).toHaveLength(1));
+  const [pending] = broker.approvals.list(local.id);
   current = { ...unassigned, ...project };
+  broker.approvals.decide(local.id, pending.id, "once");
+  expect((await paused).isError).toBe(true);
+  await expect(readFile(path.join(nested, "stale"))).rejects.toMatchObject({ code: "ENOENT" });
+  await store.setAccess(local, [{ name: "REGION", previous: true, askFirst: false }]);
   await execFileAsync("git", ["init", "-q", root]);
   const assigned = await placedScope(current, home);
   expect(assigned.id).toBe(destination.id);
