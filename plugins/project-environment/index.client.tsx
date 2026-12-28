@@ -1,5 +1,5 @@
 import { ChatProposal, WorkspaceProposals } from "./client/proposals";
-import { ChatApproval } from "./client/access";
+import { ChatApproval, WorkspaceApprovals } from "./client/access";
 import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
 import { messages } from "./client/messages";
 import type {
@@ -21,11 +21,12 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
-  // The pinned SDK predates chat footers. Older apps still render direct MCP results inline.
+  // The pinned SDK predates chat footers. Older apps can approve commands in the Environment panel.
   const withFooter = client as PluginClientContext & {
     addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;
   };
   withFooter.addChatFooterItem?.({ id: "environment-proposals", Component: WorkspaceProposals });
+  withFooter.addChatFooterItem?.({ id: "environment-approvals", Component: WorkspaceApprovals });
   client.addTimelineRenderer({
     kind: "environment-approval",
     version: 1,

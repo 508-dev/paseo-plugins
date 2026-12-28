@@ -4,6 +4,11 @@ import { workspaceScope, type EnvironmentStore, type ProjectScope, type Variable
 import type { ExecutionInput } from "./execute";
 
 export class ApprovalError extends Error {}
+export class ApprovalRequired extends ApprovalError {
+  constructor(readonly approvalId: string) {
+    super("Command requires approvalId");
+  }
+}
 const lifetime = 10 * 60 * 1000;
 
 interface Entry {
@@ -12,6 +17,7 @@ interface Entry {
   signature: string;
   timeoutMs?: number;
   deciding?: boolean;
+  settle?: (outcome: "once" | "timed" | "denied" | "expired" | "canceled") => void;
 }
 
 function fingerprint(
@@ -38,7 +44,42 @@ export class CommandApprovals {
   private entries = new Map<string, Entry>();
   private prune() {
     for (const [id, entry] of this.entries)
-      if (!entry.deciding && entry.request.expiresAt <= Date.now()) this.entries.delete(id);
+      if (entry.request.expiresAt <= Date.now()) {
+        entry.settle?.("expired");
+        this.entries.delete(id);
+      }
+  }
+  wait(id: string, signal: AbortSignal): Promise<"once" | "timed"> {
+    this.prune();
+    const entry = this.entries.get(id);
+    if (!entry || entry.settle || entry.request.state !== "pending")
+      throw new ApprovalError("Approval unavailable");
+    return new Promise((resolve, reject) => {
+      const cancel = () => entry.settle?.("canceled");
+      const timer = setTimeout(
+        () => entry.settle?.("expired"),
+        entry.request.expiresAt - Date.now(),
+      );
+      entry.settle = (outcome) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        delete entry.settle;
+        if (outcome === "once" || outcome === "timed") resolve(outcome);
+        else {
+          this.entries.delete(id);
+          reject(
+            new ApprovalError(
+              `Approval ${outcome}. Command did not run. Do not retry without user consent.`,
+            ),
+          );
+        }
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      if (signal.aborted) cancel();
+    });
+  }
+  discard(id: string) {
+    this.entries.delete(id);
   }
   get empty() {
     this.prune();
@@ -56,12 +97,14 @@ export class CommandApprovals {
     if (!entry || entry.deciding || entry.workspace !== workspace)
       throw new Error("Request expired");
     if (decision === "deny") {
+      entry.settle?.("denied");
       this.entries.delete(id);
       return;
     }
     if (entry.request.state !== "pending") throw new Error("Request already decided");
     entry.request.state = decision;
     entry.request.expiresAt = Date.now() + lifetime;
+    entry.settle?.(decision);
   }
   async always(store: EnvironmentStore, project: ProjectScope, id: string, names: string[]) {
     const workspace = await workspaceScope(project);
@@ -88,13 +131,20 @@ export class CommandApprovals {
     entry.deciding = true;
     try {
       const after = await store.allowAlways(project, [...new Set(names)], (effective) => {
-        if (request.expiresAt <= Date.now() || signature(effective) !== entry.signature)
+        if (
+          this.entries.get(id) !== entry ||
+          request.expiresAt <= Date.now() ||
+          signature(effective) !== entry.signature
+        )
           throw new Error("Request changed");
       });
+      this.prune();
+      if (this.entries.get(id) !== entry) throw new Error("Request unavailable");
       entry.signature = signature(after);
       request.remembered = [...new Set(names)];
       request.state = "once";
       request.expiresAt = Date.now() + lifetime;
+      entry.settle?.("once");
     } finally {
       entry.deciding = false;
     }
@@ -136,12 +186,6 @@ export class CommandApprovals {
         expiresAt: Date.now() + lifetime,
       },
     });
-    throw new ApprovalError(
-      JSON.stringify({
-        kind: "environment.approval",
-        approvalId: id,
-        message: `Ask the user to review request ${id.slice(0, 8)} in this chat or the workspace Environment panel. After they confirm approval, retry the identical command and variables with the returned approvalId. Do not retry automatically.`,
-      }),
-    );
+    throw new ApprovalRequired(id);
   }
 }
