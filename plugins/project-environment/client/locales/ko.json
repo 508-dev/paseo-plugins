@@ -1,4 +1,7 @@
 {
+  "grantUntil": "{{time}}까지 허용",
+  "grantOnce": "한 번 허용",
+  "revokeGrant": "취소",
   "hostFilter": "호스트",
   "allHosts": "모든 호스트",
   "currentHost": "이 호스트",

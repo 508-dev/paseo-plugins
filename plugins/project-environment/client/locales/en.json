@@ -1,4 +1,7 @@
 {
+  "grantUntil": "Allowed until {{time}}",
+  "grantOnce": "Allowed once",
+  "revokeGrant": "Revoke",
   "hostFilter": "Host",
   "allHosts": "All hosts",
   "currentHost": "This host",

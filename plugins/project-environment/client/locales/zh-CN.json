@@ -1,4 +1,7 @@
 {
+  "grantUntil": "允许至 {{time}}",
+  "grantOnce": "允许一次",
+  "revokeGrant": "撤销",
   "hostFilter": "主机",
   "allHosts": "所有主机",
   "currentHost": "本机",

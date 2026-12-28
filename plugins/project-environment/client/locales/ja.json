@@ -1,4 +1,7 @@
 {
+  "grantUntil": "{{time}} まで許可",
+  "grantOnce": "今回のみ許可",
+  "revokeGrant": "取り消す",
   "hostFilter": "ホスト",
   "allHosts": "すべてのホスト",
   "currentHost": "このホスト",

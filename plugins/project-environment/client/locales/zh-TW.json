@@ -1,4 +1,7 @@
 {
+  "grantUntil": "允許至 {{time}}",
+  "grantOnce": "允許一次",
+  "revokeGrant": "撤銷",
   "hostFilter": "主機",
   "allHosts": "所有主機",
   "currentHost": "本機",
