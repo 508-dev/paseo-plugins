@@ -1,3 +1,4 @@
+import contribute from "../index.server";
 import { transformApproval } from "../client/approval-timeline";
 import { repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
@@ -18,6 +19,7 @@ import { execute, redact } from "./execute";
 import { placedScope, refreshPlacement } from "./placement";
 import { buildVariableCatalogue } from "./catalogue";
 import {
+  saveVariable,
   filterVariableCatalogue,
   variableCatalogue,
   readVariableValue,
@@ -1745,3 +1747,83 @@ test("a persisted always grant succeeds even when its command is canceled during
   expect(approvals.empty).toBe(true);
   expect((await store.readEffective(scope)).variables[0].askFirst).toBe(false);
 });
+
+test.each(["service", "hook"])(
+  "projectless agent uses the %s client across assignment",
+  async (mode) => {
+    const { directory: home } = await fixture();
+    const id = "wks_0123456789abcdef";
+    const root = path.join(home, "workspaces", id);
+    const repo = path.join(home, "repo");
+    await mkdir(root, { recursive: true });
+    await mkdir(repo);
+    await execFileAsync("git", ["init", "-q", repo]);
+    vi.stubEnv("PASEO_HOME", home);
+    cleanup.push(async () => {
+      vi.unstubAllEnvs();
+    });
+    const dataDir = path.join(home, "plugin-data", "project-environment");
+    const workspace = { id, workspaceDirectory: root, projectId: null, projectRootPath: null };
+    const refresh = vi
+      .fn<
+        () => Promise<
+          | typeof workspace
+          | { id: string; workspaceDirectory: string; projectId: string; projectRootPath: string }
+          | null
+        >
+      >()
+      .mockResolvedValue(workspace);
+    const paseo = {
+      workspaces: {
+        ref: (key: string) => {
+          expect(key).toBe(id);
+          return { refresh };
+        },
+      },
+    };
+    const addHook = vi.fn();
+    const handle = vi.fn();
+    const close = contribute({
+      addHook,
+      handle,
+      ...(mode === "service" ? { dataDir, paseo } : {}),
+    } as unknown as Parameters<typeof contribute>[0]);
+    cleanup.push(close);
+    const save = handle.mock.calls.find(([rpc]) => rpc === saveVariable)![1];
+    const variable = { name: "LOCAL", description: "local", value: "sample" };
+    const caller = { paseo: { workspaces: { ref: () => ({ refresh: async () => workspace }) } } };
+    await expect(save({ workspaceId: id, scope: "project", variable }, caller)).rejects.toThrow(
+      "Workspace has no project",
+    );
+    await save({ workspaceId: id, scope: "workspace", variable }, caller);
+    const create = addHook.mock.calls.find(([name]) => name === "agent.create.before")![1];
+    const { config } = await create(
+      { request: { config: { cwd: root } } },
+      mode === "hook" ? { paseo } : caller,
+    );
+    const client = new Client({ name: "hook-test", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(config.mcpServers.project_environment.url)),
+    );
+    cleanup.push(() => client.close());
+    const list = () => client.callTool({ name: "project_environment_list", arguments: {} });
+    expect(JSON.parse(toolText(await list())).variables).toEqual([
+      { name: "LOCAL", description: "local" },
+    ]);
+    refresh.mockResolvedValue({ ...workspace, projectId: "project", projectRootPath: repo });
+    await save(
+      {
+        workspaceId: id,
+        scope: "project",
+        variable: { ...variable, name: "BASE", description: "default" },
+      },
+      { paseo },
+    );
+    expect(JSON.parse(toolText(await list())).variables).toEqual([
+      { name: "BASE", description: "default" },
+      { name: "LOCAL", description: "local" },
+    ]);
+    refresh.mockResolvedValue(null);
+    await expect(list()).rejects.toMatchObject({ code: 500 });
+  },
+);

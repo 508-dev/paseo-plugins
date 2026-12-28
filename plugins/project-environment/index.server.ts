@@ -61,11 +61,13 @@ export default function contribute(server: PluginServerContext) {
       : workspaceScope(await resolveProject(paseo, target.workspaceId));
   }
 
+  // v0.22 exposes its worker-wide API through lifecycle hooks. Never retain a
+  // caller-scoped RPC client for later agent requests.
+  let agentWorkspaces = service?.workspaces;
   const broker = new EnvironmentBroker(
     dataDir ?? path.join(home, "plugin-data", "project-environment"),
-    service
-      ? (scope) => refreshPlacement(scope, (id) => service.workspaces.ref(id).refresh(), home)
-      : undefined,
+    (scope) =>
+      refreshPlacement(scope, async (id) => agentWorkspaces?.ref(id).refresh() ?? null, home),
   );
   const ready = broker.start();
   void ready.catch(() =>
@@ -76,7 +78,8 @@ export default function contribute(server: PluginServerContext) {
   function start() {
     return ready;
   }
-  server.addHook("agent.create.before", async ({ request }) => {
+  server.addHook("agent.create.before", async ({ request }, { paseo }) => {
+    agentWorkspaces ??= paseo.workspaces;
     await start();
     const scope = await projectScope(request.config.cwd);
     const url = await broker.endpoint(scope);
@@ -93,7 +96,8 @@ export default function contribute(server: PluginServerContext) {
     };
   });
   // Resume existing MCP connections at the same port after plugin/daemon reload.
-  server.addHook("agent.open.before", async () => {
+  server.addHook("agent.open.before", async (_input, { paseo }) => {
+    agentWorkspaces ??= paseo.workspaces;
     await start();
   });
   server.handle(variableCatalogue, async (_input, { paseo }) => {
@@ -323,6 +327,3 @@ export default function contribute(server: PluginServerContext) {
     await broker.close();
   };
 }
-
-// Personal Paseo opt-in. Both service and caller-scoped clients handle null project fields.
-contribute.projectlessWorkspaces = true;

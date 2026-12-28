@@ -48,7 +48,7 @@ paseo plugin install git:508-dev/paseo-plugins:plugins/project-environment --ref
 
 Git worktrees of the same repository inherit the same project defaults. To override a default, add a variable with the same name under **Workspace variables**. A workspace can also define its own names. Removing a workspace override restores the project default on the next command. Existing saved variables are project defaults.
 
-On hosts with [projectless plugin support](https://github.com/michaelmwu/paseo/pull/154), a **No project** workspace saves variables only for itself. If you [assign it to a project](https://github.com/michaelmwu/paseo/pull/148), its existing variables stay local and override matching defaults. Agents in that workspace can use the assigned project's defaults on their next tool call, subject to each variable's access settings. Review automatic access before assigning a workspace.
+On hosts with [projectless plugin support](https://github.com/getpaseo/paseo/pull/14087), a **No project** workspace saves variables only for itself. If you [assign it to a project](https://github.com/michaelmwu/paseo/pull/148), its existing variables stay local and override matching defaults. Agents in that workspace can use the assigned project's defaults on their next tool call, subject to each variable's access settings. Review automatic access before assigning a workspace.
 
 <img src="docs/qa/project-defaults-desktop.png" alt="Project defaults in the desktop Variables panel" width="850">
 
