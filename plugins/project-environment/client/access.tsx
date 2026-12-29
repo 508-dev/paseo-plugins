@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, Pressable } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueueRead } from "./queue-read";
+import { useQueryClient } from "@tanstack/react-query";
 import { messages } from "./messages";
 import {
   useAgent,
@@ -110,24 +111,22 @@ export function ChatApproval({
   );
 }
 
-export function ApprovalQueue({
-  theme,
-  workspaceId,
-  hostId,
-  approvalId,
-  footer,
-}: Context & { hostId: string; approvalId?: string; footer?: boolean }) {
+type QueueProps = Context & { hostId: string; approvalId?: string; footer?: boolean };
+
+export function ApprovalQueue(props: QueueProps) {
+  return <ScopedApprovalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
+}
+
+function ScopedApprovalQueue({ theme, workspaceId, hostId, approvalId, footer }: QueueProps) {
   const read = useRpc(commandApprovals);
   const cache = useQueryClient();
-  const query = useQuery({
+  const { query, failing, showWarning } = useQueueRead({
     queryKey: ["environment-approvals", hostId, workspaceId],
     queryFn: () => read({ workspaceId }),
     refetchInterval: ({ state }) =>
       approvalId && state.data && !state.data.entries.some((entry) => entry.id === approvalId)
         ? false
         : 2000,
-    gcTime: 0,
-    retry: false,
   });
   const styles = useStyles(theme);
   const { refetch } = query;
@@ -138,35 +137,47 @@ export function ApprovalQueue({
       cache.invalidateQueries({ queryKey: ["project-environment-catalogue", hostId] }),
     ]);
   }, [refetch, cache, hostId, workspaceId]);
-  if (query.isError)
-    return <Text style={styles.error}>Could not check command approvals. Retrying…</Text>;
+  const warning = showWarning && (
+    <Text style={styles.error}>
+      Project Environment can’t check if anything needs your permission. It’ll check again
+      automatically.
+    </Text>
+  );
   const entries = query.data?.entries.filter((entry) =>
     footer ? entry.state === "pending" : !approvalId || entry.id === approvalId,
   );
   if (!entries?.length) {
+    if (warning) return warning;
     if (!approvalId) return null;
     return (
       <Text style={styles.detail}>
         Environment · Request {approvalId.slice(0, 8)} ·{" "}
-        {query.isPending ? "Checking access…" : "No longer active"}
+        {query.isPending || failing ? "Checking access…" : "No longer active"}
       </Text>
     );
   }
   return (
     <View style={styles.group}>
+      {warning}
       {entries.map((request) => (
-        <ApprovalCard key={request.id} {...{ theme, workspaceId, request }} refresh={refresh} />
+        <ApprovalCard
+          key={request.id}
+          stale={failing}
+          {...{ theme, workspaceId, request }}
+          refresh={refresh}
+        />
       ))}
     </View>
   );
 }
 
 function ApprovalCard({
+  stale,
   theme,
   workspaceId,
   request,
   refresh,
-}: Context & { request: Approval; refresh(): Promise<unknown> }) {
+}: Context & { stale: boolean; request: Approval; refresh(): Promise<unknown> }) {
   const styles = useStyles(theme);
   const decide = useRpc(decideApproval);
   const [choosing, setChoosing] = useState(false);
@@ -224,6 +235,7 @@ function ApprovalCard({
   const error = failed && (
     <Text style={styles.error}>Could not confirm this decision. Check the request and retry.</Text>
   );
+  if (stale) return error || null;
   if (request.state !== "pending") {
     const status = request.state === "once" ? t("grantOnce") : t("grantUntil", { time: expiry });
     return (
