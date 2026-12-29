@@ -33,16 +33,14 @@ import { ProxyRouteField } from "./proxy-route-field";
 import { Field } from "./field";
 import { EnvironmentEditor } from "./editor";
 
-export function EnvironmentPanel(props: PluginWorkspacePanelProps) {
+type EnvironmentProps = Pick<
+  PluginWorkspacePanelProps,
+  "host" | "workspaceId" | "navigation" | "theme" | "layout"
+>;
+export function EnvironmentPanel(props: EnvironmentProps) {
   return <WorkspaceEnvironment key={`${props.host.id}:${props.workspaceId}`} {...props} />;
 }
-function WorkspaceEnvironment({
-  theme,
-  layout,
-  host,
-  workspaceId,
-  navigation,
-}: PluginWorkspacePanelProps) {
+function WorkspaceEnvironment({ theme, layout, host, workspaceId, navigation }: EnvironmentProps) {
   const projectId = useWorkspace(workspaceId, (w) => w.projectId ?? "");
   const [chosenScope, setScope] = useState<"project" | "workspace">("project");
   const scope = projectId === "" ? "workspace" : chosenScope;

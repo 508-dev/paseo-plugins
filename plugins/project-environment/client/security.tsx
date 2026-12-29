@@ -220,6 +220,9 @@ export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { ba
             {t(info.provider ? "keyStorage" : "recommended")} · {name(choose)}
           </Text>
         )}
+        {info.status === "plaintext" && choose === "passphrase" && phase === "summary" && (
+          <Text style={styles.detail}>{t("manualUnlockHint")}</Text>
+        )}
         {info.provider && (
           <Text style={styles.detail}>
             {t(info.provider === "passphrase" ? "manualUnlock" : "autoUnlock")} ·{" "}

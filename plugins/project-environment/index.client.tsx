@@ -74,6 +74,9 @@ export default function contribute(client: PluginClientContext) {
       },
       [searchKey],
     );
+    const review = props.params.reviewWorkspace;
+    if (review && /^wks_[a-f0-9]{16}$/.test(review))
+      return <EnvironmentPanel {...props} workspaceId={review} />;
     return (
       <VariableCatalogueScreen
         key={searchKey}

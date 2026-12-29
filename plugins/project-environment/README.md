@@ -4,6 +4,12 @@ Save environment variables in Paseo and let your agents use them in commands and
 
 The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
 
+## Approval notifications
+
+On supported hosts, a new command approval or save proposal triggers a generic Paseo notification. A tap opens the Environment view when the workspace can be identified uniquely. Opening a notification never grants access. The message omits commands, variable names, values, descriptions and paths.
+
+Open **Environment variables → Settings → Approval notifications** on the sending host. The last request result lasts until the plugin reloads. **Send test** checks the same notification channel without creating a request or changing the last result. Acceptance by Paseo does not confirm an OS banner. If no alert appears, check Paseo’s plugin notification preferences, OS notification permissions, Focus settings and other connected devices.
+
 ## Review agent proposals
 
 > Generate a 32-byte session secret using randomBytes and propose saving it as SESSION_SECRET. Check the proposal status after I review it.

@@ -187,5 +187,17 @@
   "storageChanged": "数据已更改。请重新确认。",
   "storageFailed": "检查密钥及主机设置后重试。",
   "storageHint": "请检查插件设置中的存储与安全。",
-  "pluginSettings": "设置"
+  "pluginSettings": "设置",
+  "requestNotifications": "审批通知",
+  "testResult": "测试结果",
+  "lastRequestNotice": "最近的请求通知",
+  "testNotice": "发送测试",
+  "noNotices": "插件启动后暂无请求。",
+  "delivery_sent": "Paseo 已接受通知，无法确认设备是否显示。请检查系统和 Paseo 通知设置。",
+  "delivery_suppressed": "目标在前台，已跳过。",
+  "delivery_deduplicated": "重复通知，请一分钟后重试。",
+  "delivery_rate_limited": "通知过多，请稍后重试。",
+  "delivery_failed": "发送失败，请检查连接和插件通知设置。",
+  "delivery_unsupported": "此主机不支持插件通知。",
+  "manualUnlockHint": "未配置自动解锁。每次重启后必须先手动解锁才能使用变量。"
 }

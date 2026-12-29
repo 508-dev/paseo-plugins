@@ -191,5 +191,17 @@
   "storageChanged": "Los datos cambiaron. Revísalos de nuevo.",
   "storageFailed": "Comprueba la clave y la configuración del host.",
   "storageHint": "Revisa Almacenamiento y seguridad en los ajustes del complemento.",
-  "pluginSettings": "Ajustes"
+  "pluginSettings": "Ajustes",
+  "requestNotifications": "Notificaciones de aprobación",
+  "testResult": "Resultado de la prueba",
+  "lastRequestNotice": "Última alerta",
+  "testNotice": "Enviar prueba",
+  "noNotices": "Sin solicitudes desde el inicio del complemento.",
+  "delivery_sent": "Paseo aceptó la alerta. No se confirma su visualización. Revisa los ajustes del sistema y de Paseo.",
+  "delivery_suppressed": "Omitida porque el destino estaba activo.",
+  "delivery_deduplicated": "Alerta duplicada. Espera un minuto.",
+  "delivery_rate_limited": "Demasiadas alertas. Inténtalo más tarde.",
+  "delivery_failed": "Error de envío. Revisa la conexión y las notificaciones del complemento.",
+  "delivery_unsupported": "Este host no admite notificaciones de complementos.",
+  "manualUnlockHint": "Sin desbloqueo automático. Tras reiniciar, desbloquea el almacenamiento para usar variables."
 }

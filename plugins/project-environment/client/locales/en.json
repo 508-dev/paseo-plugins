@@ -165,7 +165,7 @@
   "storageUnavailable": "Storage unavailable",
   "keyStorage": "Key storage",
   "recommended": "Recommended",
-  "manualUnlock": "Unlock after restart",
+  "manualUnlock": "Manual unlock after restart",
   "autoUnlock": "Automatic unlock",
   "recoveryReady": "Recovery key configured",
   "migrationCount": "{{variables}} variables · {{scopes}} scopes",
@@ -189,5 +189,17 @@
   "storageChanged": "Data changed. Review again before encrypting.",
   "storageFailed": "Check the key and host setup, then try again.",
   "storageHint": "Check Storage & security in plugin settings.",
-  "pluginSettings": "Settings"
+  "pluginSettings": "Settings",
+  "requestNotifications": "Approval notifications",
+  "testResult": "Test result",
+  "lastRequestNotice": "Last request alert",
+  "testNotice": "Send test",
+  "noNotices": "No requests since the plugin started.",
+  "delivery_sent": "Paseo accepted the alert. Display on this device is unconfirmed. Check system and Paseo notification settings if it didn’t appear.",
+  "delivery_suppressed": "Suppressed because the target was in focus.",
+  "delivery_deduplicated": "Duplicate skipped. Try again after a minute.",
+  "delivery_rate_limited": "Too many alerts. Try again later.",
+  "delivery_failed": "Could not send. Check the host connection and plugin notification settings.",
+  "delivery_unsupported": "This host does not support plugin notifications.",
+  "manualUnlockHint": "Automatic unlock isn’t configured. Unlock storage manually after each restart to use variables."
 }

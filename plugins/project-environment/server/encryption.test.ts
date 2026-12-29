@@ -6,6 +6,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile, realpath } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { directoryId } from "./store";
 import { EncryptedDocuments } from "./encryption";
 import { HostKeys, type KeyProvider } from "./key-provider";
 import { EnvironmentBroker } from "./broker";
@@ -116,6 +117,23 @@ test("scope binding, fresh nonces, tampering and missing header fail closed", as
   await rm(path.join(dir, "security.json"));
   await expect(open()).rejects.toThrow("Missing storage header");
 });
+test("temporary provider buffers are cleared after setup and automatic unlock", async () => {
+  const dir = await root();
+  const keys = new TestKeys();
+  const key = vi.spyOn(keys, "key");
+  const docs = new EncryptedDocuments(dir, () => true, keys);
+  await docs.initialize();
+  await docs.write(path.join(dir, "broker.json"), { port: 42 });
+  await docs.confirm(await docs.prepare("systemd"));
+  docs.close();
+  const restart = new EncryptedDocuments(dir, () => true, keys);
+  await restart.initialize();
+  expect(restart.locked).toBe(false);
+  expect(key).toHaveBeenCalledTimes(3);
+  for (const result of key.mock.results)
+    expect((await result.value).every((byte: number) => byte === 0)).toBe(true);
+  restart.close();
+});
 test("real passphrase migration keeps URLs, grants, overrides, exclusions and protected routes", async () => {
   const dir = await root();
   const start = async () => {
@@ -197,6 +215,47 @@ test("edit allows a policy-only change and rejects stale or protected access cha
   expect((await store.read(hostScope)).length).toBe(1);
 });
 
+test("notification tests report routing results without replacing the last approval result", async () => {
+  const id = "wks_abcdef0123456789";
+  const list = vi.fn(async () => ({
+    entries: [{ id, workspaceDirectory: "/example" }],
+    pageInfo: {},
+  }));
+  const send = vi.fn(async () => ({ status: "sent" }));
+  const notify = requestNotices({ send }, { workspaces: { list } } as unknown as Parameters<
+    typeof requestNotices
+  >[1]);
+  expect(await notify.check(false)).toEqual({ status: null });
+  expect(send).not.toHaveBeenCalled();
+  notify(directoryId("/example"), "command");
+  await vi.waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        open: { type: "screen", screenId: "variables", params: { reviewWorkspace: id } },
+      }),
+    ),
+  );
+  for (const status of ["suppressed", "rate_limited", "deduplicated", "sent"]) {
+    send.mockResolvedValueOnce({ status });
+    expect(await notify.check(true)).toEqual({ status });
+  }
+  send.mockRejectedValueOnce(new Error("private error"));
+  expect(await notify.check(true)).toEqual({ status: "failed" });
+  expect(await notify.check(false)).toEqual({ status: "sent" });
+  expect(await requestNotices().check(true)).toEqual({ status: "unsupported" });
+  list.mockResolvedValueOnce({
+    entries: [
+      { id, workspaceDirectory: "/example" },
+      { id: "other", workspaceDirectory: "/example" },
+    ],
+    pageInfo: {},
+  });
+  notify(directoryId("/example"), "variable");
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(7));
+  expect(send.mock.calls.at(-1)).toEqual([
+    expect.not.objectContaining({ open: expect.anything() }),
+  ]);
+});
 test("custom approvals and proposals send only generic notices, even if delivery fails", async () => {
   const dir = await root();
   const send = vi.fn(async () => {

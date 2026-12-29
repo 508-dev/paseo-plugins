@@ -6,6 +6,7 @@ import type { Provider } from "../shared/security";
 
 export interface KeyProvider {
   available(): Promise<Provider[]>;
+  // Return a fresh buffer. The caller clears it after wrapping or unwrapping.
   key(kind: Provider, id: string, create: boolean, passphrase?: string): Promise<Buffer>;
 }
 // Vault adapters resolve a reference only after authorization. Never persist the result.

@@ -5,6 +5,7 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
 import { requestSettings, requestDeadline } from "./shared/expiry";
@@ -82,15 +83,17 @@ export default function contribute(server: PluginServerContext) {
     minutes = state.status === "ready" ? state.values.minutes : "10";
   };
   const unsubscribe = settings.subscribe(applySettings);
+  const notices = requestNotices(
+    (server as PluginServerContext & { notifications?: NotificationSender }).notifications,
+    service,
+  );
+  server.handle(notificationCheck, ({ test }) => notices.check(test));
   const broker = new EnvironmentBroker(
     dataDir ?? path.join(home, "plugin-data", "project-environment"),
     (scope) =>
       refreshPlacement(scope, async (id) => agentWorkspaces?.ref(id).refresh() ?? null, home),
     () => requestDeadline(minutes),
-    requestNotices(
-      (server as PluginServerContext & { notifications?: NotificationSender }).notifications,
-      service,
-    ),
+    notices,
   );
   const ready = settings
     .read()

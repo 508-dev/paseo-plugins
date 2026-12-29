@@ -187,5 +187,17 @@
   "storageChanged": "データが変わりました。再確認してください。",
   "storageFailed": "鍵とホスト設定を確認してください。",
   "storageHint": "プラグイン設定のストレージとセキュリティを確認してください。",
-  "pluginSettings": "設定"
+  "pluginSettings": "設定",
+  "requestNotifications": "承認通知",
+  "testResult": "テスト結果",
+  "lastRequestNotice": "直近の依頼通知",
+  "testNotice": "テスト送信",
+  "noNotices": "プラグイン起動後の依頼はありません。",
+  "delivery_sent": "Paseo が通知を受け付けました。端末への表示は未確認です。システムと Paseo の通知設定を確認してください。",
+  "delivery_suppressed": "対象を表示中のため通知されませんでした。",
+  "delivery_deduplicated": "重複のため省略しました。1 分後に再試行してください。",
+  "delivery_rate_limited": "通知が多すぎます。後で再試行してください。",
+  "delivery_failed": "送信できません。接続とプラグイン通知設定を確認してください。",
+  "delivery_unsupported": "このホストはプラグイン通知に対応していません。",
+  "manualUnlockHint": "自動解除は未設定です。再起動後は変数を使う前に手動で解除してください。"
 }

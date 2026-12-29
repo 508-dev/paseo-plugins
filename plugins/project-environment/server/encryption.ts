@@ -194,11 +194,21 @@ export class EncryptedDocuments implements Documents {
     const keyId = randomUUID();
     const kek = await this.keys.key(provider, keyId, true, passphrase);
     const aad = wrapId({ provider, id, keyId });
-    const wrapped = seal(kek, aad, key.toString("hex"));
-    const readback = await this.keys.key(provider, keyId, false, passphrase);
-    if (!timingSafeEqual(key, unwrap(readback, aad, wrapped)))
-      throw new Error("Key verification failed");
-    return { keyId, provider, wrapped };
+    try {
+      const wrapped = seal(kek, aad, key.toString("hex"));
+      const readback = await this.keys.key(provider, keyId, false, passphrase);
+      let verified: Buffer | undefined;
+      try {
+        verified = unwrap(readback, aad, wrapped);
+        if (!timingSafeEqual(key, verified)) throw new Error("Key verification failed");
+        return { keyId, provider, wrapped };
+      } finally {
+        verified?.fill(0);
+        readback.fill(0);
+      }
+    } finally {
+      kek.fill(0);
+    }
   }
   async prepare(provider: Provider, passphrase?: string) {
     if (this.locked || this.header) throw new Error("Storage already configured");
@@ -207,15 +217,20 @@ export class EncryptedDocuments implements Documents {
     const id = randomUUID(),
       key = randomBytes(32),
       recovery = randomBytes(32);
-    const data: Header = {
-      version: 1,
-      id,
-      ...(await this.wrap(provider, id, key, passphrase)),
-      recovery: seal(recovery, id + ":recovery", key.toString("hex")),
-    };
-    this.pending = { header: data, key, fingerprint, expires: Date.now() + 600000 };
-    this.expires = setTimeout(() => this.cancel(), 600000);
-    return recovery.toString("hex");
+    try {
+      const data: Header = {
+        version: 1,
+        id,
+        ...(await this.wrap(provider, id, key, passphrase)),
+        recovery: seal(recovery, id + ":recovery", key.toString("hex")),
+      };
+      this.pending = { header: data, key, fingerprint, expires: Date.now() + 600000 };
+      this.expires = setTimeout(() => this.cancel(), 600000);
+      return recovery.toString("hex");
+    } finally {
+      recovery.fill(0);
+      if (this.pending?.key !== key) key.fill(0);
+    }
   }
   private cancel() {
     clearTimeout(this.expires);
@@ -230,44 +245,54 @@ export class EncryptedDocuments implements Documents {
     if (!pending || pending.expires <= Date.now() || this.header || this.locked)
       throw new Error("Review setup again");
     const { header: h } = pending;
-    const key = Buffer.from(pending.key);
-    if (!timingSafeEqual(key, unwrap(parseKey(recovery), h.id + ":recovery", h.recovery)))
-      throw new Error("Check recovery key");
-    const { files, fingerprint } = await this.inspect();
-    if (fingerprint !== pending.fingerprint) {
-      this.cancel();
-      return false;
-    }
-    // The verified encrypted snapshot also serves as the write-ahead staging area.
-    for (const name of files) {
-      const value = await this.read(path.join(this.root, name));
-      const aad = h.id + ":" + name;
-      const destination = this.backup(h.id, name);
-      await privateWrite(destination, seal(key, aad, value));
-      if (JSON.stringify(unseal(key, aad, await readJson(destination))) !== JSON.stringify(value))
-        throw new Error("Backup verification failed");
-    }
-    if ((await this.inspect()).fingerprint !== fingerprint) {
-      this.cancel();
-      return false;
-    }
-    await privateWrite(this.backup(h.id, "security.json"), h);
-    this.checkpoint?.("snapshot");
-    const next = { ...h, journal: seal(key, h.id + ":journal", files) };
-    this.header = next;
+    const supplied = parseKey(recovery);
+    let verified: Buffer | undefined;
     try {
-      await privateWrite(this.config, next);
-    } catch {
-      // A rename may have succeeded even if directory sync failed. Require reload.
-      this.initialized = false;
-      // oxlint-disable-next-line preserve-caught-error
-      throw new Error("Reload to verify storage");
+      verified = unwrap(supplied, h.id + ":recovery", h.recovery);
+      if (!timingSafeEqual(pending.key, verified)) throw new Error("Check recovery key");
+    } finally {
+      supplied.fill(0);
+      verified?.fill(0);
     }
-    const active = key;
-    this.cancel();
-    this.checkpoint?.("journal");
-    await this.resume(active);
-    return true;
+    const key = Buffer.from(pending.key);
+    try {
+      const { files, fingerprint } = await this.inspect();
+      if (fingerprint !== pending.fingerprint) {
+        this.cancel();
+        return false;
+      }
+      // The verified encrypted snapshot also serves as the write-ahead staging area.
+      for (const name of files) {
+        const value = await this.read(path.join(this.root, name));
+        const aad = h.id + ":" + name;
+        const destination = this.backup(h.id, name);
+        await privateWrite(destination, seal(key, aad, value));
+        if (JSON.stringify(unseal(key, aad, await readJson(destination))) !== JSON.stringify(value))
+          throw new Error("Backup verification failed");
+      }
+      if ((await this.inspect()).fingerprint !== fingerprint) {
+        this.cancel();
+        return false;
+      }
+      await privateWrite(this.backup(h.id, "security.json"), h);
+      this.checkpoint?.("snapshot");
+      const next = { ...h, journal: seal(key, h.id + ":journal", files) };
+      this.header = next;
+      try {
+        await privateWrite(this.config, next);
+      } catch {
+        // A rename may have succeeded even if directory sync failed. Require reload.
+        this.initialized = false;
+        // oxlint-disable-next-line preserve-caught-error
+        throw new Error("Reload to verify storage");
+      }
+      this.cancel();
+      this.checkpoint?.("journal");
+      await this.resume(key);
+      return true;
+    } finally {
+      if (this.key !== key) key.fill(0);
+    }
   }
   private async resume(key: Buffer) {
     const h = this.header!;
@@ -300,12 +325,18 @@ export class EncryptedDocuments implements Documents {
     const kek = recovery
       ? parseKey(secret)
       : await this.keys.key(h.provider, h.keyId, false, secret);
-    const key = unwrap(
-      kek,
-      recovery ? h.id + ":recovery" : wrapId(h),
-      recovery ? h.recovery : h.wrapped,
-    );
-    await this.resume(key);
+    let key: Buffer | undefined;
+    try {
+      key = unwrap(
+        kek,
+        recovery ? h.id + ":recovery" : wrapId(h),
+        recovery ? h.recovery : h.wrapped,
+      );
+      await this.resume(key);
+    } finally {
+      kek.fill(0);
+      if (this.key !== key) key?.fill(0);
+    }
   }
   async rewrap(provider: Provider, passphrase?: string) {
     if (this.locked || !this.header || !this.key) throw new Error(manualError);
