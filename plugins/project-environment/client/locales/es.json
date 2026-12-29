@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "Caducidad de solicitudes",
+  "reviewWindow": "Tiempo de revisión",
+  "reviewMinutes": "{{minutes}} min",
+  "expiryHint": "Se aplica a nuevas solicitudes de ejecución y de guardado de variables en este host. Los permisos temporales siguen durando 10 minutos.",
+  "resetExpiry": "Restablecer a 10 minutos",
   "hostFilter": "Host de destino",
   "switchHostHint": "Cambia de host en Paseo para ver sus variables.",
   "copyNameFor": "Copiar nombre {{name}}",

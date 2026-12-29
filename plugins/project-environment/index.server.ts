@@ -5,6 +5,7 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { requestSettings, requestDeadline } from "./shared/expiry";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -64,12 +65,22 @@ export default function contribute(server: PluginServerContext) {
   // v0.22 exposes its worker-wide API through lifecycle hooks. Never retain a
   // caller-scoped RPC client for later agent requests.
   let agentWorkspaces = service?.workspaces;
+  const settings = server.registerSettings(requestSettings);
+  let minutes = requestSettings.schema.parse({}).minutes;
+  const applySettings = (state: Awaited<ReturnType<typeof settings.read>>) => {
+    minutes = state.status === "ready" ? state.values.minutes : "10";
+  };
+  const unsubscribe = settings.subscribe(applySettings);
   const broker = new EnvironmentBroker(
     dataDir ?? path.join(home, "plugin-data", "project-environment"),
     (scope) =>
       refreshPlacement(scope, async (id) => agentWorkspaces?.ref(id).refresh() ?? null, home),
+    () => requestDeadline(minutes),
   );
-  const ready = broker.start();
+  const ready = settings
+    .read()
+    .then(applySettings)
+    .then(() => broker.start());
   void ready.catch(() =>
     console.error(
       "Project environment broker failed to start; open its panel to inspect availability.",
@@ -323,6 +334,7 @@ export default function contribute(server: PluginServerContext) {
     return {};
   });
   return async () => {
+    unsubscribe();
     await ready.catch(() => {});
     await broker.close();
   };

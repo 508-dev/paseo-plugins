@@ -1,3 +1,4 @@
+import { requestDeadline } from "../shared/expiry";
 import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "../shared/environment";
 import { workspaceScope, type EnvironmentStore, type ProjectScope, type Variable } from "./store";
@@ -9,7 +10,7 @@ export class ApprovalRequired extends ApprovalError {
     super("Command requires approvalId");
   }
 }
-const lifetime = 10 * 60 * 1000;
+const grantLifetime = 10 * 60 * 1000;
 
 interface Entry {
   request: Approval;
@@ -41,6 +42,7 @@ function fingerprint(
 }
 
 export class CommandApprovals {
+  constructor(private deadline: () => number = requestDeadline) {}
   private entries = new Map<string, Entry>();
   private prune() {
     for (const [id, entry] of this.entries)
@@ -103,7 +105,7 @@ export class CommandApprovals {
     }
     if (entry.request.state !== "pending") throw new Error("Request already decided");
     entry.request.state = decision;
-    entry.request.expiresAt = Date.now() + lifetime;
+    entry.request.expiresAt = Date.now() + grantLifetime;
     entry.settle?.(decision);
   }
   async always(store: EnvironmentStore, project: ProjectScope, id: string, names: string[]) {
@@ -144,7 +146,7 @@ export class CommandApprovals {
       entry.signature = signature(after);
       request.remembered = [...new Set(names)];
       request.state = "once";
-      request.expiresAt = Date.now() + lifetime;
+      request.expiresAt = Date.now() + grantLifetime;
       entry.settle?.("once");
     } finally {
       entry.deciding = false;
@@ -184,7 +186,7 @@ export class CommandApprovals {
           ...new Set(variables.filter((v) => v.askFirst && !v.proxyUrl).map((v) => v.name)),
         ],
         state: "pending",
-        expiresAt: Date.now() + lifetime,
+        expiresAt: this.deadline(),
       },
     });
     throw new ApprovalRequired(id);

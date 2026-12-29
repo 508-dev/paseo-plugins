@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "请求过期时间",
+  "reviewWindow": "审核时长",
+  "reviewMinutes": "{{minutes}} 分钟",
+  "expiryHint": "适用于此主机上新的命令审批和变量保存请求。临时授权仍为 10 分钟。",
+  "resetExpiry": "恢复为 10 分钟",
   "hostFilter": "目标主机",
   "switchHostHint": "在 Paseo 中切换主机以查看其他主机的变量。",
   "copyNameFor": "复制名称 {{name}}",

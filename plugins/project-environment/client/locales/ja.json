@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "リクエストの有効期限",
+  "reviewWindow": "確認時間",
+  "reviewMinutes": "{{minutes}} 分",
+  "expiryHint": "このホストの新しいコマンド承認と変数保存のリクエストに適用します。一時許可は引き続き10分間です。",
+  "resetExpiry": "10分に戻す",
   "hostFilter": "コピー先ホスト",
   "switchHostHint": "別のホストの変数を見るには、Paseo でホストを切り替えてください。",
   "copyNameFor": "名前 {{name}} をコピー",

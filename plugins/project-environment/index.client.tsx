@@ -1,3 +1,4 @@
+import { RequestSettings } from "./client/request-settings";
 import { ChatProposal, WorkspaceProposals } from "./client/proposals";
 import { ChatApproval, WorkspaceApprovals } from "./client/access";
 import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
@@ -21,6 +22,12 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({
+    id: "requests",
+    title: messages.message("requestExpiry"),
+    icon: "Clock",
+    Component: RequestSettings,
+  });
   // The pinned SDK predates chat footers. Older apps can approve commands in the Environment panel.
   const withFooter = client as PluginClientContext & {
     addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;

@@ -10,7 +10,7 @@ The plugin adds a searchable **Environment variables** view, a **Project environ
 
 Review the card in the workspace **Environment** panel or at the bottom of an existing agent chat in the same workspace. Clients without chat footer support show direct proposals inline when the provider exposes the tool result. Select the variables to keep, choose **This workspace** or **Project defaults**, and choose **Ask first** or **Automatic** for each one. The defaults are this workspace and Ask first. **Edit** opens a masked value and editable description. **Save** discards unselected entries. Replacing a value or overriding a project default requires confirmation. Replacing a project default resets its workspace access exceptions. Protected credentials cannot be replaced through proposals.
 
-The broker keeps pending values in memory for ten minutes or until plugin reload. After expiry the panel and supported chats show variable names, request ID and expiry time for up to 24 hours (latest 256 per host, cleared on reload). The old command and proposed values are discarded. Ask the agent for a fresh request to try again. Rejecting a proposal discards it. The agent can wait up to 20 seconds per status call with `waitSeconds` and check the result for ten minutes with the proposal ID. Saving never starts an agent turn.
+The broker keeps pending values in memory until the request expires or the plugin reloads. After expiry the panel and supported chats show variable names, request ID and expiry time for up to 24 hours (latest 256 per host, cleared on reload). The old command and proposed values are discarded. Ask the agent for a fresh request to try again. Rejecting a proposal discards it. The agent can wait up to 20 seconds per status call with `waitSeconds` and check the result for ten minutes with the proposal ID. Saving never starts an agent turn.
 
 For secrets, prefer `randomBytes` (16–128 bytes, generated inside the broker as base64url). Use `publicValue` only for non-sensitive settings. Tool arguments, descriptions and commands can appear in conversation history.
 
@@ -66,7 +66,9 @@ Choose **Always allow…** on a pending command to select individual Ask first v
 
 In **Agent access**, choose **Restore Ask first** for an inherited exception, or check a local variable and save. Revoking a timed grant leaves persistent permissions unchanged. Persistent permissions survive plugin reloads.
 
-Pending requests and temporary grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
+In Project environment settings, open **Request expiration** and choose **Time to review**. The host saves your choice immediately. New command approvals and variable save requests expire after 1, 5, 10 (default), 15, 30 or 60 minutes. Existing requests keep their original deadline. A disconnected agent or a provider timeout can cancel a command earlier.
+
+Temporary grants still expire ten minutes after approval. Reloading the plugin clears pending requests and temporary grants. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
 
 ## Protect a credential with IronProxy
 

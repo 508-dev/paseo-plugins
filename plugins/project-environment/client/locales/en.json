@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "Request expiration",
+  "reviewWindow": "Time to review",
+  "reviewMinutes": "{{minutes}} min",
+  "expiryHint": "Applies to new command approvals and variable save requests on this host. Timed grants still last 10 minutes.",
+  "resetExpiry": "Reset to 10 minutes",
   "hostFilter": "Destination host",
   "switchHostHint": "Use Paseo’s host selector to see variables on another host.",
   "copyNameFor": "Copy name {{name}}",

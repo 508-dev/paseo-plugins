@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "請求到期時間",
+  "reviewWindow": "審核時間",
+  "reviewMinutes": "{{minutes}} 分鐘",
+  "expiryHint": "適用於此主機上新的命令核准與變數儲存請求。臨時授權仍為 10 分鐘。",
+  "resetExpiry": "重設為 10 分鐘",
   "hostFilter": "目標主機",
   "switchHostHint": "在 Paseo 中切換主機以查看其他主機的變數。",
   "copyNameFor": "複製名稱 {{name}}",

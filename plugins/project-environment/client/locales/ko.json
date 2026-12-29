@@ -1,4 +1,9 @@
 {
+  "requestExpiry": "요청 만료",
+  "reviewWindow": "검토 시간",
+  "reviewMinutes": "{{minutes}}분",
+  "expiryHint": "이 호스트의 새 명령 승인과 변수 저장 요청에 적용됩니다. 임시 권한은 계속 10분간 유지됩니다.",
+  "resetExpiry": "10분으로 초기화",
   "hostFilter": "대상 호스트",
   "switchHostHint": "다른 호스트의 변수를 보려면 Paseo에서 호스트를 전환하세요.",
   "copyNameFor": "이름 {{name}} 복사",
