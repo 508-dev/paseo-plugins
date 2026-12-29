@@ -24,6 +24,7 @@ export interface PullRequestSnapshot {
   isDraft?: boolean;
   reviewDecision?: string;
   headRefOid: string;
+  updatedAt?: string;
   mergeStateStatus: string;
   checks: Check[];
   reviews: Review[];
@@ -49,7 +50,7 @@ export function parsePullRequest(input: string): PullRequestRef {
 }
 
 const fields =
-  "state,title,isDraft,reviewDecision,headRefOid,mergeStateStatus,reviews,statusCheckRollup";
+  "state,title,updatedAt,isDraft,reviewDecision,headRefOid,mergeStateStatus,reviews,statusCheckRollup";
 
 export async function readPullRequest(ref: PullRequestRef): Promise<PullRequestSnapshot> {
   let stdout: string;
@@ -77,6 +78,7 @@ export async function readPullRequest(ref: PullRequestRef): Promise<PullRequestS
     isDraft?: boolean;
     reviewDecision?: string;
     headRefOid?: string;
+    updatedAt?: string;
     mergeStateStatus?: string;
     reviews?: Array<{
       id?: string;
@@ -104,6 +106,7 @@ export async function readPullRequest(ref: PullRequestRef): Promise<PullRequestS
     isDraft: raw.isDraft,
     reviewDecision: raw.reviewDecision,
     headRefOid: raw.headRefOid,
+    updatedAt: raw.updatedAt,
     mergeStateStatus: raw.mergeStateStatus ?? "UNKNOWN",
     checks: (raw.statusCheckRollup ?? []).map((check) => ({
       name: check.name ?? check.context ?? "Check",

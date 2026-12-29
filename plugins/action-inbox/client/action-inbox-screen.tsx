@@ -1,3 +1,5 @@
+import { FollowUp, useTriage, OutcomeSummary } from "./triage";
+import { limitFailure, quietReady, outcomes } from "./oversight";
 import { highlights, buildQueue, type Section, type QueueRow } from "./queue";
 import { QueueTabs, LoopSettings, ThreadPanel, ProjectRow, DecisionRow } from "./queue-views";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -386,7 +388,9 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       ? decisions.find((r) => r.key === selected)
       : null;
   const inputs = decisions.flatMap((row) =>
-    "agent" in row && (!row.agent.isSubagent || agents.showSubagents) ? [row] : [],
+    "agent" in row && !row.agent.ask && (!row.agent.isSubagent || agents.showSubagents)
+      ? [row]
+      : [],
   );
   const sourceOnline =
     online.some((h) => h.serverId === (hostFilter ?? host.id)) ||
@@ -456,7 +460,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     },
     agents.read,
   );
-  const data: QueueRow[] = fallback
+  const sourceRows: QueueRow[] = fallback
     ? [...picks, ...active]
     : view === "projects"
       ? directory
@@ -465,6 +469,21 @@ export function ActionInboxScreen(props: PluginScreenProps) {
         : view === "agents"
           ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
           : (onlyAttention ? attention : filteredPrs).map((pr) => ({ key: prKey(pr), pr }));
+  const scope = JSON.stringify([view, section, hostFilter, projectKey]);
+  const triage = useTriage(
+    sourceRows,
+    scope,
+    agents,
+    listRef,
+    staleAt,
+    buttons,
+    view === "attention" && section === "toReview",
+  );
+  const data = triage.rows;
+  const recent = outcomes(
+    directory.flatMap((r) => (staleAt(r) ? [] : r.project.workers)),
+    Date.now(),
+  );
   // A restored list can first lay out shorter, read-only rows. Wait for live
   // data, then reapply the offset while FlatList measures variable-height cells.
   const [contentHeight, setContentHeight] = useState(0);
@@ -695,9 +714,24 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           />
         </View>
       </View>
+      {view !== "projects" && (sourceRows.length > 0 || triage.enabled) && (
+        <View
+          style={{
+            width: "100%",
+            maxWidth: 920,
+            alignSelf: "center",
+            paddingHorizontal: layout.compact ? 12 : 20,
+          }}
+        >
+          {triage.toolbar}
+        </View>
+      )}
       <View style={{ flexDirection: "row", flex: 1 }}>
         <FlatList<QueueRow>
           ref={listRef}
+          onScrollToIndexFailed={({ averageItemLength, index }) =>
+            listRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })
+          }
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           scrollEventThrottle={64}
           onScroll={(event) => {
@@ -785,6 +819,31 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                   )}
                 </PriorityBriefing>
               </View>
+              {home && (
+                <OutcomeSummary
+                  {...buttons}
+                  reports={recent}
+                  incomplete={
+                    incomplete || partialPr || inbox.stepsFailed || loading || inbox.loading
+                  }
+                  decisions={counts.needsYou}
+                  blocked={counts.blocked}
+                  limits={
+                    results.blocked.filter(
+                      (row) => !staleAt(row) && "agent" in row && limitFailure(row.agent),
+                    ).length
+                  }
+                  open={
+                    navigation?.openAgent
+                      ? (serverId, agentId) => navigation.openAgent({ serverId, agentId })
+                      : undefined
+                  }
+                  review={() => {
+                    resetScroll();
+                    setSection("blocked");
+                  }}
+                />
+              )}
               {view === "agents" && (
                 <AgentFilters
                   {...props}
@@ -959,156 +1018,187 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                   ))}
             </View>
           }
-          renderItem={({ item }) => {
-            const at = staleAt(item);
-            if (at) {
-              const owner =
-                "agent" in item
-                  ? item.agent
-                  : "step" in item
-                    ? item.step
-                    : "project" in item
-                      ? item.project
-                      : item.pr;
-              const title =
-                "agent" in item
-                  ? (item.agent.permission &&
-                      questionPreview(item.agent.permission)[0]?.question) ||
-                    item.agent.permission?.description ||
-                    item.agent.permission?.title ||
-                    item.agent.agentTitle
-                  : "step" in item
-                    ? item.step.description
-                    : "project" in item
-                      ? item.project.projectName
-                      : item.pr.title;
+          renderItem={({ item, index }) => {
+            const renderRow = () => {
+              const at = staleAt(item);
+              if (at) {
+                const owner =
+                  "agent" in item
+                    ? item.agent
+                    : "step" in item
+                      ? item.step
+                      : "project" in item
+                        ? item.project
+                        : item.pr;
+                const title =
+                  "agent" in item
+                    ? item.agent.ask?.question ||
+                      item.agent.progress?.detail ||
+                      (item.agent.permission &&
+                        questionPreview(item.agent.permission)[0]?.question) ||
+                      item.agent.permission?.description ||
+                      item.agent.permission?.title ||
+                      item.agent.agentTitle
+                    : "step" in item
+                      ? item.step.description
+                      : "project" in item
+                        ? item.project.projectName
+                        : item.pr.title;
+                return (
+                  <View style={{ gap: 5, padding: 12, backgroundColor: theme.colors.surface1 }}>
+                    <Text style={{ color: theme.colors.foreground }}>{title}</Text>
+                    <Text style={muted}>
+                      {owner.hostLabel} · {t("stale")} · {new Date(at).toLocaleString()}
+                    </Text>
+                  </View>
+                );
+              }
+              if ("step" in item)
+                return (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() =>
+                      void openExternalUrl(item.step.url).catch((e) => setError(String(e)))
+                    }
+                    style={{
+                      padding: 12,
+                      gap: 6,
+                      backgroundColor: theme.colors.surface1,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Text style={{ fontWeight: "600", color: theme.colors.foreground }}>
+                      {item.step.description} ↗
+                    </Text>
+                    <Text style={muted}>
+                      {item.step.projectName} · {item.step.hostLabel} · Loop ·{" "}
+                      {new URL(item.step.url).hostname}
+                    </Text>
+                  </Pressable>
+                );
+              if ("project" in item)
+                return (
+                  <View style={{ gap: 8 }}>
+                    {fallback && item === active[0] && (
+                      <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+                        {t("running")} · {labels.running}
+                      </Text>
+                    )}
+                    <ProjectRow
+                      {...props}
+                      activeOnly={view !== "projects"}
+                      project={item.project}
+                      prs={filteredPrs}
+                      cards={inbox.cards}
+                      expanded={expanded === item.key}
+                      toggle={() => setExpanded(expanded === item.key ? null : item.key)}
+                      open={
+                        navigation?.openAgent
+                          ? (id) =>
+                              navigation.openAgent({ serverId: item.project.hostId, agentId: id })
+                          : undefined
+                      }
+                    />
+                  </View>
+                );
+              if ("agent" in item)
+                return item.agent.ask || (home && !fallback) ? (
+                  <DecisionRow
+                    {...props}
+                    agents={agents}
+                    card={item.agent}
+                    expanded={layout.compact && decisions.length === 1}
+                    hint={hints.get(item.key)}
+                    showContext={
+                      layout.compact
+                        ? undefined
+                        : () => setSelected(selected === item.key ? null : item.key)
+                    }
+                  />
+                ) : (
+                  <View>
+                    {agents.renderAgent(item.agent)}
+                    {(item.agent.progress || limitFailure(item.agent)) && (
+                      <FollowUp
+                        key={item.agent.updatedAt}
+                        {...buttons}
+                        agents={agents}
+                        card={item.agent}
+                      />
+                    )}
+                  </View>
+                );
+              const { pr, completion } = item;
+              const open = () => openPr(pr);
+              const rowLink = layout.compact || layout.platform !== "web";
               return (
-                <View style={{ gap: 5, padding: 12, backgroundColor: theme.colors.surface1 }}>
-                  <Text style={{ color: theme.colors.foreground }}>{title}</Text>
-                  <Text style={muted}>
-                    {owner.hostLabel} · {t("stale")} · {new Date(at).toLocaleString()}
-                  </Text>
-                </View>
-              );
-            }
-            if ("step" in item)
-              return (
-                <Pressable
-                  accessibilityRole="link"
-                  onPress={() =>
-                    void openExternalUrl(item.step.url).catch((e) => setError(String(e)))
-                  }
+                <View
                   style={{
                     padding: 12,
                     gap: 6,
-                    backgroundColor: theme.colors.surface1,
                     borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface1,
                   }}
                 >
-                  <Text style={{ fontWeight: "600", color: theme.colors.foreground }}>
-                    {item.step.description} ↗
-                  </Text>
-                  <Text style={muted}>
-                    {item.step.projectName} · {item.step.hostLabel} · Loop ·{" "}
-                    {new URL(item.step.url).hostname}
-                  </Text>
-                </Pressable>
-              );
-            if ("project" in item)
-              return (
-                <View style={{ gap: 8 }}>
-                  {fallback && item === active[0] && (
-                    <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
-                      {t("running")} · {labels.running}
-                    </Text>
-                  )}
-                  <ProjectRow
-                    {...props}
-                    activeOnly={view !== "projects"}
-                    project={item.project}
-                    expanded={expanded === item.key}
-                    toggle={() => setExpanded(expanded === item.key ? null : item.key)}
-                    open={
-                      navigation?.openAgent
-                        ? (id) =>
-                            navigation.openAgent({ serverId: item.project.hostId, agentId: id })
-                        : undefined
-                    }
-                  />
-                </View>
-              );
-            if ("agent" in item)
-              return home && !fallback ? (
-                <DecisionRow
-                  {...props}
-                  agents={agents}
-                  card={item.agent}
-                  expanded={layout.compact && decisions.length === 1}
-                  hint={hints.get(item.key)}
-                  showContext={
-                    layout.compact
-                      ? undefined
-                      : () => setSelected(selected === item.key ? null : item.key)
-                  }
-                />
-              ) : (
-                agents.renderAgent(item.agent)
-              );
-            const { pr, completion } = item;
-            const open = () => openPr(pr);
-            const rowLink = layout.compact || layout.platform !== "web";
-            return (
-              <View
-                style={{
-                  padding: 12,
-                  gap: 6,
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surface1,
-                }}
-              >
-                <Pressable
-                  accessibilityRole={rowLink ? "link" : undefined}
-                  disabled={!rowLink}
-                  onPress={open}
-                  style={{ gap: 4 }}
-                >
-                  <View
-                    style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                  <Pressable
+                    accessibilityRole={rowLink ? "link" : undefined}
+                    disabled={!rowLink}
+                    onPress={open}
+                    style={{ gap: 4 }}
                   >
-                    <Text
-                      style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}
-                    >
-                      {pr.targets.map((target) => target.workspaceName).join(", ") || pr.repository}
-                    </Text>
-                    <Text
+                    <View
                       style={{
-                        ...muted,
-                        backgroundColor: theme.colors.surface2,
-                        paddingHorizontal: 6,
-                        borderRadius: 4,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
                       }}
                     >
-                      {pr.hostLabel}
+                      <Text
+                        style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}
+                      >
+                        {pr.targets.map((target) => target.workspaceName).join(", ") ||
+                          pr.repository}
+                      </Text>
+                      <Text
+                        style={{
+                          ...muted,
+                          backgroundColor: theme.colors.surface2,
+                          paddingHorizontal: 6,
+                          borderRadius: 4,
+                        }}
+                      >
+                        {pr.hostLabel}
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
+                    {quietReady(pr, Date.now()) && <Text style={muted}>{t("quietReady")}</Text>}
+                    <Text style={muted}>
+                      {pr.repository}#{pr.number}
                     </Text>
-                  </View>
-                  <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
-                  <Text style={muted}>
-                    {pr.repository}#{pr.number}
-                  </Text>
-                  <Text
-                    style={
-                      pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
-                    }
-                  >
-                    {pr.issues.length
-                      ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
-                      : t(statusKeys[pr.status])}
-                  </Text>
-                </Pressable>
-                {completion && <CompletionSummary card={completion} {...props} />}
-                {prControls(pr, view === "attention" && layout.compact)}
+                    <Text
+                      style={
+                        pr.issues.length
+                          ? { color: theme.colors.statusDanger, fontSize: 13 }
+                          : muted
+                      }
+                    >
+                      {pr.issues.length
+                        ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
+                        : t(statusKeys[pr.status])}
+                    </Text>
+                  </Pressable>
+                  {completion && <CompletionSummary card={completion} {...props} />}
+                  {prControls(pr, view === "attention" && layout.compact)}
+                </View>
+              );
+            };
+            return (
+              <View>
+                {triage.controls(item, index)}
+                {renderRow()}
               </View>
             );
           }}

@@ -164,6 +164,8 @@ async function listInbox(
           const { status, issues } = summarizePullRequest(snapshot);
           return {
             ...ref,
+            head: snapshot.headRefOid,
+            updatedAt: snapshot.updatedAt,
             title: snapshot.title || ref.title || `#${ref.number}`,
             status,
             issues,

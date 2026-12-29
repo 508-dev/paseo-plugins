@@ -1,3 +1,4 @@
+import { reports } from "../shared/oversight";
 import { getParentAddressFromLabels } from "@getpaseo/protocol/agent-labels";
 import { inboxPreferences } from "../shared/preferences";
 import { readSteps, type Worker } from "./queue";
@@ -37,17 +38,24 @@ async function loadHost(host: PluginHostSummary) {
         workspaceId: agent.workspaceId ?? null,
         parent: parent?.serverId === host.serverId ? parent.agentId : null,
         title: agent.title || agent.provider,
+        workspaceName: project.workspaceName,
+        progress: reports(agent).progress,
+        branch: project.checkout?.currentBranch,
         running: agent.status === "running",
       });
       cards.push(
-        ...cardsForAgent(entry.agent, {
-          hostId: host.serverId,
-          hostLabel: host.label,
-          projectName: entry.project.projectName,
-          projectKey: entry.project.projectKey,
-          workspaceName: entry.project.workspaceName,
-          branch: entry.project.checkout?.currentBranch,
-        }),
+        ...cardsForAgent(
+          entry.agent,
+          {
+            hostId: host.serverId,
+            hostLabel: host.label,
+            projectName: entry.project.projectName,
+            projectKey: entry.project.projectKey,
+            workspaceName: entry.project.workspaceName,
+            branch: entry.project.checkout?.currentBranch,
+          },
+          true,
+        ),
       );
     }
     cursor = result.pageInfo.nextCursor ?? undefined;

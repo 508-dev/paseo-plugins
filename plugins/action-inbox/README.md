@@ -9,6 +9,35 @@
 
 Use **Queue** to switch to **Agents** or **Pull requests**. Host and project filters apply throughout. When a host disconnects, cached rows stay visible with their last refresh time. The counts exclude these read-only rows until a successful refresh.
 
+### Catch up and triage
+
+Open **Reports** on Needs you to see the latest outcome each agent reported in the last 24 hours and open its thread. This is a snapshot of the selected projects and hosts. A missing report says nothing about whether a deployment succeeded. Expand **Projects** to see workers grouped by workspace, parent and unambiguous PR matches on the same host and branch.
+
+- **Blocked** surfaces overdue merge, deploy and usage-limit reports once the agent stops. The default deadline is 30 minutes after the report. **Check delivery** asks the owner for status. **Resume** asks it to check a possible usage limit and continue the authorized task. **Copy handoff** puts a note on your clipboard for you to share. No action runs automatically.
+- With an updated PR Watcher, an unwatched ready PR with no GitHub updates for 30 minutes also appears for inspection. This is a hint, not evidence of a failed merge.
+- Turn on **Triage** and use the arrows or focus the desktop **J / K** field to move down or up. When the focused row disappears, the next available row takes its place. **Tomorrow** snoozes until 8 a.m. local time. PRs can also wait for a change or for pending checks to settle. Conditions are evaluated on refresh and expire after seven days. Use **Snoozed** to bring a row back early. Snoozing is device-local and leaves the unresolved badge intact. Permission approvals remain visible.
+- In **Review**, select finished agents and confirm **Archive**. Each agent is fetched again before archiving. Changed, busy or pending agents are skipped. Approvals are always individual.
+
+### Reporting from an interactive agent
+
+On hosts that load the plugin's agent tool, use `inbox_report` to ask one explicit question at a time. Supply two to five unique options. The optional recommendation is a zero-based index and never preselects an answer.
+
+```json
+{
+  "operation": "ask",
+  "decision": {
+    "question": "Where should the team review the layout?",
+    "options": ["Staging site", "Existing preview"],
+    "recommended": 1,
+    "unblocks": "Editorial sign-off"
+  }
+}
+```
+
+**Send choice** rechecks the question and sends the answer as a message to its owner. After receiving it, call `inbox_report` with `{"operation":"resolve","revision":"<returned UUID>"}`. An answer grants no native permissions. Keep secrets out of reports and choices.
+
+For outcomes, send `{"operation":"progress","outcome":{"stage":"awaitingDeploy","detail":"Checkout merged, waiting for verification"}}`. Add an optional ISO timestamp with timezone as `outcome.dueAt`. Stages are `awaitingMerge`, `awaitingDeploy`, `limited`, `merged`, `deployed` and `resumed`. A new progress report replaces the previous one. Use `{"operation":"clear"}` to remove only the outcome.
+
 ### Optional Loop tasks
 
 Open the settings dropdown on **Needs you** and select a Loop workspace. Eligible workspaces expose `pendingHumanActions.items` as a list of `[label, description, HTTPS source link]` tuples. Each distinct step opens its original source. Clearing the source entry removes the step on refresh. The selection is device-local and off by default. The plugin never turns a message or a stalled run into an approval.
@@ -43,6 +72,17 @@ paseo plugin install git:508-dev/paseo-plugins:plugins/pr-watcher
 Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-host PRs require a client with the `callHostRpc` SDK capability. Earlier clients can show PRs from the plugin screen’s host and agent requests across all online hosts. [PR Watcher setup](../pr-watcher/README.md#setup)
 
 ## Screenshots
+
+### Triage walkthrough
+
+Synthetic examples rendered at desktop and phone widths with a simulated Paseo host.
+
+| Interaction                     | Desktop                                                | Phone                                                  |
+| ------------------------------- | ------------------------------------------------------ | ------------------------------------------------------ |
+| Choose an answer before sending | [Decision](docs/screenshots/queue-brief-desktop.png)   | [Decision](docs/screenshots/queue-brief-compact.png)   |
+| Inspect delayed work            | [Blocked](docs/screenshots/queue-delays-desktop.png)   | [Blocked](docs/screenshots/queue-delays-compact.png)   |
+| Inspect related workers         | [Projects](docs/screenshots/queue-workers-desktop.png) | [Projects](docs/screenshots/queue-workers-compact.png) |
+| Confirm selected agents         | [Archive](docs/screenshots/queue-archive-desktop.png)  | [Archive](docs/screenshots/queue-archive-compact.png)  |
 
 ### Needs you
 

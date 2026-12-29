@@ -19,6 +19,8 @@ const pullRequest = z.object({
   number: z.number().int().positive(),
   url: z.string().regex(/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/\d+$/i),
   title: z.string(),
+  head: z.string().optional(),
+  updatedAt: z.string().optional(),
   status: z.enum(["closed", "draft", "checking", "awaitingReview", "ready", "open", "unavailable"]),
   issues: z.array(z.enum(["conflict", "failedChecks", "changesRequested"])),
   targets: z.array(target),

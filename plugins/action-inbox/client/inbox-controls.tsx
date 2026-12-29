@@ -127,6 +127,7 @@ export function InboxButton({
           {children ? (
             <Text
               style={{
+                flexShrink: 1,
                 color: danger
                   ? theme.colors.statusDanger
                   : variant === "solid"

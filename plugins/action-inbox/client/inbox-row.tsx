@@ -91,7 +91,7 @@ export function InboxRow({
           size={14}
           color={card.kind === "failed" ? theme.colors.statusDanger : theme.colors.foregroundMuted}
         />
-        <Text style={muted}>{t(card.kind)}</Text>
+        <Text style={muted}>{t(card.progress ? "overdue" : card.kind)}</Text>
         {unread ? (
           <Text style={{ color: theme.colors.accent, fontSize: 11 }}>{t("unread")}</Text>
         ) : null}

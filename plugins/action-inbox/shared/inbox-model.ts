@@ -1,3 +1,5 @@
+import { reportCards } from "./oversight";
+import type { Decision, Outcome } from "./oversight";
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 
@@ -5,6 +7,8 @@ export type InboxKind = "question" | "approval" | "attention" | "failed" | "revi
 export type Permission = PaseoAgent["pendingPermissions"][number];
 
 export interface InboxCard {
+  ask?: Decision;
+  progress?: Outcome;
   key: string;
   hostId: string;
   hostLabel: string;
@@ -41,7 +45,9 @@ export function canReceivePrFix(
     agent.attentionReason !== "permission" &&
     !cards.some(
       (card) =>
-        card.hostId === agent.hostId && card.agentId === agent.id && card.permission !== null,
+        card.hostId === agent.hostId &&
+        card.agentId === agent.id &&
+        (card.permission !== null || !!card.ask),
     )
   );
 }
@@ -88,6 +94,7 @@ export function cardsForAgent(
     branch?: string | null;
     workspaceName?: string | null;
   },
+  includeReports = false,
 ): InboxCard[] {
   if (agent.archivedAt || agent.background) return [];
   const base = {
@@ -106,16 +113,21 @@ export function cardsForAgent(
     activeTurnId: agent.activeTurn?.turnId,
     error: agent.lastError ?? null,
   };
+  const extra = includeReports ? reportCards(agent, base, Date.now()) : [];
   if (agent.pendingPermissions.length > 0) {
-    return agent.pendingPermissions.map((permission) => ({
-      ...base,
-      key: `${location.hostId}:${agent.id}:${permission.id}`,
-      kind: permission.kind === "question" ? "question" : "approval",
-      permission,
-    }));
+    return [
+      ...extra,
+      ...agent.pendingPermissions.map((permission): InboxCard => ({
+        ...base,
+        key: `${location.hostId}:${agent.id}:${permission.id}`,
+        kind: permission.kind === "question" ? "question" : "approval",
+        permission,
+      })),
+    ];
   }
   if (agent.requiresAttention && agent.attentionReason === "permission") {
     return [
+      ...extra,
       {
         ...base,
         key: `${location.hostId}:${agent.id}:attention`,
@@ -124,6 +136,7 @@ export function cardsForAgent(
       },
     ];
   }
+  if (extra.length) return extra;
   if (agent.attentionReason === "error" || agent.status === "error") {
     return [
       { ...base, key: `${location.hostId}:${agent.id}:failed`, kind: "failed", permission: null },

@@ -6,6 +6,16 @@ export const inboxPreferences = defineSettings({
   scope: "device",
   version: 1,
   schema: z.object({
+    snoozes: z
+      .record(
+        z.string(),
+        z.object({
+          until: z.number(),
+          revision: z.string(),
+          condition: z.enum(["tomorrow", "changed", "checks"]),
+        }),
+      )
+      .optional(),
     loopSource: z.object({ hostId: z.string(), workspaceId: z.string() }).optional(),
     readTokens: z.record(z.string(), z.string()).default({}),
     autoBriefing: z.boolean().optional(),
