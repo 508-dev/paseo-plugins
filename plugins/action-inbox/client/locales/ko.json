@@ -175,5 +175,10 @@
   "closeContext": "대화 닫기",
   "noContext": "최근 메시지 없음",
   "stale": "마지막 상태 · 읽기 전용",
-  "clearQueue": "대기 중인 결정이나 수동 작업이 없습니다"
+  "clearQueue": "대기 중인 결정이나 수동 작업이 없습니다",
+  "caughtUp": "모두 확인했어요",
+  "partialQueue": "불러온 요청이 없습니다",
+  "worthLook": "살펴볼 항목",
+  "prOffline": "{{host}}의 PR 상태를 확인할 수 없습니다",
+  "retryHost": "다시 시도"
 }

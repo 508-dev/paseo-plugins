@@ -189,5 +189,10 @@
   "closeContext": "Cerrar contexto",
   "noContext": "No hay mensajes recientes",
   "stale": "Último estado · solo lectura",
-  "clearQueue": "No hay decisiones ni pasos manuales pendientes"
+  "clearQueue": "No hay decisiones ni pasos manuales pendientes",
+  "caughtUp": "Estás al día",
+  "partialQueue": "Sin solicitudes en los datos cargados",
+  "worthLook": "Conviene revisar",
+  "prOffline": "Estado de PR no disponible en {{host}}",
+  "retryHost": "Reintentar"
 }

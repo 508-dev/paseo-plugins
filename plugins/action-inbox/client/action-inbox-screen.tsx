@@ -1,4 +1,4 @@
-import { buildQueue, type Section, type QueueRow } from "./queue";
+import { highlights, buildQueue, type Section, type QueueRow } from "./queue";
 import { QueueTabs, LoopSettings, ThreadPanel, ProjectRow, DecisionRow } from "./queue-views";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
@@ -91,7 +91,7 @@ function canAddWatch(pr: InboxPullRequest) {
   return pr.targets.length > 0 && pr.status !== "closed" && pr.status !== "unavailable";
 }
 
-type InboxView = "attention" | "agents" | "pullRequests";
+type InboxView = "attention" | "projects" | "agents" | "pullRequests";
 // Native navigation may recreate the screen. Retain only local view state, never request bodies.
 const sessions = new Map<
   string,
@@ -349,7 +349,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   }
 
   const { inbox } = agents;
-  const { results, projects, filteredPrs } = buildQueue(
+  const { results, projects, directory, filteredPrs } = buildQueue(
     inbox.cards,
     inbox.workers,
     inbox.steps,
@@ -391,11 +391,50 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const sourceOnline =
     online.some((h) => h.serverId === (hostFilter ?? host.id)) ||
     (!hostFilter && hosts.some((h) => h.serverId === host.id && h.status === "online"));
-  const summary = approvals
-    ? t("pendingApprovals", { total: approvals })
-    : decisions.length
-      ? t("briefWaiting", { count: decisions.length })
-      : t("needsYou") + " · " + counts.needsYou;
+  const home = view === "attention" && section === "needsYou";
+  const fallback = home && !results.needsYou.length && !inbox.loading && !inbox.stepsLoading;
+  const prView = view === "pullRequests" || (view === "attention" && section === "blocked");
+  const incomplete =
+    !scoped.length ||
+    !!offline.length ||
+    scoped.some(
+      (h) =>
+        inbox.stale.has(h.serverId) ||
+        inbox.truncatedHosts.includes(h.label) ||
+        inbox.errors.some((e) => e.hostId === h.serverId),
+    );
+  const partialPr =
+    !!limited.length ||
+    groups.some(
+      (g) => g.state?.error || g.skipped.length || g.cursor || stalePrs.has(g.host.serverId),
+    );
+  const countLabel = (n: number, partial: boolean, pending: boolean) =>
+    !n && (partial || pending) ? "–" : partial || pending ? n + "+" : n;
+  const labels = {
+    running: countLabel(counts.running, incomplete, inbox.loading),
+    blocked: countLabel(counts.blocked, incomplete || partialPr, inbox.loading || loading),
+    toReview: countLabel(counts.toReview, incomplete, inbox.loading),
+    needsYou: countLabel(
+      counts.needsYou,
+      incomplete || inbox.stepsFailed,
+      inbox.loading || inbox.stepsLoading,
+    ),
+  };
+  const picks = fallback ? highlights(results.blocked, staleAt) : [];
+  const active = fallback ? results.running.filter((row) => !staleAt(row)) : [];
+  const [detailsHost, setDetailsHost] = useState<string | null>(null);
+  const summary =
+    !results.needsYou.length && (inbox.loading || inbox.stepsLoading)
+      ? t("loadingAgents")
+      : fallback
+        ? incomplete || inbox.stepsFailed
+          ? t("partialQueue")
+          : t("caughtUp")
+        : approvals
+          ? t("pendingApprovals", { total: approvals })
+          : decisions.length
+            ? t("briefWaiting", { count: decisions.length })
+            : t("needsYou") + " · " + counts.needsYou;
   const managed = rows.find((pr) => prKey(pr) === managedUrl);
   const invalidSelection =
     selection &&
@@ -417,12 +456,15 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     },
     agents.read,
   );
-  const data: QueueRow[] =
-    view === "attention"
-      ? results[section]
-      : view === "agents"
-        ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
-        : (onlyAttention ? attention : filteredPrs).map((pr) => ({ key: prKey(pr), pr }));
+  const data: QueueRow[] = fallback
+    ? [...picks, ...active]
+    : view === "projects"
+      ? directory
+      : view === "attention"
+        ? results[section]
+        : view === "agents"
+          ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
+          : (onlyAttention ? attention : filteredPrs).map((pr) => ({ key: prKey(pr), pr }));
   // A restored list can first lay out shorter, read-only rows. Wait for live
   // data, then reapply the offset while FlatList measures variable-height cells.
   const [contentHeight, setContentHeight] = useState(0);
@@ -577,7 +619,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           <QueueTabs
             {...props}
             section={section}
-            counts={counts}
+            counts={labels}
             onChange={(s) => {
               resetScroll();
               setSection(s);
@@ -592,12 +634,17 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           allLabel={t("queue")}
           value={view === "attention" ? null : view}
           options={[
+            { value: "projects", label: t("projects") },
             { value: "agents", label: t("agentTab") },
             { value: "pullRequests", label: t("pullRequestsTab") },
           ]}
           onChange={(value) => {
             resetScroll();
-            setView(value === "agents" || value === "pullRequests" ? value : "attention");
+            setView(
+              value === "projects" || value === "agents" || value === "pullRequests"
+                ? value
+                : "attention",
+            );
           }}
         />
         <InboxFilter
@@ -684,7 +731,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                   {t("stale")} · {data.filter((r) => staleAt(r)).length}
                 </Text>
               )}
-              {inbox.stepsFailed && <Text style={muted}>{t("loopError")}</Text>}
+              {home && inbox.stepsFailed && <Text style={muted}>{t("loopError")}</Text>}
               <View
                 style={{
                   display: view === "attention" && section === "needsYou" ? "flex" : "none",
@@ -765,7 +812,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                     {t("loadAgentsError", { host: e.host, detail: e.detail })}
                   </Text>
                 ))}
-              {showAgents && agents.inbox.loading && (
+              {showAgents && !home && agents.inbox.loading && (
                 <Text style={muted}>{t("loadingAgents")}</Text>
               )}
               {showAgents && agents.inbox.truncatedHosts.length > 0 && (
@@ -776,32 +823,74 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               <HostCoverage
                 {...buttons}
                 offline={offline}
-                limited={limited}
+                limited={prView || fallback ? limited : []}
                 alwaysShow={!!hostFilter || !data.length}
               />
-              {showPrs &&
+              {(prView || fallback) &&
                 groups
-                  .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
+                  .filter(
+                    (g) => (prView && (g.state?.loading || g.skipped.length)) || g.state?.error,
+                  )
                   .map((g) => (
                     <View key={g.host.serverId}>
-                      {g.state?.loading && (
+                      {prView && g.state?.loading && (
                         <Text style={muted}>
                           {g.host.label} · {t("prLoading")}
                         </Text>
                       )}
                       {g.state?.error && (
-                        <Text accessibilityRole="alert" style={muted}>
-                          {g.host.label} · {g.state.error}
-                        </Text>
+                        <>
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 4,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <Text style={{ ...muted, flex: 1 }}>
+                              {t("prOffline", { host: g.host.label })}
+                            </Text>
+                            <InboxButton
+                              {...buttons}
+                              slim
+                              onPress={() =>
+                                setDetailsHost(
+                                  detailsHost === g.host.serverId ? null : g.host.serverId,
+                                )
+                              }
+                            >
+                              {t(detailsHost === g.host.serverId ? "hideDetails" : "briefDetails")}
+                            </InboxButton>
+                            <InboxButton
+                              {...buttons}
+                              slim
+                              variant="outline"
+                              onPress={() => feed.refresh(g.host.serverId, undefined, true)}
+                            >
+                              {t("retryHost")}
+                            </InboxButton>
+                          </View>
+                          {detailsHost === g.host.serverId && (
+                            <Text selectable style={muted}>
+                              {g.state.error}
+                            </Text>
+                          )}
+                        </>
                       )}
-                      {g.skipped.length > 0 && (
+                      {prView && g.skipped.length > 0 && (
                         <Text style={muted}>
                           {g.host.label} · {t("prSkipped", { workspaces: g.skipped.join(", ") })}
                         </Text>
                       )}
                     </View>
                   ))}
-              {showPrs && error ? (
+              {!!picks.length && (
+                <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+                  {t("worthLook")}
+                </Text>
+              )}
+              {(prView || home) && error ? (
                 <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
                   {error}
                 </Text>
@@ -809,28 +898,21 @@ export function ActionInboxScreen(props: PluginScreenProps) {
             </View>
           }
           ListEmptyComponent={
-            !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
+            !home &&
+            !(prView && (loading || error || groups.some((g) => g.state?.error))) &&
             !(showAgents && agents.inbox.loading) ? (
               <View style={{ alignItems: "flex-start", gap: 8 }}>
-                {
-                  <Text style={muted}>
-                    {t(
-                      view === "agents" && unreadOnly
+                <Text style={muted}>
+                  {t(
+                    view === "pullRequests"
+                      ? onlyAttention
+                        ? "prNothingActionable"
+                        : "prEmpty"
+                      : view === "agents" && unreadOnly
                         ? "noUnread"
-                        : view === "agents" && (projectKey || hostFilter)
-                          ? "noItems"
-                          : view === "agents"
-                            ? "noItems"
-                            : showAgents
-                              ? section === "needsYou"
-                                ? "clearQueue"
-                                : "noItems"
-                              : onlyAttention
-                                ? "prNothingActionable"
-                                : "prEmpty",
-                    )}
-                  </Text>
-                }
+                        : "noItems",
+                  )}
+                </Text>
                 {view === "agents" && (hostFilter || projectKey || unreadOnly) && (
                   <InboxButton
                     {...buttons}
@@ -848,7 +930,20 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           }
           ListFooterComponent={
             <View>
-              {showPrs &&
+              {fallback && counts.toReview > 0 && (
+                <InboxButton
+                  {...buttons}
+                  variant="outline"
+                  icon="CheckCheck"
+                  onPress={() => {
+                    resetScroll();
+                    setSection("toReview");
+                  }}
+                >
+                  {t("toReview")} · {labels.toReview} →
+                </InboxButton>
+              )}
+              {prView &&
                 groups
                   .filter((g) => g.cursor)
                   .map((g) => (
@@ -921,20 +1016,29 @@ export function ActionInboxScreen(props: PluginScreenProps) {
               );
             if ("project" in item)
               return (
-                <ProjectRow
-                  {...props}
-                  project={item.project}
-                  expanded={expanded === item.key}
-                  toggle={() => setExpanded(expanded === item.key ? null : item.key)}
-                  open={
-                    navigation?.openAgent
-                      ? (id) => navigation.openAgent({ serverId: item.project.hostId, agentId: id })
-                      : undefined
-                  }
-                />
+                <View style={{ gap: 8 }}>
+                  {fallback && item === active[0] && (
+                    <Text style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+                      {t("running")} · {labels.running}
+                    </Text>
+                  )}
+                  <ProjectRow
+                    {...props}
+                    activeOnly={view !== "projects"}
+                    project={item.project}
+                    expanded={expanded === item.key}
+                    toggle={() => setExpanded(expanded === item.key ? null : item.key)}
+                    open={
+                      navigation?.openAgent
+                        ? (id) =>
+                            navigation.openAgent({ serverId: item.project.hostId, agentId: id })
+                        : undefined
+                    }
+                  />
+                </View>
               );
             if ("agent" in item)
-              return view === "attention" && section === "needsYou" ? (
+              return home && !fallback ? (
                 <DecisionRow
                   {...props}
                   agents={agents}

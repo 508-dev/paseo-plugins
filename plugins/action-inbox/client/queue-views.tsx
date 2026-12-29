@@ -26,7 +26,11 @@ export function QueueTabs({
   counts,
   section,
   onChange,
-}: Props & { counts: Record<Section, number>; section: Section; onChange(s: Section): void }) {
+}: Props & {
+  counts: Record<Section, number | string>;
+  section: Section;
+  onChange(s: Section): void;
+}) {
   const { t } = useTranslation(messages);
   return (
     <View style={{ flexDirection: "row", width: "100%", gap: layout.compact ? 2 : 16 }}>
@@ -148,10 +152,17 @@ export function ProjectRow({
   theme,
   layout,
   project,
+  activeOnly,
   open,
   expanded,
   toggle,
-}: Props & { project: Project; open?: (id: string) => void; expanded: boolean; toggle(): void }) {
+}: Props & {
+  project: Project;
+  activeOnly: boolean;
+  open?: (id: string) => void;
+  expanded: boolean;
+  toggle(): void;
+}) {
   const { t } = useTranslation(messages);
   const ink = { color: theme.colors.foreground },
     muted = { color: theme.colors.foregroundMuted, fontSize: 13 };
@@ -160,41 +171,48 @@ export function ProjectRow({
       style={{ backgroundColor: theme.colors.surface1, borderRadius: 8, paddingHorizontal: 12 }}
     >
       <Pressable
-        disabled={!project.workers.length}
-        accessibilityRole={project.workers.length ? "button" : undefined}
-        accessibilityState={{ expanded }}
+        disabled={activeOnly || !project.workers.length}
+        accessibilityRole={!activeOnly && project.workers.length ? "button" : undefined}
+        accessibilityState={activeOnly ? undefined : { expanded }}
         onPress={toggle}
         style={{ gap: 6, paddingVertical: 12 }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text style={{ ...ink, fontWeight: "600", flexShrink: 1 }}>{project.projectName}</Text>
           <Text style={muted}>{project.hostLabel}</Text>
-          {!!project.workers.length && (
+          {!activeOnly && !!project.workers.length && (
             <View style={{ marginLeft: "auto" }}>
               <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={16} color={muted.color} />
             </View>
           )}
         </View>
-        {project.managers.map((w) => (
-          <Text key={w.agentId} style={muted}>
-            {t("manager")} · {w.title}
-          </Text>
-        ))}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {sections.map((s) => (
-            <Text
-              key={s}
-              style={{
-                ...muted,
-                color: s === "needsYou" && project.counts[s] ? theme.colors.accent : muted.color,
-              }}
-            >
-              {t(s)} {project.counts[s]}
+        {!activeOnly &&
+          expanded &&
+          project.managers.map((w) => (
+            <Text key={w.agentId} style={muted}>
+              {t("manager")} · {w.title}
             </Text>
           ))}
-        </View>
+        {!activeOnly && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            {sections
+              .filter((s) => project.counts[s])
+              .map((s) => (
+                <Text
+                  key={s}
+                  style={{
+                    ...muted,
+                    color:
+                      s === "needsYou" && project.counts[s] ? theme.colors.accent : muted.color,
+                  }}
+                >
+                  {t(s)} {project.counts[s]}
+                </Text>
+              ))}
+          </View>
+        )}
       </Pressable>
-      {expanded &&
+      {(activeOnly || expanded) &&
         project.workers.map((w) => (
           <Pressable
             key={w.agentId}
@@ -202,7 +220,7 @@ export function ProjectRow({
             onPress={() => open?.(w.agentId)}
             accessibilityRole="button"
             style={{
-              paddingLeft: w.parent ? 14 : 0,
+              paddingLeft: !activeOnly && w.parent ? 14 : 0,
               flexDirection: "row",
               alignItems: "center",
               minHeight: layout.compact ? 44 : 36,
@@ -218,7 +236,7 @@ export function ProjectRow({
             />
             <Text style={{ ...ink, flex: 1 }}>{w.title}</Text>
             <Text style={muted}>
-              {w.running ? t("running") : ""} {open ? "↗" : ""}
+              {w.running && !activeOnly ? t("running") : ""} {open ? "↗" : ""}
             </Text>
           </Pressable>
         ))}

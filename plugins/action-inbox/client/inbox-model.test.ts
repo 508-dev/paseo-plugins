@@ -1,4 +1,4 @@
-import { buildQueue, decisions, readSteps } from "./queue";
+import { buildQueue, highlights, decisions, readSteps } from "./queue";
 import { createLoopStore } from "./loop-store";
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
@@ -842,4 +842,63 @@ it("maps a paused watch to its host's workspace without counting a blocked worke
   const recovered = buildQueue([], [worker], [], [{ ...pr, watches: [] }], null, null, false);
   expect(recovered.results.blocked).toEqual([]);
   expect(recovered.projects[0].counts.running).toBe(1);
+});
+
+it("lists just active workers in Running and retains idle projects in the directory", () => {
+  const worker = {
+    agentId: "a",
+    hostId: "h",
+    hostLabel: "A",
+    projectKey: "shop",
+    projectName: "Shop",
+    title: "A",
+    parent: null,
+    running: true,
+    workspaceId: "w",
+  };
+  const idle = { ...worker, agentId: "b", running: false };
+  const queue = buildQueue(
+    [],
+    [worker, idle, { ...idle, agentId: "c", projectKey: "idle" }],
+    [],
+    [],
+    null,
+    null,
+    false,
+  );
+  expect(queue.results.running).toMatchObject([{ project: { workers: [worker] } }]);
+  expect(queue.directory.map((r) => r.project.workers.length)).toEqual([2, 1]);
+});
+
+it("surfaces up to three live blockers with unhealthy watches first, skipping covered issues", () => {
+  const blocked = {
+    hostId: "host",
+    hostLabel: "Host",
+    targets: [],
+    repository: "org/shop",
+    number: 1,
+    url: "https://github.com/org/shop/pull/1",
+    title: "Test",
+    status: "open" as const,
+    issues: ["conflict" as const],
+    watches: [],
+  };
+  const watch = { agentId: "a", id: "id", lastError: null, status: "watching" as const };
+  const items = ["stale", "watched", "first", "second", "third", "paused"].map((key) => ({
+    key,
+    pr: {
+      ...blocked,
+      watches:
+        key === "watched"
+          ? [watch]
+          : key === "paused"
+            ? [{ ...watch, status: "paused" as const }]
+            : [],
+    },
+  }));
+  expect(highlights(items, (row) => row.key === "stale").map((row) => row.key)).toEqual([
+    "paused",
+    "first",
+    "second",
+  ]);
 });
