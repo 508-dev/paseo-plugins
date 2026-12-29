@@ -25,6 +25,7 @@ interface CatalogueOptions {
   workspaces: WorkspaceReference[];
   bindings: ProjectScope[];
   home?: string;
+  preview?: boolean;
   resolveScope?: typeof projectScope;
 }
 interface Location {
@@ -54,6 +55,7 @@ export async function buildVariableCatalogue({
   workspaces,
   bindings,
   home,
+  preview = false,
   resolveScope = projectScope,
 }: CatalogueOptions) {
   const saved = await store.catalogue();
@@ -114,6 +116,13 @@ export async function buildVariableCatalogue({
     );
   }
   const savedScopeIds = new Set(saved.map(({ scopeId }) => scopeId));
+  if (preview)
+    for (const scope of resolved.values()) {
+      if (scope && !savedScopeIds.has(scope.id)) {
+        saved.push({ scopeId: scope.id, directory: null, variables: [] });
+        savedScopeIds.add(scope.id);
+      }
+    }
   for (const [directory, variables] of localVariables) {
     const scope = resolved.get(directory);
     if (!variables.length || !scope || savedScopeIds.has(scope.id)) continue;

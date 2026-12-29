@@ -107,7 +107,6 @@ export function VariableCard({
   if (state.status === "success") messageStyle = styles.success;
   return (
     <View style={compact ? undefined : styles.card}>
-      {askFirst && !proxyUrl && <Text style={styles.description}>Ask first</Text>}
       {state.mode !== "view" ? (
         <Text selectable style={styles.title}>
           {name}
@@ -115,8 +114,10 @@ export function VariableCard({
       ) : null}
       {state.mode === "view" ? (
         <ValueControls
+          askFirst={askFirst}
           compact={compact}
           onEdit={begin}
+          onDelete={editor.confirmRemove}
           requests={requests}
           proxyUrl={proxyUrl}
           proxyMethod={proxyMethod}
@@ -138,6 +139,10 @@ export function VariableCard({
           onOpenChange={dismiss}
         >
           <Modal.Content>
+            <Text style={styles.description}>
+              {t("hostAccess")} ·{" "}
+              {t(proxyUrl ? "keepProtected" : askFirst ? "askHost" : "hostAutomatic")}
+            </Text>
             {state.status === "loading" ? (
               <Text style={styles.description}>{t("loading")}</Text>
             ) : unavailable ? (
@@ -194,7 +199,16 @@ export function VariableCard({
       )}
       {state.mode === "confirm-remove" ? (
         <View style={styles.confirmation}>
-          <Text style={styles.description}>{t("confirmRemoveHint")}</Text>
+          <Text style={styles.description}>
+            {t(
+              target.kind === "host"
+                ? "hostDefaults"
+                : target.kind === "project"
+                  ? "projectDefaults"
+                  : "workspaceVariables",
+            )}{" "}
+            · {t(target.kind === "host" ? "removeHostHint" : "confirmRemoveHint")}
+          </Text>
           <View style={styles.actions}>
             <ActionButton
               label={t("cancel")}

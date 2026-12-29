@@ -54,6 +54,16 @@ On hosts with [projectless plugin support](https://github.com/getpaseo/paseo/pul
 
 <img src="docs/qa/workspace-override-compact.png" alt="A saved workspace override in the compact Variables panel" width="390">
 
+## Host defaults
+
+Open **Environment variables → Host defaults → Add variable** to share a name across this host, including future and No project workspaces. Each host stores its own values. A workspace value takes priority over a project default, which takes priority over a host default.
+
+New host defaults require approval. In a pending command, **Always allow…** remembers access only for this workspace. Rotation keeps that decision. Removing and recreating the host variable resets it. Use **Agent access → Restore Ask first** to revoke an exception. In **Workspace variables**, choose **Disable here** to hide an inherited host name from agents and clear its workspace exception. **Override** starts a local entry with an empty value. A local or project entry still works when inheritance is disabled.
+
+In the catalogue, use **… → Delete variable** and confirm the scope to remove a host, project or workspace entry. Removing an override can expose an inherited value again. Use **… → Agent access** on a host variable to mark it non-sensitive. Automatic access applies to every inheriting workspace without approval, including after rotation. Use this only for public configuration. Protected host credentials allow their approved requests in every inheriting workspace. Disable inheritance in any workspace that should not use them.
+
+Choose **Move to host defaults** on a project or workspace variable to preview known projects and overrides. The move removes the source, preserves the description and protected request policy, and resets ordinary access to Ask first. A project default may then take precedence in the original workspace. If the name exists, **Replace host default** replaces the host entry and its policy with the incoming one. Changes since preview require a new review. No values move automatically when updating the plugin.
+
 ## Agent access
 
 In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.

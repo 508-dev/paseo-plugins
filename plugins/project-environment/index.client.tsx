@@ -56,7 +56,7 @@ export default function contribute(client: PluginClientContext) {
 
   function CatalogueScreen(props: PluginScreenProps) {
     const hostId = props.host.id;
-    const searchKey = JSON.stringify([hostId, props.params.project]);
+    const searchKey = JSON.stringify([hostId, props.params.project, props.params.scope]);
     const openEditor = useCallback(
       (workspaceId: string) => client.openPanel("environment", { workspaceId }),
       [],

@@ -127,6 +127,8 @@ export const listVariables = defineRpc({
     variables: z.array(variableMetadata),
     workspaceVariables: z.array(variableMetadata),
     allowedDefaults: z.array(variableName),
+    hostVariables: z.array(variableMetadata).default([]),
+    disabledHost: z.array(variableName).default([]),
   }),
 });
 export const saveVariable = defineRpc({
@@ -157,10 +159,50 @@ export const removeVariable = defineRpc({
   output: z.object({}),
 });
 
-export const variableTarget = z.discriminatedUnion("kind", [
+export const promotionSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workspace"), workspaceId: z.string().min(1) }),
   z.object({ kind: z.literal("project"), scopeId }),
 ]);
+export const variableTarget = z.union([promotionSource, z.object({ kind: z.literal("host") })]);
+export const hostChange = defineRpc({
+  name: "environment.host-change",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("add"), variable: variableInput }),
+    z.object({ action: z.literal("remove"), name: variableName }),
+    z.object({ action: z.literal("access"), name: variableName, askFirst: z.boolean() }),
+    workspaceInput.extend({
+      action: z.literal("enable"),
+      name: variableName,
+      enabled: z.boolean(),
+    }),
+  ]),
+  output: z.object({}),
+});
+export const promoteVariable = defineRpc({
+  name: "environment.promote",
+  input: z.object({
+    source: promotionSource,
+    name: variableName,
+    confirm: z.string().min(1).optional(),
+    overwrite: z.boolean().optional(),
+  }),
+  output: z.object({
+    revision: z.string(),
+    exists: z.boolean(),
+    sourceLabel: z.string().optional(),
+    current: variableMetadata.nullable(),
+    incoming: variableMetadata,
+    protected: z.boolean(),
+    projects: z.array(z.string()),
+    conflicts: z.array(z.string()),
+    unavailable: z.number(),
+  }),
+});
+export const deleteVariable = defineRpc({
+  name: "environment.delete",
+  input: z.object({ target: variableTarget, name: variableName }).strict(),
+  output: z.object({}),
+});
 export const updateVariable = defineRpc({
   name: "environment.update",
   input: z.object({
@@ -255,6 +297,7 @@ export const variableCatalogue = defineRpc({
   output: z
     .object({
       projects: z.array(catalogueProject),
+      hostVariables: z.array(variableMetadata.strict()).default([]),
       unavailableDirectories: z.number().int().nonnegative(),
     })
     .strict(),

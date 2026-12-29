@@ -245,7 +245,8 @@ export class VariableProposals {
       )
     )
       throw new Error("Invalid sources");
-    const { workspace, defaults, overrides } = await this.store.accessSnapshot(project);
+    const { workspace, defaults, overrides, host, disabledHost } =
+      await this.store.accessSnapshot(project);
     this.prune();
     if (
       signal.aborted ||
@@ -263,12 +264,18 @@ export class VariableProposals {
     const rows = data.variables.map(({ name, description }) => {
       const base = lookup(defaults, name);
       const local = lookup(overrides, name);
-      snapshot.set(name, { base: proposalRevision(base), local: proposalRevision(local) });
+      const shared = lookup(host, name);
+      snapshot.set(name, {
+        host: proposalRevision(shared),
+        hostDisabled: disabledHost.includes(name),
+        base: proposalRevision(base),
+        local: proposalRevision(local),
+      });
       return {
         name,
         description,
-        project: disposition(base),
-        workspace: disposition(local, base),
+        project: disposition(base, shared),
+        workspace: disposition(local, base ?? (disabledHost.includes(name) ? undefined : shared)),
       };
     });
     const id = randomUUID();

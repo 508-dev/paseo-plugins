@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import {
   lstat,
@@ -37,7 +37,9 @@ const storedAskVariable = variableMetadata
   .strict()
   .transform(({ approvalValue, ...metadata }) => ({ ...metadata, value: approvalValue }));
 const exceptions = z.record(variableName, z.string().uuid());
+export const hostScope = { id: "host", cwd: "" } as const;
 const documentSchema = z.object({
+  disabledHost: z.array(variableName).optional(),
   allowedDefaults: exceptions.optional(),
   variables: z.array(z.union([storedProxyVariable, storedAskVariable, variableInput])).max(256),
 });
@@ -55,7 +57,10 @@ export type Variable = z.infer<typeof variableInput> & { accessId?: string };
 export function proposalRevision(variable: Variable | undefined) {
   return variable && createHash("sha256").update(JSON.stringify(variable)).digest("hex");
 }
-export type ProposalSnapshot = Map<string, { base?: string; local?: string }>;
+export type ProposalSnapshot = Map<
+  string,
+  { base?: string; local?: string; host?: string; hostDisabled?: boolean }
+>;
 export function directoryId(directory: string) {
   return createHash("sha256").update(directory).digest("hex");
 }
@@ -170,14 +175,21 @@ export class EnvironmentStore {
     return legacy;
   }
 
-  private async document(
-    scope: StorageKey,
-  ): Promise<{ variables: Variable[]; allowedDefaults: Record<string, string> }> {
+  private async document(scope: StorageKey) {
     const data = await readJson(await this.file(scope));
-    if (data === null) return { variables: [], allowedDefaults: {} };
+    if (data === null)
+      return {
+        variables: [] as Variable[],
+        allowedDefaults: {} as Record<string, string>,
+        disabledHost: [] as string[],
+      };
     const result = documentSchema.safeParse(data);
     if (!result.success) throw new Error("Project environment storage is invalid");
-    return { variables: result.data.variables, allowedDefaults: result.data.allowedDefaults ?? {} };
+    return {
+      variables: result.data.variables,
+      disabledHost: result.data.disabledHost ?? [],
+      allowedDefaults: result.data.allowedDefaults ?? {},
+    };
   }
   async read(scope: StorageKey): Promise<Variable[]> {
     return (await this.document(scope)).variables;
@@ -190,24 +202,40 @@ export class EnvironmentStore {
 
   async accessSnapshot(project: ProjectScope) {
     const workspace = await workspaceScope(project);
-    const [defaults, local] = await Promise.all([this.read(project), this.document(workspace)]);
+    const [defaults, local, host] = await Promise.all([
+      this.read(project),
+      this.document(workspace),
+      this.read(hostScope),
+    ]);
+    const disabledHost = local.disabledHost;
+    const inheritedHost = host.filter(
+      (v) => !disabledHost.includes(v.name) && !defaults.some((d) => d.name === v.name),
+    );
     const allowedDefaults: Record<string, string> = {};
     const effective = new Map<string, Variable>();
-    for (const v of defaults) {
+    for (const v of [...inheritedHost, ...defaults]) {
       if (v.askFirst && !v.proxyUrl && v.accessId && local.allowedDefaults[v.name] === v.accessId) {
         allowedDefaults[v.name] = v.accessId;
         effective.set(v.name, { ...v, askFirst: false });
       } else effective.set(v.name, v);
     }
     for (const v of local.variables) effective.set(v.name, v);
-    return { workspace, defaults, overrides: local.variables, allowedDefaults, effective };
+    return {
+      workspace,
+      host,
+      disabledHost,
+      defaults,
+      overrides: local.variables,
+      allowedDefaults,
+      effective,
+    };
   }
 
   async readEffective(project: ProjectScope) {
-    const { defaults, overrides, effective } = await this.accessSnapshot(project);
+    const { host, defaults, overrides, effective } = await this.accessSnapshot(project);
     return {
       variables: [...effective.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
-      secrets: [...defaults, ...overrides].map(({ value }) => value),
+      secrets: [...host, ...defaults, ...overrides].map(({ value }) => value),
     };
   }
 
@@ -230,6 +258,7 @@ export class EnvironmentStore {
         } else {
           // Legacy ask-first records need a stable identity before an exception can refer to them.
           if (!variable.accessId) {
+            if (!defaults.includes(variable)) throw new Error("Host access changed");
             variable.accessId = randomUUID();
             assignIds = true;
           }
@@ -248,6 +277,90 @@ export class EnvironmentStore {
       const { workspace, overrides, allowedDefaults } = await this.accessSnapshot(project);
       delete allowedDefaults[name];
       await this.write(workspace, overrides, allowedDefaults);
+    });
+  }
+
+  async setHostEnabled(project: ProjectScope, name: string, enabled: boolean) {
+    return this.enqueue(async () => {
+      const scope = await workspaceScope(project);
+
+      const doc = await this.document(scope);
+      const disabled = new Set(doc.disabledHost);
+      if (enabled) disabled.delete(name);
+      else {
+        disabled.add(name);
+        const host = (await this.read(hostScope)).find((v) => v.name === name);
+        if (host?.accessId && doc.allowedDefaults[name] === host.accessId)
+          delete doc.allowedDefaults[name];
+      }
+      await this.write(scope, doc.variables, doc.allowedDefaults, [...disabled]);
+    });
+  }
+
+  async addHost(variable: Variable) {
+    return this.enqueue(async () => {
+      const entries = await this.read(hostScope);
+      if (entries.length >= 256 || entries.some((v) => v.name === variable.name))
+        throw new Error("Host name unavailable");
+      await this.write(hostScope, [
+        ...entries,
+        { ...variableInput.parse(variable), askFirst: true },
+      ]);
+    });
+  }
+
+  private readonly previewKey = randomUUID();
+  async promote(
+    source: StorageKey,
+    name: string,
+    impact: () => Promise<{
+      sourceLabel?: string;
+      projects: string[];
+      conflicts: string[];
+      unavailable: number;
+    }>,
+    confirm?: string,
+    overwrite = false,
+  ) {
+    return this.enqueue(async () => {
+      const entries = await this.read(source);
+      const variable = entries.find((v) => v.name === name);
+      if (!variable || source.id === hostScope.id) throw new Error("Source unavailable");
+      const host = await this.read(hostScope);
+      const destination = host.find((v) => v.name === name);
+      const exists = !!destination;
+      const preview = await impact();
+      const revision = createHmac("sha256", this.previewKey)
+        .update(JSON.stringify([source, variable, preview, destination]))
+        .digest("hex");
+      if (confirm) {
+        if (confirm !== revision || overwrite !== exists || (!exists && host.length >= 256))
+          throw new Error("Preview changed");
+        const { directory } = z
+          .object({ directory: z.string().optional() })
+          .parse(await readJson(await this.file(source)));
+        await this.write(hostScope, [
+          ...host.filter((v) => v !== destination),
+          { ...variable, askFirst: true, accessId: undefined },
+        ]);
+        try {
+          await this.write(
+            { ...source, cwd: directory },
+            entries.filter((v) => v !== variable),
+          );
+        } catch (error) {
+          await this.write(hostScope, host);
+          throw error;
+        }
+      }
+      return {
+        revision,
+        exists,
+        current: destination ? variableMetadata.parse(destination) : null,
+        incoming: variableMetadata.parse(variable),
+        ...preview,
+        protected: Boolean(variable.proxyUrl),
+      };
     });
   }
 
@@ -307,7 +420,8 @@ export class EnvironmentStore {
     workspaceId: string,
   ) {
     return this.enqueue(async () => {
-      const { workspace, defaults, overrides } = await this.accessSnapshot(project);
+      const { workspace, defaults, overrides, host, disabledHost } =
+        await this.accessSnapshot(project);
       const local = scope === "workspace";
       const next = new Map((local ? overrides : defaults).map((v) => [v.name, v]));
       for (const addition of additions) {
@@ -318,11 +432,21 @@ export class EnvironmentStore {
           !expected ||
           workspace.id !== workspaceId ||
           proposalRevision(find(defaults)) !== expected.base ||
-          (local && proposalRevision(find(overrides)) !== expected.local)
+          proposalRevision(find(host)) !== expected.host ||
+          (local &&
+            (disabledHost.includes(name) !== !!expected.hostDisabled ||
+              proposalRevision(find(overrides)) !== expected.local))
         )
           throw new Error("Destination changed");
         const previous = next.get(name);
-        if ((previous ?? find(defaults))?.proxyUrl) throw new Error("Protected credential");
+        if (
+          (
+            previous ??
+            find(defaults) ??
+            (local && disabledHost.includes(name) ? undefined : find(host))
+          )?.proxyUrl
+        )
+          throw new Error("Protected credential");
         // Replacing a project secret must not carry over workspace auto-access exceptions.
         next.set(name, variableInput.parse(addition));
       }
@@ -407,6 +531,7 @@ export class EnvironmentStore {
         throw new Error("Credential changed. Refresh and retry.");
       entry.requests = url && requests.length ? requests : undefined;
       delete entry.accessId;
+      if (scope.id === hostScope.id) entry.askFirst = true;
       entry.proxyUrl = url ?? undefined;
       entry.proxyMethod = url && method !== "GET" ? method : undefined;
       await this.write({ ...scope, cwd: directory }, variables);
@@ -429,8 +554,18 @@ export class EnvironmentStore {
     });
   }
 
-  async remove(scope: StorageScope, name: string): Promise<void> {
-    return this.change(scope, (variables) => variables.filter((entry) => entry.name !== name));
+  async remove(scope: StorageKey, name: string): Promise<void> {
+    return this.enqueue(async () => {
+      const entries = await this.read(scope);
+      if (!entries.some((v) => v.name === name)) throw new Error("Variable no longer exists");
+      const { directory } = z
+        .object({ directory: z.string().optional() })
+        .parse(await readJson(await this.file(scope)));
+      await this.write(
+        { ...scope, cwd: directory },
+        entries.filter((v) => v.name !== name),
+      );
+    });
   }
 
   async copy(
@@ -475,9 +610,10 @@ export class EnvironmentStore {
     scope: StorageKey & { cwd?: string; projectDirectory?: string },
     variables: Variable[],
     allowedDefaults?: Record<string, string>,
+    disabledHost?: string[],
   ) {
-    if (scope.projectScopeId && !allowedDefaults)
-      allowedDefaults = (await this.document(scope)).allowedDefaults;
+    const local = scope.projectScopeId ? await this.document(scope) : undefined;
+    allowedDefaults ??= local?.allowedDefaults;
     const records = variables.map(({ value, ...metadata }) =>
       metadata.proxyUrl
         ? { ...metadata, proxyValue: value }
@@ -486,6 +622,7 @@ export class EnvironmentStore {
           : { ...metadata, value },
     );
     return privateWrite(await this.file(scope), {
+      disabledHost: disabledHost ?? local?.disabledHost,
       directory: scope.projectDirectory ?? scope.cwd,
       variables: records,
       allowedDefaults,

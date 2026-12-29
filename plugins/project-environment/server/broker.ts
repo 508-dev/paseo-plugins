@@ -12,13 +12,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import path from "node:path";
 import { z } from "zod";
 import { execute, executionInput, ProxyOnlyError } from "./execute";
-import {
-  EnvironmentStore,
-  workspaceScope,
-  privateWrite,
-  readJson,
-  type ProjectScope,
-} from "./store";
+import { EnvironmentStore, hostScope, privateWrite, readJson, type ProjectScope } from "./store";
 
 import { proxyRequest, ProxySetupError } from "./ironproxy";
 import { allowedRequest, type AllowedRequest, variableName } from "../shared/environment";
@@ -364,16 +358,17 @@ export class EnvironmentBroker {
           inputSchema: z.object({ name: variableName, request: allowedRequest }).strict(),
         },
         async ({ name, request: draft }) => {
-          const local = (await this.store.readWorkspace(placement)).find((v) => v.name === name);
-          const credential =
-            local ?? (await this.store.read(placement)).find((v) => v.name === name);
+          const snapshot = await this.store.accessSnapshot(placement);
+          const credential = snapshot.effective.get(name);
           if (!credential?.proxyUrl)
             return {
               isError: true,
               content: [{ type: "text", text: "Choose an existing protected credential." }],
             };
-          const id = local ? (await workspaceScope(placement)).id : placement.id;
-          const key = JSON.stringify([id, local ? "workspace" : "project", name]);
+          const local = snapshot.overrides.includes(credential);
+          const shared = snapshot.host.includes(credential);
+          const id = local ? snapshot.workspace.id : shared ? hostScope.id : placement.id;
+          const key = JSON.stringify([id, local ? "workspace" : shared ? "host" : "project", name]);
           const drafts = (this.drafts.get(key) ?? []).filter((d) => d.id !== draft.id);
           if (drafts.length >= 32 || (!this.drafts.has(key) && this.drafts.size >= 1024))
             return { isError: true, content: [{ type: "text", text: "Proposal limit reached." }] };

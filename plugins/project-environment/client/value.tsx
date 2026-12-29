@@ -1,3 +1,4 @@
+import { HostAction } from "./host-defaults";
 import { messages } from "./messages";
 import {
   useCallback,
@@ -21,6 +22,7 @@ import { VariableValueController } from "./value-controller";
 interface ValueControlsProps {
   target: VariableTarget;
   hostId: string;
+  askFirst?: boolean;
   proxyUrl?: string;
   proxyMethod?: AllowedRequest["method"];
   requests?: AllowedRequest[];
@@ -30,10 +32,12 @@ interface ValueControlsProps {
   children?: ReactNode;
   compact?: boolean;
   onEdit?(): void;
+  onDelete(): void;
 }
 export function ValueControls({
   target,
   hostId,
+  askFirst,
   proxyUrl,
   proxyMethod,
   requests,
@@ -43,6 +47,7 @@ export function ValueControls({
   children,
   compact = false,
   onEdit,
+  onDelete,
 }: ValueControlsProps) {
   const { t } = useTranslation(messages);
   const toast = useToast();
@@ -56,6 +61,11 @@ export function ValueControls({
     toast.show(t("nameCopied", { name }), { variant: "success" });
   }, [name, t, toast]);
   const [action, setAction] = useState<VariableAction | null>(null);
+  const selectAction = useCallback(
+    (selected: VariableAction) => (selected === "delete" ? onDelete() : setAction(selected)),
+    [onDelete],
+  );
+  const promote = useCallback(() => setAction("host"), []);
   const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
   const [controller] = useState(
@@ -163,12 +173,20 @@ export function ValueControls({
         )}
         {compact && (
           <VariableMenu
+            hostDefault={target.kind === "host"}
             theme={theme}
             protectedCredential={Boolean(proxyUrl)}
-            onSelect={setAction}
+            onSelect={selectAction}
           />
         )}
       </View>
+      {action === "host" && (
+        <HostAction
+          {...{ theme, hostId, target, name, askFirst }}
+          protectedValue={!!proxyUrl}
+          close={closeAction}
+        />
+      )}
       {action === "copy" && (
         <CopyDestination
           protectedValue={!!proxyUrl}
@@ -192,7 +210,14 @@ export function ValueControls({
           Protected · {proxyMethod ?? "GET"} {proxyUrl}
         </Text>
       )}
-      {description ? <Text style={styles.detail}>{description}</Text> : null}
+      {!proxyUrl && !askFirst && target.kind === "host" ? (
+        <Text style={styles.detail}>
+          {t("hostAutomatic")}
+          {description ? " · " + description : ""}
+        </Text>
+      ) : description ? (
+        <Text style={styles.detail}>{description}</Text>
+      ) : null}
       {!proxyUrl && state.revealed !== null ? (
         <Text selectable style={styles.value}>
           {state.revealed}
@@ -211,6 +236,9 @@ export function ValueControls({
           hostId={hostId}
           theme={theme}
         >
+          {target.kind !== "host" && (
+            <ActionButton theme={theme} onPress={promote} label={t("promoteHost")} />
+          )}
           {children}
         </CopyDestination>
       )}

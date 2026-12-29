@@ -159,7 +159,7 @@ export function ProtectControl({
       )}
       {routing && (
         <Modal
-          title={`Protect ${name} · ${scope === "project" ? "Project defaults" : "Workspace"}`}
+          title={`Protect ${name} · ${scope === "host" ? t("hostDefaults") : scope === "project" ? "Project defaults" : "Workspace"}`}
           open={routing}
           onOpenChange={dismiss}
         >
