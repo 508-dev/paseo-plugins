@@ -295,44 +295,128 @@ export function DecisionRow({
         borderLeftColor: unread ? theme.colors.accent : theme.colors.border,
       }}
     >
-      <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+      <View>
         <Pressable
           disabled={!open}
-          accessibilityRole="button"
+          accessibilityRole={open ? "button" : undefined}
           onPress={() => open?.(card)}
-          style={{ flex: 1, gap: 5, minHeight: 44 }}
+          style={{ gap: 9 }}
         >
-          <View style={{ flexDirection: "row", gap: 7, alignItems: "center" }}>
-            <Icon
-              name={card.kind === "approval" ? "ShieldCheck" : "MessageCircle"}
-              color={theme.colors.accent}
-              size={16}
-            />
+          <View style={{ gap: 5, paddingRight: layout.compact ? 50 : 42, minHeight: 44 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: 9,
+                rowGap: 5,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  maxWidth: "100%",
+                  backgroundColor: theme.colors.surface2,
+                  paddingHorizontal: 7,
+                  paddingVertical: 3,
+                  borderRadius: 5,
+                }}
+              >
+                <Icon name="FolderGit2" size={13} color={theme.colors.accent} />
+                <Text
+                  accessibilityLabel={t("metadataProject", { name: card.projectName })}
+                  style={{
+                    fontWeight: "600",
+                    fontSize: 13,
+                    flexShrink: 1,
+                    color: theme.colors.foreground,
+                  }}
+                >
+                  {card.projectName}
+                </Text>
+              </View>
+              {!!card.workspaceName && card.workspaceName !== card.projectName && (
+                <Text
+                  style={{
+                    maxWidth: "100%",
+                    fontWeight: "600",
+                    fontSize: 15,
+                    lineHeight: 20,
+                    color: theme.colors.foreground,
+                  }}
+                >
+                  {card.workspaceName}
+                </Text>
+              )}
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "100%" }}
+              >
+                <Icon name="Server" size={12} color={muted.color} />
+                <Text
+                  accessibilityLabel={t("metadataHost", { name: card.hostLabel })}
+                  style={{ ...muted, flexShrink: 1 }}
+                >
+                  {card.hostLabel}
+                </Text>
+                {Number.isFinite(minutes) && <Text style={muted}>· {age}</Text>}
+              </View>
+              {card.agentTitle !== card.workspaceName && card.agentTitle !== card.projectName && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    flexGrow: 1,
+                    flexBasis: 105,
+                    maxWidth: "100%",
+                  }}
+                >
+                  <Icon name="Bot" size={13} color={muted.color} />
+                  <Text
+                    numberOfLines={1}
+                    accessibilityLabel={t("metadataAgent", { name: card.agentTitle })}
+                    style={{ ...muted, flex: 1 }}
+                  >
+                    {card.agentTitle}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7 }}>
+            <View style={{ paddingTop: 3 }}>
+              <Icon
+                name={card.kind === "approval" ? "ShieldCheck" : "MessageCircle"}
+                color={theme.colors.accent}
+                size={15}
+              />
+            </View>
             <Text
-              style={{ flex: 1, fontSize: 15, fontWeight: "600", color: theme.colors.foreground }}
+              style={{
+                flex: 1,
+                fontSize: 14,
+                lineHeight: 21,
+                fontWeight: "400",
+                color: theme.colors.foreground,
+              }}
             >
               {title}
             </Text>
           </View>
-          <Text style={muted}>
-            {[
-              card.workspaceName,
-              card.projectName,
-              card.hostLabel,
-              card.agentTitle,
-              Number.isFinite(minutes) ? age : null,
-            ]
-              .filter((v, i, a) => v && a.indexOf(v) === i)
-              .join(" · ")}
-          </Text>
         </Pressable>
-        <InboxButton
-          {...buttons}
-          icon={unread ? "MailOpen" : "Mail"}
-          label={t(unread ? "markRead" : "markUnread")}
-          disabled={!agents.readReady || agents.preferences.saving}
-          onPress={() => void agents.toggleRead(card)}
-        />
+        <View style={{ position: "absolute", right: 0, top: 0 }}>
+          <InboxButton
+            {...buttons}
+            icon={unread ? "MailOpen" : "Mail"}
+            label={t(unread ? "markRead" : "markUnread")}
+            disabled={!agents.readReady || agents.preferences.saving}
+            onPress={() => void agents.toggleRead(card)}
+          />
+        </View>
       </View>
       {p?.description && p.description !== title && <Text style={muted}>{p.description}</Text>}
       {!expanded && questions.length > 1 && (
