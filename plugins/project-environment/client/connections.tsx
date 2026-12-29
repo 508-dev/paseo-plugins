@@ -102,10 +102,10 @@ export function ConnectionSettings({ theme }: Props) {
         name: draft.name,
         account: draft.account,
         mode: draft.mode,
-        permission: draft.permission ?? "read",
+        permission: result?.writes && draft.mode !== "cli" ? (draft.permission ?? "read") : "read",
         token: draft.mode === "service" ? token : undefined,
       });
-  }, [draft, token, run]);
+  }, [draft, token, run, result?.writes]);
   const actions = useMemo(
     () =>
       result?.connections.map((c) => ({
@@ -159,7 +159,8 @@ export function ConnectionSettings({ theme }: Props) {
                 {c.name} · {c.connected ? "Configured" : "Disconnected"}
               </Note>
               <Note theme={theme}>
-                {c.account} · {c.mode} · {c.permission === "read" ? "Read only" : c.permission}
+                {c.account} · {c.mode} ·{" "}
+                {!result.writes || c.permission === "read" ? "Read only" : c.permission}
               </Note>
               <View style={row}>
                 {c.connected && (
@@ -331,7 +332,7 @@ export function Picker({
           const choices = connection
             ? result.options
             : result.connections
-                .filter((c) => c.connected && (!move || c.permission !== "read"))
+                .filter((c) => c.connected && (!move || (result.writes && c.permission !== "read")))
                 .map((c) => ({ id: c.id, name: c.name }));
           set(choices);
           if (!choices.length)

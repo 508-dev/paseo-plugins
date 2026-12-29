@@ -177,7 +177,7 @@ function HostForm({ theme, hostId, close }: Common & { close(): void }) {
     <Modal open title={t("hostDefaults")} onOpenChange={dismiss}>
       <Modal.Content>
         <View style={styles.group}>
-          <Source theme={theme} vault={false} choose={switchSource} />
+          {!busy && <Source theme={theme} vault={false} choose={switchSource} />}
           <Text style={styles.detail}>{t("hostAddHint")}</Text>
           <Field
             theme={theme}

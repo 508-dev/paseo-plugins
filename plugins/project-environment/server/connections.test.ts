@@ -231,3 +231,12 @@ test("creation replaces only the verified local value after confirmation", async
     reference: "op://v/i/password",
   });
 });
+
+test("disconnect while a second field is loading blocks the whole command", async () => {
+  const { store, manager, project, entry, id } = await fixture();
+  await store.save(project, { name: "LOCAL", description: "", value: "fixture" });
+  const local = (await store.read(project))[0];
+  await store.resolve(entry);
+  await manager.command({ action: "disconnect", id });
+  await expect(store.recheckLinks(project, [entry, local])).rejects.toThrow("1Password");
+});

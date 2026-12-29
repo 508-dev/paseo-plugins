@@ -385,6 +385,7 @@ export class EnvironmentStore {
     const { effective } = await this.accessSnapshot(project);
     if (selected.some((v) => proposalRevision(v) !== proposalRevision(effective.get(v.name))))
       throw new Error("Credential changed during lookup");
+    if (!this.vault) await this.connections.checkConnected(selected.filter((v) => v.linked));
   }
   private reviews = new Map<string, { expires: number; vaultId: string; fingerprint: string }>();
   connectionCommand(input: z.infer<typeof connections.input>) {

@@ -125,6 +125,16 @@ export class Connections {
     if (!this.docs.encrypted && rows.some((c) => c.token)) throw new VaultError();
     return rows;
   }
+  async checkConnected(links: { connection?: string; account?: string }[]) {
+    const rows = await this.load();
+    if (
+      links.some(
+        (link) =>
+          !rows.some((c) => c.connected && c.id === link.connection && c.account === link.account),
+      )
+    )
+      throw new VaultError();
+  }
   async session(id: string, signal = AbortSignal.timeout(30000)) {
     const c = only((await this.load()).filter((r) => r.id === id && r.connected));
     if (c.mode === "service" && (!this.docs.encrypted || !c.token)) throw new VaultError();

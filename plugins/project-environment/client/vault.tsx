@@ -219,6 +219,15 @@ export function VaultDialog({
         return;
       }
       if (result.status !== "saved") {
+        if (result.status === "conflict" && revision) {
+          show(undefined);
+          setConnection("");
+          setRef("");
+          if (update) {
+            replace("");
+            setMode("edit");
+          }
+        }
         fail(result.status);
         return;
       }

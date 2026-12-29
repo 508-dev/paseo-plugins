@@ -126,7 +126,7 @@ type ProposalQueueProps = Context & { proposalId?: string; footer?: boolean };
 export function ProposalQueue(props: ProposalQueueProps) {
   return <ScopedProposalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
 }
-function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps) {
+function ScopedProposalQueue({ proposalId, ...ctx }: ProposalQueueProps) {
   const { workspaceId, hostId, theme } = ctx;
   const styles = useStyles(theme);
   const list = useRpc(pendingVariables);
@@ -156,7 +156,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
           ? "Checking proposal…"
           : receipt || "Variable proposal closed or expired"}
       </Text>
-    ) : footer && receipt ? (
+    ) : receipt ? (
       <Text style={styles.detail}>{receipt}</Text>
     ) : null;
   return (
@@ -165,7 +165,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
       {entries?.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
       ))}
-      {footer && !!receipt && !entries?.length && <Text style={styles.detail}>{receipt}</Text>}
+      {!!receipt && <Text style={styles.detail}>{receipt}</Text>}
       {!!expired?.length && <ExpiredRequests entries={expired} theme={theme} />}
     </View>
   );
