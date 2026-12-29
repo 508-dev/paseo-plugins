@@ -1,3 +1,4 @@
+import { requestDeadline } from "../shared/expiry";
 import { EventEmitter, once } from "node:events";
 import { setInterval, clearInterval } from "node:timers";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -62,7 +63,7 @@ function disposition(
 function lookup(list: Variable[], name: string) {
   return list.find((v) => v.name === name);
 }
-const lifetime = 600000;
+const receiptLifetime = 600000;
 function newestFirst(a: ExpiredProposal, b: ExpiredProposal) {
   return b.expiresAt - a.expiresAt;
 }
@@ -87,7 +88,10 @@ export class VariableProposals {
   >();
   private timer = setInterval(() => this.prune(), 30000);
   private controller = new AbortController();
-  constructor(private store: EnvironmentStore) {}
+  constructor(
+    private store: EnvironmentStore,
+    private deadline: () => number = requestDeadline,
+  ) {}
   close() {
     this.controller.abort();
     clearInterval(this.timer);
@@ -184,7 +188,7 @@ export class VariableProposals {
         workspace: entry.workspace,
         names,
         scope,
-        expiresAt: Date.now() + lifetime,
+        expiresAt: Date.now() + receiptLifetime,
       });
       this.decisions.emit(id);
     } finally {
@@ -275,7 +279,7 @@ export class VariableProposals {
         id,
         command: data.command,
         cwd: project.cwd,
-        expiresAt: Date.now() + lifetime,
+        expiresAt: this.deadline(),
         rows,
       },
       snapshot,
@@ -311,9 +315,10 @@ export class VariableProposals {
                 type: "text",
                 text: JSON.stringify({
                   kind: "environment.proposal",
+                  expiresAt: this.pending.get(proposalId)?.metadata.expiresAt,
                   proposalId,
                   message:
-                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. " +
+                    "Ask the user to review in the destination workspace chat or Project environment before the expiresAt deadline (Unix milliseconds). " +
                     (data.command
                       ? "Choose Run command & preview, then review and save separately. "
                       : "The values are ready to review and save. ") +

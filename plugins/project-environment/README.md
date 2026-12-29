@@ -10,7 +10,7 @@ The plugin adds a searchable **Environment variables** view, a **Project environ
 
 Review the card in the workspace **Environment** panel or at the bottom of an existing agent chat in the same workspace. Clients without chat footer support show direct proposals inline when the provider exposes the tool result. Select the variables to keep, choose **This workspace** or **Project defaults**, and choose **Ask first** or **Automatic** for each one. The defaults are this workspace and Ask first. **Edit** opens a masked value and editable description. **Save** discards unselected entries. Replacing a value or overriding a project default requires confirmation. Replacing a project default resets its workspace access exceptions. Protected credentials cannot be replaced through proposals.
 
-The broker keeps pending values in memory for ten minutes or until plugin reload. After expiry the panel and supported chats show variable names, request ID and expiry time for up to 24 hours (latest 256 per host, cleared on reload). The old command and proposed values are discarded. Ask the agent for a fresh request to try again. Rejecting a proposal discards it. The agent can wait up to 20 seconds per status call with `waitSeconds` and check the result for ten minutes with the proposal ID. Saving never starts an agent turn.
+The broker keeps pending values in memory until the request expires or the plugin reloads. After expiry the panel and supported chats show variable names, request ID and expiry time for up to 24 hours (latest 256 per host, cleared on reload). The old command and proposed values are discarded. Ask the agent for a fresh request to try again. Rejecting a proposal discards it. The agent can wait up to 20 seconds per status call with `waitSeconds` and check the result for ten minutes with the proposal ID. Saving never starts an agent turn.
 
 For secrets, prefer `randomBytes` (16–128 bytes, generated inside the broker as base64url). Use `publicValue` only for non-sensitive settings. Tool arguments, descriptions and commands can appear in conversation history.
 
@@ -59,14 +59,16 @@ On hosts with [projectless plugin support](https://github.com/getpaseo/paseo/pul
 In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.
 
 - **Automatic** lets commands receive the value immediately.
-- **Ask first** pauses the original tool call. Review the directory, command, request ID and variable names in the workspace Environment panel or the chat footer (on supported clients). All interactive chats in that workspace can show the same request. **Allow once** and **Allow for 10 minutes** run the command immediately and return its result to the waiting agent. A timed result includes an approval ID for identical follow-up commands. Revoke it in Environment. **Deny** and expiry return an error without running anything. If the provider times out or disconnects while waiting, the pending request is canceled. Start a new request to try again.
+- **Ask first** pauses the original tool call. Review the directory, command, request ID and variable names in the workspace Environment panel or the chat footer (on supported clients). All interactive chats in that workspace can show the same request. **Allow once** and **Allow for 10 minutes** run the command immediately and return its result to the waiting agent. A timed result includes an approval ID for identical follow-up commands. Active grants collapse to a summary with the variable names and expiry time. Tap the summary to review the directory and command, or choose **Revoke** directly to stop future reuse. **Deny** and expiry return an error without running anything. If the provider times out or disconnects while waiting, the pending request is canceled. Start a new request to try again.
 - **Protected** uses the IronProxy routes below. Commands cannot receive the value through the plugin.
 
 Choose **Always allow…** on a pending command to select individual Ask first variables. Confirm with **Always allow selected**. The original command runs immediately with all requested variables. Future commands in this workspace can read the selected values without approval, including after rotation. Inherited values continue to follow the project. A workspace override takes precedence. Protected credentials are excluded.
 
 In **Agent access**, choose **Restore Ask first** for an inherited exception, or check a local variable and save. Revoking a timed grant leaves persistent permissions unchanged. Persistent permissions survive plugin reloads.
 
-Pending requests and temporary grants expire after ten minutes or on plugin reload. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
+In Project environment settings, open **Request expiration** and choose **Time to review**. The host saves your choice immediately. New command approvals and variable save requests expire after 1, 5, 10 (default), 15, 30 or 60 minutes. Existing requests keep their original deadline. A disconnected agent or a provider timeout can cancel a command earlier.
+
+Temporary grants still expire ten minutes after approval. Reloading the plugin clears pending requests and temporary grants. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
 
 ## Protect a credential with IronProxy
 
@@ -107,7 +109,7 @@ Blank lines and lines beginning with `#` are skipped. Everything after the first
 
 ## Find variables across projects
 
-Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Search by name or description to find matching variables across projects and workspaces on the selected host. Values are excluded from the search response and are never used for matching.
+Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Combine words from the current host label, project, workspace, variable name and description. For example, `508 staging token` finds token matches in a Staging workspace under a 508 project. Use Paseo’s host selector to switch catalogues. The host name above the search field identifies the source of the displayed variables. Values are excluded from the search response and are never used for matching.
 
 Results show project defaults and variables saved in individual active workspaces. Choose **Open variables** beside a workspace to manage both scopes. Project defaults remain listed when there is no active workspace. Older entries whose project cannot be identified appear under **Unidentified project**. Use **Refresh** to reload the list after changes elsewhere.
 
@@ -115,13 +117,15 @@ Results show project defaults and variables saved in individual active workspace
 
 ## Reveal or copy a value
 
-Tap the eye next to the variable name to reveal the value or the clipboard to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
+Tap the overlapping rectangles beside a variable to copy its name, including for protected credentials. This never reads the value. Use the eye to reveal a value or the clipboard on the right to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
 
 In a workspace’s Environment panel, the host name under the title opens **Other hosts** when other hosts are configured and navigation is available. It lists workspaces whose reported Git remote matches the current repository. Open a workspace to check its variables. Offline hosts and workspaces without Git remote information cannot provide matches.
 
 To transfer ordinary variables, select the source scope and open **Other hosts**. Select names and choose **Copy selected as NAME=value**. This writes plaintext to the device clipboard, which may retain a history. Open the destination workspace, choose the scope, then use **Add variable → Paste variables** and review conflicts. Only single-line names and values transfer. Descriptions and IronProxy policies stay on the source host. Protected credentials cannot be exported.
 
-Choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
+In **Copy to…**, select another host to find a destination workspace. For workspace variables, matching Git repositories appear first. Review the destination before choosing **Copy NAME=value and open workspace**. This places one ordinary single-line assignment on the plaintext clipboard. It does not save anything remotely. In the destination's Project environment panel choose the scope and **Add variable → Paste variables**. Check for conflicts and review agent access before use. Descriptions and access settings are not included. Protected credentials stay on their host.
+
+For a same-host copy, choose **Copy to…**, select **Projects** or **Workspaces**, and search for a destination on the same host. Select a destination and confirm **Copy variable**. Paseo copies the name, description, and value on the host. If the destination already has that name, choose **Overwrite variable** to replace its value and description.
 
 ## Ask an agent to use it
 

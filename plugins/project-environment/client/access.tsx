@@ -1,7 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAgent, useRpc, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { messages } from "./messages";
+import {
+  useAgent,
+  useRpc,
+  useTranslation,
+  type PluginTimelineItemProps,
+} from "@getpaseo/plugin/client";
 import { Modal, Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
@@ -26,6 +32,24 @@ function useStyles(theme: PluginTheme) {
         borderWidth: 1,
         backgroundColor: theme.colors.surface1,
       },
+      grant: {
+        paddingVertical: 6,
+        paddingHorizontal: 10,
+        gap: 8,
+        borderRadius: 10,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        backgroundColor: theme.colors.surface1,
+      },
+      summary: {
+        flex: 1,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        minHeight: 44,
+        gap: 8,
+      },
+      grantText: { flex: 1, gap: 3 },
+      status: { fontWeight: "600" as const, color: theme.colors.foreground, fontSize: 14 },
       title: { fontWeight: "600" as const, color: theme.colors.foreground, fontSize: 15 },
       detail: { color: theme.colors.foregroundMuted, fontSize: 13 },
       code: {
@@ -183,41 +207,83 @@ function ApprovalCard({
   const once = useCallback(() => void act("once"), [act]);
   const timed = useCallback(() => void act("timed"), [act]);
   const deny = useCallback(() => void act("deny"), [act]);
-  const waiting = request.state === "pending";
-  const selecting = waiting && choosing;
-  return (
-    <View style={styles.card}>
-      <Text style={styles.title}>
-        {waiting
-          ? "Run this command with workspace variables?"
-          : request.state === "once"
-            ? "Allowed once"
-            : "Allowed for 10 minutes"}
-      </Text>
+  const { t } = useTranslation(messages);
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((current) => !current), []);
+  const disclosure = useMemo(() => ({ expanded }), [expanded]);
+  const expiry = new Date(request.expiresAt).toLocaleTimeString();
+  const details = (
+    <>
       <Text style={styles.detail}>{request.cwd}</Text>
       <Text selectable style={styles.code}>
         {request.command}
       </Text>
       <Text style={styles.title}>{request.names.join(", ")}</Text>
-      {!selecting && (
+    </>
+  );
+  const error = failed && (
+    <Text style={styles.error}>Could not confirm this decision. Check the request and retry.</Text>
+  );
+  if (request.state !== "pending") {
+    const status = request.state === "once" ? t("grantOnce") : t("grantUntil", { time: expiry });
+    return (
+      <View style={styles.grant}>
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={disclosure}
+            accessibilityLabel={[status, ...request.names].join(", ")}
+            onPress={toggle}
+            style={styles.summary}
+          >
+            <Icon
+              name={expanded ? "ChevronDown" : "ChevronRight"}
+              size={16}
+              color={theme.colors.foregroundMuted}
+            />
+            <View style={styles.grantText}>
+              <Text style={styles.status}>{status}</Text>
+              {!expanded && (
+                <Text numberOfLines={1} style={styles.detail}>
+                  {request.names.join(", ")}
+                </Text>
+              )}
+            </View>
+          </Pressable>
+          <ActionButton theme={theme} label={t("revokeGrant")} disabled={pending} onPress={deny} />
+        </View>
+        {expanded && (
+          <>
+            {details}
+            <Text style={styles.detail}>
+              {request.state === "once"
+                ? "Approved for this command only. The agent will continue automatically."
+                : "The agent can reuse this grant for the same command until it expires."}
+            </Text>
+            <Text style={styles.detail}>
+              Request {request.id.slice(0, 8)} · Expires {expiry}
+            </Text>
+          </>
+        )}
+        {error}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>Run this command with workspace variables?</Text>
+      {details}
+      {!choosing && (
         <Text style={styles.detail}>
-          {waiting
-            ? "If you allow access, the command runs automatically and can send these values over the network."
-            : request.state === "once"
-              ? "Approved for this command only. The agent will continue automatically."
-              : "The agent can reuse this grant for the same command until it expires."}
+          If you allow access, the command runs automatically and can send these values over the
+          network.
         </Text>
       )}
       <Text style={styles.detail}>
-        Request {request.id.slice(0, 8)} · Expires{" "}
-        {new Date(request.expiresAt).toLocaleTimeString()}
+        Request {request.id.slice(0, 8)} · Expires {expiry}
       </Text>
-      {failed && (
-        <Text style={styles.error}>
-          Could not confirm this decision. Check the request and retry.
-        </Text>
-      )}
-      {selecting ? (
+      {error}
+      {choosing ? (
         <View style={styles.group}>
           <Text style={styles.title}>Always allow in this workspace</Text>
           <Text style={styles.detail}>
@@ -249,37 +315,23 @@ function ApprovalCard({
         </View>
       ) : (
         <View style={styles.actions}>
-          {waiting && (
-            <>
-              <ActionButton
-                theme={theme}
-                label="Allow once"
-                variant="primary"
-                disabled={pending}
-                onPress={once}
-              />
-              <ActionButton
-                theme={theme}
-                label="Allow for 10 minutes"
-                disabled={pending}
-                onPress={timed}
-              />
-              {request.eligible.length > 0 && (
-                <ActionButton
-                  label="Always allow…"
-                  theme={theme}
-                  onPress={choose}
-                  disabled={pending}
-                />
-              )}
-            </>
-          )}
           <ActionButton
             theme={theme}
-            label={waiting ? "Deny" : "Revoke"}
+            label="Allow once"
+            variant="primary"
             disabled={pending}
-            onPress={deny}
+            onPress={once}
           />
+          <ActionButton
+            theme={theme}
+            label="Allow for 10 minutes"
+            disabled={pending}
+            onPress={timed}
+          />
+          {request.eligible.length > 0 && (
+            <ActionButton label="Always allow…" theme={theme} onPress={choose} disabled={pending} />
+          )}
+          <ActionButton theme={theme} label="Deny" disabled={pending} onPress={deny} />
         </View>
       )}
     </View>

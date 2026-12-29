@@ -22,9 +22,10 @@ export function repositoryKey(remote?: string | null) {
   }
 }
 
-export async function matchingWorkspaces(client: Client, repository: string) {
-  const matches: Pick<Workspace, "id" | "name" | "projectDisplayName" | "workspaceDirectory">[] =
-    [];
+export async function hostWorkspaces(client: Client) {
+  const matches: (Pick<Workspace, "id" | "name" | "projectDisplayName" | "workspaceDirectory"> & {
+    repository: string | null;
+  })[] = [];
   let cursor: string | undefined;
   do {
     const page = await client.workspaces.list({
@@ -32,11 +33,15 @@ export async function matchingWorkspaces(client: Client, repository: string) {
       page: { limit: 200, cursor },
     });
     for (const workspace of page.entries) {
-      if (repositoryKey(workspace.gitRuntime?.remoteUrl) !== repository) continue;
+      const repository = repositoryKey(workspace.gitRuntime?.remoteUrl);
       const { id, name, projectDisplayName, workspaceDirectory } = workspace;
-      matches.push({ id, name, projectDisplayName, workspaceDirectory });
+      matches.push({ id, name, projectDisplayName, workspaceDirectory, repository });
     }
     cursor = page.pageInfo.nextCursor ?? undefined;
   } while (cursor);
   return matches;
+}
+
+export async function matchingWorkspaces(client: Client, repository: string) {
+  return (await hostWorkspaces(client)).filter((w) => w.repository === repository);
 }

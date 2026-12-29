@@ -1,3 +1,4 @@
+import { HostNavigation } from "./host-directory";
 import { ProposalQueue } from "./proposals";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
@@ -58,17 +59,28 @@ function WorkspaceEnvironment({
     [theme, layout.compact],
   );
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
-      <ScopedEnvironment
-        key={JSON.stringify([scope, projectId])}
-        {...{ theme, host, workspaceId, navigation, projectId, scope, showProject, showWorkspace }}
-      />
-    </ScrollView>
+    <HostNavigation.Provider value={navigation}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ProposalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
+        <ScopedEnvironment
+          key={JSON.stringify([scope, projectId])}
+          {...{
+            theme,
+            host,
+            workspaceId,
+            navigation,
+            projectId,
+            scope,
+            showProject,
+            showWorkspace,
+          }}
+        />
+      </ScrollView>
+    </HostNavigation.Provider>
   );
 }
 

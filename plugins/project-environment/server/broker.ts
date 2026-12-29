@@ -71,15 +71,17 @@ export class EnvironmentBroker {
   private transports = new Set<StreamableHTTPServerTransport>();
   readonly store: EnvironmentStore;
   readonly variableProposals: VariableProposals;
-  readonly approvals = new CommandApprovals();
+  readonly approvals: CommandApprovals;
 
   constructor(
     private directory: string,
     private resolvePlacement: (scope: ProjectScope) => Promise<ProjectScope> = async (scope) =>
       scope,
+    deadline?: () => number,
   ) {
+    this.approvals = new CommandApprovals(deadline);
     this.store = new EnvironmentStore(path.join(directory, "projects"));
-    this.variableProposals = new VariableProposals(this.store);
+    this.variableProposals = new VariableProposals(this.store, deadline);
   }
 
   private drafts = new Map<string, AllowedRequest[]>();

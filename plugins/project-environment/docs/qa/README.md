@@ -22,3 +22,11 @@ Earlier browser checks covered replacing a value inside its card, saving and can
 ## IronProxy protection
 
 The [endpoint setup](ironproxy-protect.png) and [request review](ironproxy-requests.png) captures render the plugin’s protection components through React Native Web in an isolated browser preview. The preview supplies stand-ins for Paseo’s dialog and form primitives and uses synthetic request data.
+
+## Connected hosts
+
+The React Native Web preview uses synthetic data and mocked Paseo controls, navigation, clipboard and host APIs. It checks multi-field search, a single host indicator, copying ordinary and protected names without reading values, changing a copy destination without reading the value, and confirming a single clipboard handoff. It does not perform a remote write.
+
+- [Current host search](host-search.png)
+- [Compact name copy](host-compact.png)
+- [Compact copy confirmation](host-copy.png)

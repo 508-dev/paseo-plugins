@@ -10,7 +10,7 @@ import {
 import { AppState, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useTranslation, useRpc } from "@getpaseo/plugin/client";
-import { copyText } from "@getpaseo/plugin/client/ui";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { VariableMenu, type VariableAction } from "./variable-menu";
 import { ProtectControl } from "./protect-control";
 import { readVariableValue, type AllowedRequest, type VariableTarget } from "../shared/environment";
@@ -45,6 +45,16 @@ export function ValueControls({
   onEdit,
 }: ValueControlsProps) {
   const { t } = useTranslation(messages);
+  const toast = useToast();
+  const copyName = useCallback(async () => {
+    try {
+      await copyText(name);
+    } catch {
+      toast.show(t("nameCopyError"));
+      return;
+    }
+    toast.show(t("nameCopied", { name }), { variant: "success" });
+  }, [name, t, toast]);
   const [action, setAction] = useState<VariableAction | null>(null);
   const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
@@ -92,16 +102,16 @@ export function ValueControls({
         fontSize: 14,
         fontWeight: "600" as const,
         flexShrink: 1,
-        flexGrow: compact ? 1 : 0,
         minWidth: 0,
       },
+      spacer: { flex: 1 },
       heading: {
         flexDirection: "row" as const,
         gap: 0,
         alignItems: "center" as const,
       },
     }),
-    [theme, compact],
+    [theme],
   );
   const busy = state.pending !== null;
   let messageStyle = styles.detail;
@@ -114,6 +124,14 @@ export function ValueControls({
         <Text selectable style={styles.title}>
           {name}
         </Text>
+        <ActionButton
+          label={t("copyNameFor", { name })}
+          icon="Copy"
+          compact
+          onPress={copyName}
+          theme={theme}
+        />
+        <View style={styles.spacer} />
         {!proxyUrl && (
           <>
             <ActionButton
@@ -126,7 +144,7 @@ export function ValueControls({
             />
             <ActionButton
               label={t("copyValueFor", { name })}
-              icon="Copy"
+              icon="Clipboard"
               compact
               disabled={busy}
               onPress={copy}
@@ -153,6 +171,7 @@ export function ValueControls({
       </View>
       {action === "copy" && (
         <CopyDestination
+          protectedValue={!!proxyUrl}
           name={name}
           source={target}
           hostId={hostId}
@@ -185,7 +204,13 @@ export function ValueControls({
         </Text>
       ) : null}
       {!compact && (
-        <CopyDestination name={name} source={target} hostId={hostId} theme={theme}>
+        <CopyDestination
+          protectedValue={!!proxyUrl}
+          name={name}
+          source={target}
+          hostId={hostId}
+          theme={theme}
+        >
           {children}
         </CopyDestination>
       )}

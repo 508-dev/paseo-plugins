@@ -260,20 +260,29 @@ export const variableCatalogue = defineRpc({
     .strict(),
 });
 
+export function catalogueMatcher(query: string) {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return (...fields: string[]) => {
+    const text = fields.join("\n").toLocaleLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
+}
+
 export function filterVariableCatalogue(
   projects: CatalogueProject[],
   query: string,
+  host = "",
 ): CatalogueProject[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return projects;
-  function matches({ name, description }: z.infer<typeof variableMetadata>) {
-    const text = `${name}\n${description}`.toLocaleLowerCase();
-    return terms.every((term) => text.includes(term));
-  }
+  if (!query.trim()) return projects;
+  const matches = catalogueMatcher(query);
   return projects.flatMap((project) => {
-    const variables = project.variables.filter(matches);
+    const variables = project.variables.filter((v) =>
+      matches(host, project.name, v.name, v.description),
+    );
     const workspaces = project.workspaces.flatMap((workspace) => {
-      const localVariables = workspace.variables.filter(matches);
+      const localVariables = workspace.variables.filter((v) =>
+        matches(host, project.name, workspace.name, v.name, v.description),
+      );
       return localVariables.length ? [{ ...workspace, variables: localVariables }] : [];
     });
     return variables.length || workspaces.length ? [{ ...project, variables, workspaces }] : [];

@@ -1,6 +1,7 @@
+import { requestSettings, requestDeadline } from "../shared/expiry";
 import contribute from "../index.server";
 import { transformApproval } from "../client/approval-timeline";
-import { repositoryKey } from "../client/host-matching";
+import { hostWorkspaces, repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -1320,6 +1321,9 @@ test("MCP proposals expose only a reference and report the reviewed subset", asy
       ],
     },
   });
+  expect(JSON.parse(toolText(result)).expiresAt).toBe(
+    (await broker.variableProposals.list(scope))[0].expiresAt,
+  );
   expect(toolText(result)).not.toContain("Run command");
   const generated = await client.callTool({
     name,
@@ -1783,9 +1787,16 @@ test.each(["service", "hook"])(
     };
     const addHook = vi.fn();
     const handle = vi.fn();
+    const subscribe = vi.fn(
+      (_listener: (state: { status: "ready"; values: { minutes: string } }) => void) => () => {},
+    );
     const close = contribute({
       addHook,
       handle,
+      registerSettings: () => ({
+        read: async () => ({ status: "ready", values: { minutes: "5" } }),
+        subscribe,
+      }),
       ...(mode === "service" ? { dataDir, paseo } : {}),
     } as unknown as Parameters<typeof contribute>[0]);
     cleanup.push(close);
@@ -1806,6 +1817,19 @@ test.each(["service", "hook"])(
       new StreamableHTTPClientTransport(new URL(config.mcpServers.project_environment.url)),
     );
     cleanup.push(() => client.close());
+    const propose = async (minutes: number) => {
+      const before = Date.now();
+      const response = await client.callTool({
+        name: "project_environment_propose_variable",
+        arguments: { variables: [{ name: "DEMO", description: "Example", publicValue: "demo" }] },
+      });
+      const { expiresAt } = JSON.parse(toolText(response));
+      expect(expiresAt).toBeGreaterThanOrEqual(before + minutes * 60000);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + minutes * 60000);
+    };
+    await propose(5);
+    subscribe.mock.calls[0][0]({ status: "ready", values: { minutes: "15" } });
+    await propose(15);
     const list = () => client.callTool({ name: "project_environment_list", arguments: {} });
     expect(JSON.parse(toolText(await list())).variables).toEqual([
       { name: "LOCAL", description: "local" },
@@ -1827,3 +1851,120 @@ test.each(["service", "hook"])(
     await expect(list()).rejects.toMatchObject({ code: 500 });
   },
 );
+
+test("catalogue terms span a host, project, workspace and variable without leaking sibling matches", () => {
+  const variable = { name: "TOKEN", description: "deploy" };
+  const projects = [
+    {
+      scopeId: "scope",
+      name: "508 Infra",
+      directory: null,
+      variables: [variable],
+      workspaces: ["Staging", "Production"].map((name) => ({
+        id: name,
+        name,
+        directory: "private-path",
+        variables: [variable],
+      })),
+    },
+  ];
+  const search = (query: string) => filterVariableCatalogue(projects, query, "Minibox");
+  expect(search("508 infra")[0]).toEqual(projects[0]);
+  expect(search("mini 508 staging DEPLOY tok")[0]).toMatchObject({
+    variables: [],
+    workspaces: [{ id: "Staging" }],
+  });
+  expect(search("production staging")).toEqual([]);
+  expect(search("private-path")).toEqual([]);
+  expect(search("macbook")).toEqual([]);
+});
+
+test("host directory follows pages and returns only workspace labels, paths and normalized repository identity", async () => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          id: "first",
+          name: "Build",
+          projectDisplayName: "Tools",
+          workspaceDirectory: "/build",
+          gitRuntime: { remoteUrl: "https://example.org/team/tools.git?ignore=1" },
+          metadata: { unrelated: true },
+        },
+      ],
+      pageInfo: { nextCursor: "more" },
+    })
+    .mockResolvedValueOnce({
+      entries: [
+        { id: "second", name: "Scratch", projectDisplayName: null, workspaceDirectory: "/scratch" },
+      ],
+      pageInfo: {},
+    });
+  const entries = await hostWorkspaces({ workspaces: { list } } as unknown as Parameters<
+    typeof hostWorkspaces
+  >[0]);
+  expect(list.mock.calls[1][0].page.cursor).toBe("more");
+  expect(entries).toEqual([
+    {
+      id: "first",
+      name: "Build",
+      projectDisplayName: "Tools",
+      workspaceDirectory: "/build",
+      repository: "example.org/team/tools",
+    },
+    {
+      id: "second",
+      name: "Scratch",
+      projectDisplayName: null,
+      workspaceDirectory: "/scratch",
+      repository: null,
+    },
+  ]);
+});
+
+test("review settings affect only new pending requests and never extend approved grants", async () => {
+  const { scope, directory } = await fixture();
+  const workspace = (await workspaceScope(scope)).id;
+  const schema = requestSettings.schema;
+  let minutes = schema.parse({}).minutes;
+  expect(minutes).toBe("10");
+  for (const invalid of ["0", "61", "forever", null])
+    expect(schema.safeParse({ minutes: invalid }).success).toBe(false);
+  const broker = new EnvironmentBroker(path.join(directory, "broker"), undefined, () =>
+    requestDeadline(minutes),
+  );
+  cleanup.push(() => broker.close());
+  const variable = { name: "REGION", description: "", value: "test", askFirst: true };
+  const input = { variables: ["REGION"], command: "true" };
+  const issue = () =>
+    expect(() => broker.approvals.authorize(workspace, scope, input, [variable])).toThrow(
+      "approvalId",
+    );
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const now = Date.now();
+    issue();
+    minutes = "30";
+    issue();
+    const [first, next] = broker.approvals.list(workspace);
+    expect(first.expiresAt).toBe(now + 600000);
+    expect(next.expiresAt).toBe(now + 1800000);
+    await broker.variableProposals.create(
+      scope,
+      { variables: [{ name: "NEW", description: "", publicValue: "test" }] },
+      new AbortController().signal,
+    );
+    minutes = "1";
+    expect((await broker.variableProposals.list(scope))[0].expiresAt).toBe(now + 1800000);
+    broker.approvals.decide(workspace, next.id, "timed");
+    expect(next.expiresAt).toBe(now + 600000);
+    vi.setSystemTime(now + 600001);
+    expect(broker.approvals.list(workspace)).toEqual([]);
+    expect(await broker.variableProposals.list(scope)).toHaveLength(1);
+    vi.setSystemTime(now + 1800001);
+    expect(await broker.variableProposals.list(scope)).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
