@@ -10,6 +10,7 @@ import {
   catalogueMatcher,
   filterVariableCatalogue,
   variableCatalogue,
+  deleteVariable,
   updateVariable,
   type CatalogueProject,
   type VariableTarget,
@@ -324,6 +325,15 @@ function VariableRows({
 }) {
   const update = useRpc(updateVariable);
   const cache = useQueryClient();
+  const drop = useRpc(deleteVariable);
+  const remove = useCallback(
+    async (name: string) => {
+      await drop({ target, name });
+      for (const key of ["project-environment", "project-environment-catalogue"])
+        void cache.invalidateQueries({ queryKey: [key, hostId] });
+    },
+    [drop, target, cache, hostId],
+  );
   const save = useCallback(
     async (variable: Parameters<typeof update>[0]["variable"]) => {
       await update({ target, variable });
@@ -341,7 +351,13 @@ function VariableRows({
   );
   return variables.map((variable) => (
     <View key={JSON.stringify([target, variable.name, variable.proxyUrl])} style={row}>
-      <VariableCard save={save} {...variable} {...{ theme, hostId, target }} compact />
+      <VariableCard
+        remove={remove}
+        save={save}
+        {...variable}
+        {...{ theme, hostId, target }}
+        compact
+      />
     </View>
   ));
 }

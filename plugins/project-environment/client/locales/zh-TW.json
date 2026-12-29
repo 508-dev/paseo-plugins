@@ -4,7 +4,7 @@
   "hostUpdated": "已更新權限",
   "hostError": "儲存失敗。請檢查名稱並重新整理。",
   "promoteHost": "移至主機預設值",
-  "hostExists": "主機已有同名變數，無法移動。",
+  "hostExists": "這將取代所有繼承此預設值的工作區中的主機值和說明。",
   "promotionHint": "刪除原變數並分享給此主機目前和未來的所有工作區，包括無專案的工作區。保留覆寫和排除設定，不轉移核准。",
   "keepProtected": "受保護 · 僅允許指定請求",
   "askHost": "先詢問",
@@ -146,5 +146,9 @@
   "sourceMissing": "來源變數已無法使用。",
   "destinationFull": "目的地已達到變數數量上限。",
   "pasteVariables": "貼上變數",
-  "bulkSaved": "變數已儲存。已新增 {{added, number}} 項，已更新 {{updated, number}} 項。"
+  "bulkSaved": "變數已儲存。已新增 {{added, number}} 項，已更新 {{updated, number}} 項。",
+  "hostAccess": "代理存取權限",
+  "deleteVariable": "刪除變數",
+  "overwriteHost": "覆寫主機預設值並移動",
+  "replaceProtection": "現有的主機保護規則將被移除。"
 }

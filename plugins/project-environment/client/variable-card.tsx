@@ -121,6 +121,7 @@ export function VariableCard({
           askFirst={askFirst}
           compact={compact}
           onEdit={begin}
+          onDelete={editor.confirmRemove}
           requests={requests}
           proxyUrl={proxyUrl}
           proxyMethod={proxyMethod}
@@ -198,7 +199,16 @@ export function VariableCard({
       )}
       {state.mode === "confirm-remove" ? (
         <View style={styles.confirmation}>
-          <Text style={styles.description}>{t("confirmRemoveHint")}</Text>
+          <Text style={styles.description}>
+            {t(
+              target.kind === "host"
+                ? "hostDefaults"
+                : target.kind === "project"
+                  ? "projectDefaults"
+                  : "workspaceVariables",
+            )}{" "}
+            · {t(target.kind === "host" ? "removeHostHint" : "confirmRemoveHint")}
+          </Text>
           <View style={styles.actions}>
             <ActionButton
               label={t("cancel")}

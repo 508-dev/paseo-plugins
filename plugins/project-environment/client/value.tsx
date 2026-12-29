@@ -32,6 +32,7 @@ interface ValueControlsProps {
   children?: ReactNode;
   compact?: boolean;
   onEdit?(): void;
+  onDelete(): void;
 }
 export function ValueControls({
   target,
@@ -46,6 +47,7 @@ export function ValueControls({
   children,
   compact = false,
   onEdit,
+  onDelete,
 }: ValueControlsProps) {
   const { t } = useTranslation(messages);
   const toast = useToast();
@@ -59,6 +61,10 @@ export function ValueControls({
     toast.show(t("nameCopied", { name }), { variant: "success" });
   }, [name, t, toast]);
   const [action, setAction] = useState<VariableAction | null>(null);
+  const selectAction = useCallback(
+    (selected: VariableAction) => (selected === "delete" ? onDelete() : setAction(selected)),
+    [onDelete],
+  );
   const promote = useCallback(() => setAction("host"), []);
   const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
@@ -170,7 +176,7 @@ export function ValueControls({
             hostDefault={target.kind === "host"}
             theme={theme}
             protectedCredential={Boolean(proxyUrl)}
-            onSelect={setAction}
+            onSelect={selectAction}
           />
         )}
       </View>
@@ -223,7 +229,9 @@ export function ValueControls({
           hostId={hostId}
           theme={theme}
         >
-          <ActionButton theme={theme} onPress={promote} label={t("promoteHost")} />
+          {target.kind !== "host" && (
+            <ActionButton theme={theme} onPress={promote} label={t("promoteHost")} />
+          )}
           {children}
         </CopyDestination>
       )}

@@ -22,6 +22,7 @@ import {
   proxyStatus,
   listVariables,
   saveVariable,
+  deleteVariable,
   updateVariable,
   addVariables,
   removeVariable,
@@ -159,7 +160,7 @@ export default function contribute(server: PluginServerContext) {
     }
     return {};
   });
-  server.handle(promoteVariable, async ({ source, name, confirm }, { paseo }) => {
+  server.handle(promoteVariable, async ({ source, name, confirm, overwrite }, { paseo }) => {
     await start();
     const from = await resolveSource(paseo, source);
     return broker.store.promote(
@@ -185,7 +186,13 @@ export default function contribute(server: PluginServerContext) {
         return { projects: affected, conflicts, unavailable: unavailableDirectories };
       },
       confirm,
+      overwrite,
     );
+  });
+  server.handle(deleteVariable, async ({ target, name }, { paseo }) => {
+    await start();
+    await broker.store.remove(await resolveSource(paseo, target), name);
+    return {};
   });
   server.handle(updateVariable, async ({ target, variable }, { paseo }) => {
     await start();

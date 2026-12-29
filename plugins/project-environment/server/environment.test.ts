@@ -22,6 +22,7 @@ import { buildVariableCatalogue } from "./catalogue";
 import {
   saveVariable,
   promoteVariable,
+  deleteVariable,
   hostChange,
   listVariables,
   filterVariableCatalogue,
@@ -2050,6 +2051,18 @@ test("promotion rechecks source and conflicts, resets grants and preserves prote
   expect(conflict.exists).toBe(true);
   await expect(store.promote(scope, name, preview, conflict.revision)).rejects.toThrow();
   expect(await store.readValue(scope, name)).toBe(variable.value);
+  await store.updateExisting(hostScope, { ...variable, value: "other-change" });
+  await expect(store.promote(scope, name, preview, conflict.revision, true)).rejects.toThrow(
+    "Preview changed",
+  );
+  expect(await store.readValue(scope, name)).toBe(variable.value);
+  expect(await store.readValue(hostScope, name)).toBe("other-change");
+  const revised = await store.promote(scope, name, preview);
+  await store.promote(scope, name, preview, revised.revision, true);
+  expect(await store.read(scope)).toEqual([]);
+  expect(await store.read(hostScope)).toMatchObject([
+    { name, askFirst: true, value: variable.value },
+  ]);
   const protectedVar = {
     ...variable,
     name: "PROTECTED",
@@ -2159,4 +2172,17 @@ test("host RPC previews project conflicts and keeps metadata, approvals and valu
   });
   await rpc(hostChange, { action: "enable", workspaceId, name, enabled: false });
   expect((await rpc(listVariables, { workspaceId })).disabledHost).toEqual([name]);
+  await rpc(saveVariable, { workspaceId, scope: "workspace", variable });
+  await rpc(deleteVariable, { target: source, name });
+  const projectTarget = {
+    kind: "project",
+    scopeId: result.projects.find((p) => p.name === "App")!.scopeId,
+  };
+  expect((await rpc(listVariables, { workspaceId })).workspaceVariables).toEqual([]);
+  await rpc(deleteVariable, { target: projectTarget, name });
+  const after = await rpc(listVariables, { workspaceId });
+  expect(after.variables).toEqual([]);
+  expect(after.hostVariables).toEqual(result.hostVariables);
+  await rpc(deleteVariable, { target: { kind: "host" }, name });
+  expect((await rpc(variableCatalogue, {})).hostVariables).toEqual([]);
 });

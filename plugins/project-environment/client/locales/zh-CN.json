@@ -4,7 +4,7 @@
   "hostUpdated": "已更新权限",
   "hostError": "保存失败。请检查名称并刷新。",
   "promoteHost": "移至主机默认值",
-  "hostExists": "主机已有同名变量，无法移动。",
+  "hostExists": "这会替换所有继承此默认值的工作区中的主机值和描述。",
   "promotionHint": "删除原变量并共享给此主机当前和未来的所有工作区，包括无项目的工作区。保留覆盖和排除设置，不转移批准。",
   "keepProtected": "受保护 · 仅允许指定请求",
   "askHost": "先询问",
@@ -146,5 +146,9 @@
   "sourceMissing": "源变量已不可用。",
   "destinationFull": "目标已达到变量数量上限。",
   "pasteVariables": "粘贴变量",
-  "bulkSaved": "变量已保存。已添加 {{added, number}} 项，已更新 {{updated, number}} 项。"
+  "bulkSaved": "变量已保存。已添加 {{added, number}} 项，已更新 {{updated, number}} 项。",
+  "hostAccess": "代理访问权限",
+  "deleteVariable": "删除变量",
+  "overwriteHost": "覆盖主机默认值并移动",
+  "replaceProtection": "现有的主机保护规则将被移除。"
 }

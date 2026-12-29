@@ -185,11 +185,13 @@ export function HostAction({
   const { busy, failed, submit } = useSave(hostId, close);
   const change = useRpc(hostChange);
   const promote = useRpc(promoteVariable);
-  const [remove, setRemove] = useState(false);
+
   const source = target.kind === "host" ? null : target;
   const preview = useQuery({
     queryKey: ["host-preview", hostId, target, name],
     enabled: !!source,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
     gcTime: 0,
     queryFn: () => promote({ source: source!, name }),
@@ -202,18 +204,15 @@ export function HostAction({
     [busy, close],
   );
   const move = useCallback(() => {
-    if (source && info) void submit(() => promote({ source, name, confirm: info.revision }));
+    if (source && info)
+      void submit(() => promote({ source, name, confirm: info.revision, overwrite: info.exists }));
   }, [source, info, promote, submit, name]);
   const toggle = useCallback(
     () => void submit(() => change({ action: "access", name, askFirst: !askFirst })),
     [submit, change, name, askFirst],
   );
-  const deleteHost = useCallback(() => {
-    if (!remove) setRemove(true);
-    else void submit(() => change({ action: "remove", name }));
-  }, [remove, submit, change, name]);
   return (
-    <Modal open title={t(source ? "promoteHost" : "hostDefaults")} onOpenChange={dismiss}>
+    <Modal open title={t(source ? "promoteHost" : "hostAccess")} onOpenChange={dismiss}>
       <Modal.Content>
         <View style={styles.group}>
           <Text style={styles.heading}>{name}</Text>
@@ -222,10 +221,12 @@ export function HostAction({
               <Text style={styles.error}>{t("hostError")}</Text>
             ) : !info ? (
               <Text style={styles.detail}>{t("loading")}</Text>
-            ) : info.exists ? (
-              <Text style={styles.error}>{t("hostExists")}</Text>
             ) : (
               <>
+                {info.exists && <Text style={styles.error}>{t("hostExists")}</Text>}
+                {info.replacingProtected && (
+                  <Text style={styles.error}>{t("replaceProtection")}</Text>
+                )}
                 <Text style={styles.detail}>{t("promotionHint")}</Text>
                 <Text style={styles.heading}>
                   {t(info.protected ? "keepProtected" : "askHost")}
@@ -245,16 +246,16 @@ export function HostAction({
                 )}
                 <ActionButton
                   theme={theme}
-                  label={t("promoteHost")}
+                  label={t(info.exists ? "overwriteHost" : "promoteHost")}
                   onPress={move}
-                  variant="primary"
+                  variant={info.exists ? "destructive" : "primary"}
                   disabled={busy || preview.isFetching || failed}
                 />
               </>
             )
           ) : (
             <>
-              {!protectedValue && !remove && (
+              {!protectedValue && (
                 <>
                   <Text style={styles.detail}>{t("automaticWarning")}</Text>
                   <ActionButton
@@ -265,14 +266,6 @@ export function HostAction({
                   />
                 </>
               )}
-              {remove && <Text style={styles.detail}>{t("removeHostHint")}</Text>}
-              <ActionButton
-                theme={theme}
-                label={t(remove ? "confirmRemove" : "remove")}
-                variant={remove ? "destructive" : "outline"}
-                onPress={deleteHost}
-                disabled={busy}
-              />
             </>
           )}
           {failed && <Text style={styles.error}>{t("hostError")}</Text>}

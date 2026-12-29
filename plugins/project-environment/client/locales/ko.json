@@ -4,7 +4,7 @@
   "hostUpdated": "접근 설정 저장됨",
   "hostError": "이름을 확인하고 새로 고친 후 다시 시도하세요.",
   "promoteHost": "호스트 기본값으로 이동",
-  "hostExists": "같은 이름이 있어 이동할 수 없습니다.",
+  "hostExists": "상속하는 모든 작업 공간에서 기존 호스트 값과 설명이 바뀝니다.",
   "promotionHint": "원본을 삭제하고 프로젝트 없는 곳을 포함해 현재 및 향후 모든 워크스페이스에 공유합니다. 재정의와 제외는 유지되며 승인은 이전되지 않습니다.",
   "keepProtected": "보호됨 · 허용 요청만",
   "askHost": "먼저 묻기",
@@ -146,5 +146,9 @@
   "sourceMissing": "원본 변수를 더 이상 사용할 수 없습니다.",
   "destinationFull": "복사 대상의 변수 개수가 한도에 도달했습니다.",
   "pasteVariables": "변수 붙여넣기",
-  "bulkSaved": "변수를 저장했습니다. {{added, number}}개 추가, {{updated, number}}개 수정."
+  "bulkSaved": "변수를 저장했습니다. {{added, number}}개 추가, {{updated, number}}개 수정.",
+  "hostAccess": "에이전트 접근",
+  "deleteVariable": "변수 삭제",
+  "overwriteHost": "호스트 기본값 덮어쓰기 및 이동",
+  "replaceProtection": "기존 호스트 보호 규칙이 삭제됩니다."
 }

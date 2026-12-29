@@ -180,15 +180,26 @@ export const hostChange = defineRpc({
 });
 export const promoteVariable = defineRpc({
   name: "environment.promote",
-  input: z.object({ source: promotionSource, name: variableName, confirm: z.string().optional() }),
+  input: z.object({
+    source: promotionSource,
+    name: variableName,
+    confirm: z.string().min(1).optional(),
+    overwrite: z.boolean().optional(),
+  }),
   output: z.object({
     revision: z.string(),
     exists: z.boolean(),
+    replacingProtected: z.boolean(),
     protected: z.boolean(),
     projects: z.array(z.string()),
     conflicts: z.array(z.string()),
     unavailable: z.number(),
   }),
+});
+export const deleteVariable = defineRpc({
+  name: "environment.delete",
+  input: z.object({ target: variableTarget, name: variableName }).strict(),
+  output: z.object({}),
 });
 export const updateVariable = defineRpc({
   name: "environment.update",

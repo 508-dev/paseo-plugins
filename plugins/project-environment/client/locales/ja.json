@@ -4,7 +4,7 @@
   "hostUpdated": "設定を更新しました",
   "hostError": "保存できません。名前を確認して再読み込みしてください。",
   "promoteHost": "ホストの既定値に移動",
-  "hostExists": "同名の既定値があります。移動しません。",
+  "hostExists": "このホストの既定値と説明が、継承するすべてのワークスペースで置き換わります。",
   "promotionHint": "元の変数を削除し、プロジェクトなしを含む現在と今後の全ワークスペースで共有します。上書きと除外は維持し、承認は引き継ぎません。",
   "keepProtected": "保護済み・許可済みリクエストのみ",
   "askHost": "事前に確認",
@@ -146,5 +146,9 @@
   "sourceMissing": "コピー元の変数はもう利用できません。",
   "destinationFull": "コピー先の変数が上限に達しました。",
   "pasteVariables": "変数を貼り付け",
-  "bulkSaved": "変数を保存しました。追加 {{added, number}} 件、更新 {{updated, number}} 件。"
+  "bulkSaved": "変数を保存しました。追加 {{added, number}} 件、更新 {{updated, number}} 件。",
+  "hostAccess": "エージェントのアクセス",
+  "deleteVariable": "変数を削除",
+  "overwriteHost": "既定値を上書きして移動",
+  "replaceProtection": "ホストの既存の保護ルールは削除されます。"
 }

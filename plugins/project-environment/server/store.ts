@@ -312,25 +312,27 @@ export class EnvironmentStore {
     name: string,
     impact: () => Promise<{ projects: string[]; conflicts: string[]; unavailable: number }>,
     confirm?: string,
+    overwrite = false,
   ) {
     return this.enqueue(async () => {
       const entries = await this.read(source);
       const variable = entries.find((v) => v.name === name);
       if (!variable || source.id === hostScope.id) throw new Error("Source unavailable");
       const host = await this.read(hostScope);
-      const exists = host.some((v) => v.name === name);
+      const destination = host.find((v) => v.name === name);
+      const exists = !!destination;
       const preview = await impact();
       const revision = createHmac("sha256", this.previewKey)
-        .update(JSON.stringify([source, variable, preview, exists]))
+        .update(JSON.stringify([source, variable, preview, destination]))
         .digest("hex");
       if (confirm) {
-        if (confirm !== revision || exists || host.length >= 256)
+        if (confirm !== revision || overwrite !== exists || (!exists && host.length >= 256))
           throw new Error("Preview changed");
         const { directory } = z
           .object({ directory: z.string().optional() })
           .parse(await readJson(await this.file(source)));
         await this.write(hostScope, [
-          ...host,
+          ...host.filter((v) => v !== destination),
           { ...variable, askFirst: true, accessId: undefined },
         ]);
         try {
@@ -343,7 +345,13 @@ export class EnvironmentStore {
           throw error;
         }
       }
-      return { revision, exists, ...preview, protected: Boolean(variable.proxyUrl) };
+      return {
+        revision,
+        exists,
+        replacingProtected: !!destination?.proxyUrl,
+        ...preview,
+        protected: Boolean(variable.proxyUrl),
+      };
     });
   }
 
@@ -528,8 +536,18 @@ export class EnvironmentStore {
     });
   }
 
-  async remove(scope: StorageScope, name: string): Promise<void> {
-    return this.change(scope, (variables) => variables.filter((entry) => entry.name !== name));
+  async remove(scope: StorageKey, name: string): Promise<void> {
+    return this.enqueue(async () => {
+      const entries = await this.read(scope);
+      if (!entries.some((v) => v.name === name)) throw new Error("Variable no longer exists");
+      const { directory } = z
+        .object({ directory: z.string().optional() })
+        .parse(await readJson(await this.file(scope)));
+      await this.write(
+        { ...scope, cwd: directory },
+        entries.filter((v) => v.name !== name),
+      );
+    });
   }
 
   async copy(

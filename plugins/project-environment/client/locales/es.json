@@ -4,7 +4,7 @@
   "hostUpdated": "Acceso actualizado",
   "hostError": "No se pudo guardar. Comprueba el nombre y actualiza.",
   "promoteHost": "Mover al host",
-  "hostExists": "El nombre ya existe en el host. No se moverá.",
+  "hostExists": "Se sustituirán el valor y la descripción en todos los espacios que los heredan.",
   "promotionHint": "Elimina el original y lo comparte con todos los espacios presentes y futuros, incluso sin proyecto. Se conservan reemplazos y exclusiones. Los permisos no se transfieren.",
   "keepProtected": "Protegida · solo solicitudes permitidas",
   "askHost": "Preguntar primero",
@@ -150,5 +150,9 @@
   "sourceMissing": "La variable de origen ya no está disponible.",
   "destinationFull": "El destino alcanzó el límite de variables.",
   "pasteVariables": "Pegar variables",
-  "bulkSaved": "Variables guardadas. Añadidas: {{added, number}}. Actualizadas: {{updated, number}}."
+  "bulkSaved": "Variables guardadas. Añadidas: {{added, number}}. Actualizadas: {{updated, number}}.",
+  "hostAccess": "Acceso de agentes",
+  "deleteVariable": "Eliminar variable",
+  "overwriteHost": "Sobrescribir y mover",
+  "replaceProtection": "Se eliminarán las reglas de protección actuales del host."
 }

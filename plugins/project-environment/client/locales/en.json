@@ -4,7 +4,7 @@
   "hostUpdated": "Host access updated",
   "hostError": "Could not save. Check the name and refresh before retrying.",
   "promoteHost": "Move to host defaults",
-  "hostExists": "This name already exists in host defaults. Nothing will be moved.",
+  "hostExists": "This replaces the existing host value and description for every inheriting workspace.",
   "promotionHint": "Removes the original and shares this variable with current and future workspaces on this host, including those without projects. Project overrides still win, even in the original workspace. Exclusions remain. Workspace approvals do not transfer.",
   "keepProtected": "Protected · allowed requests only",
   "askHost": "Ask first",
@@ -148,5 +148,9 @@
   "sourceMissing": "The source variable is no longer available.",
   "destinationFull": "The destination has reached its variable limit.",
   "pasteVariables": "Paste variables",
-  "bulkSaved": "Variables saved. {{added, number}} added, {{updated, number}} updated."
+  "bulkSaved": "Variables saved. {{added, number}} added, {{updated, number}} updated.",
+  "hostAccess": "Agent access",
+  "deleteVariable": "Delete variable",
+  "overwriteHost": "Overwrite host default and move",
+  "replaceProtection": "The existing host protection rules will be removed."
 }
