@@ -1,5 +1,5 @@
 import { randomBytes, scrypt } from "node:crypto";
-import { access, readFile, constants } from "node:fs/promises";
+import { access, readFile, constants, lstat, realpath } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import type { Provider } from "../shared/security";
@@ -21,7 +21,38 @@ export interface SecretProvider {
   readonly id: string;
   resolve(reference: string, signal: AbortSignal): Promise<string>;
 }
-const macHelper = "/usr/local/libexec/paseo-environment-key";
+// Restrict the optional per-user executable to a fixed private directory.
+export async function userHelper(home: string, uid: number) {
+  if (!path.isAbsolute(home)) throw new Error("Invalid home");
+  const dir = path.join(home, ".paseo-environment-keychain");
+  const file = path.join(dir, "paseo-environment-key");
+  const [folder, binary] = await Promise.all([lstat(dir), lstat(file)]);
+  if (
+    !folder.isDirectory() ||
+    !binary.isFile() ||
+    folder.uid !== uid ||
+    binary.uid !== uid ||
+    (folder.mode & 0o7777) !== 0o700 ||
+    (binary.mode & 0o7777) !== 0o700 ||
+    (await realpath(file)) !== file
+  )
+    throw new Error("Unsafe Keychain helper");
+  return file;
+}
+async function macHelper() {
+  if (process.platform !== "darwin" || !process.env.HOME || !process.getuid)
+    throw new Error("Keychain unavailable");
+  const system = "/usr/local/libexec/paseo-environment-key";
+  const binary = await lstat(system).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!binary) return userHelper(process.env.HOME, process.getuid());
+  if (!binary.isFile() || binary.uid !== 0 || (binary.mode & 0o6022) !== 0)
+    throw new Error("Unsafe system helper");
+  await access(system, constants.X_OK);
+  return system;
+}
 const secretTool = "/usr/bin/secret-tool";
 const creds = "/usr/bin/systemd-creds";
 const credential = "paseo-environment";
@@ -73,7 +104,7 @@ export class HostKeys implements KeyProvider {
         () => true,
         () => false,
       );
-    if (process.platform === "darwin" && (await can(macHelper, constants.X_OK)))
+    if (process.platform === "darwin" && (await macHelper().catch(() => null)))
       result.push("keychain");
     if (process.platform === "linux") {
       const file = this.credentialPath();
@@ -128,14 +159,14 @@ export class HostKeys implements KeyProvider {
     const attributes = ["application", "project-environment", "installation", id];
     if (create) {
       const value = randomBytes(32).toString("hex");
-      if (kind === "keychain") await run(macHelper, ["create", id], value);
+      if (kind === "keychain") await run(await macHelper(), ["create", id], value);
       else
         await run(secretTool, ["store", "--label=Paseo Project Environment", ...attributes], value);
       return parseKey(value);
     }
     return parseKey(
       kind === "keychain"
-        ? await run(macHelper, ["read", id])
+        ? await run(await macHelper(), ["read", id])
         : await run(secretTool, ["lookup", ...attributes]),
     );
   }

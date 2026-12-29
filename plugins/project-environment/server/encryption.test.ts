@@ -2,13 +2,24 @@ import contribute from "../index.server";
 import { storageChange, storageStatus } from "../shared/security";
 import { requestNotices } from "./notifications";
 import { afterEach, expect, test, vi } from "vitest";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile, realpath } from "node:fs/promises";
+import {
+  mkdir,
+  chmod,
+  symlink,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+  realpath,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { directoryId } from "./store";
 import { EncryptedDocuments } from "./encryption";
-import { HostKeys, type KeyProvider } from "./key-provider";
+import { HostKeys, userHelper, type KeyProvider } from "./key-provider";
 import { EnvironmentBroker } from "./broker";
 import { EnvironmentStore, hostScope, projectScope, workspaceScope } from "./store";
 import { SavedVariableEditor } from "../client/saved-variable-editor";
@@ -116,6 +127,25 @@ test("scope binding, fresh nonces, tampering and missing header fail closed", as
   await expect(docs.read(file)).rejects.toThrow("authenticate");
   await rm(path.join(dir, "security.json"));
   await expect(open()).rejects.toThrow("Missing storage header");
+});
+test("user Keychain helper rejects foreign owners, loose permissions and links", async () => {
+  if (!process.getuid) return;
+  const home = await root(),
+    uid = process.getuid();
+  const dir = path.join(home, ".paseo-environment-keychain"),
+    file = path.join(dir, "paseo-environment-key");
+  await mkdir(dir, { mode: 0o700 });
+  await writeFile(file, "test", { mode: 0o700 });
+  expect(await userHelper(home, uid)).toBe(file);
+  await expect(userHelper(home, uid + 1)).rejects.toThrow();
+  await chmod(dir, 0o755);
+  await expect(userHelper(home, uid)).rejects.toThrow();
+  await chmod(dir, 0o700);
+  await chmod(file, 0o777);
+  await expect(userHelper(home, uid)).rejects.toThrow();
+  await rm(file);
+  await symlink("/bin/sh", file);
+  await expect(userHelper(home, uid)).rejects.toThrow();
 });
 test("sealed host keys survive restart and fail closed when the credential changes", async () => {
   const dir = await root();
