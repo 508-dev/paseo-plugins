@@ -16,24 +16,23 @@ import { ActionButton } from "./action-button";
 
 type Theme = PluginScreenProps["theme"];
 export const HostNavigation = createContext<PluginScreenProps["navigation"]>(undefined);
-export function useHostFilter(id: string, label?: string, allowAll = false) {
+export function useDestinationHost(id: string) {
   const { t } = useTranslation(messages);
   const hosts = useHosts();
   const [selection, select] = useState(id);
   const others = useMemo(() => hosts.filter((h) => h.serverId !== id), [hosts, id]);
   const options = useMemo(
     () => [
-      ...(allowAll ? [{ label: t("allHosts"), value: "*" }] : []),
       {
-        label: label ?? hosts.find((h) => h.serverId === id)?.label ?? t("currentHost"),
+        label: hosts.find((h) => h.serverId === id)?.label ?? t("currentHost"),
         value: id,
       },
       ...others.map((h) => ({ label: h.label, value: h.serverId })),
     ],
-    [allowAll, t, hosts, others, id, label],
+    [t, hosts, others, id],
   );
   const selected = options.some((o) => o.value === selection) ? selection : id;
-  const remote = others.filter((h) => selected === "*" || selected === h.serverId);
+  const remote = others.find((h) => selected === h.serverId);
   const selector = others.length ? (
     <SettingsSelect
       label={t("hostFilter")}
@@ -42,7 +41,7 @@ export function useHostFilter(id: string, label?: string, allowAll = false) {
       onValueChange={select}
     />
   ) : null;
-  return { selector, remote, local: selected === id || selected === "*", select };
+  return { selector, remote, select };
 }
 
 type Entry = Awaited<ReturnType<typeof hostWorkspaces>>[number];

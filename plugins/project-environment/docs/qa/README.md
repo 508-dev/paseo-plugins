@@ -25,7 +25,8 @@ The [endpoint setup](ironproxy-protect.png) and [request review](ironproxy-reque
 
 ## Connected hosts
 
-The React Native Web preview uses synthetic data and mocked Paseo controls, navigation, clipboard and host APIs. It checks multi-field search, offline state, opening a remote workspace, changing a copy destination without reading the value, and confirming a single clipboard handoff. It does not perform a remote write.
+The React Native Web preview uses synthetic data and mocked Paseo controls, navigation, clipboard and host APIs. It checks multi-field search, a single host indicator, copying ordinary and protected names without reading values, changing a copy destination without reading the value, and confirming a single clipboard handoff. It does not perform a remote write.
 
-- [All hosts search](host-search.png)
+- [Current host search](host-search.png)
+- [Compact name copy](host-compact.png)
 - [Compact copy confirmation](host-copy.png)

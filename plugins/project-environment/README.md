@@ -107,7 +107,7 @@ Blank lines and lines beginning with `#` are skipped. Everything after the first
 
 ## Find variables across projects
 
-Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Combine words from the current host label, project, workspace, variable name and description. For example, `508 staging token` finds token matches in a Staging workspace under a 508 project. Select **All hosts** or a connected host to browse remote projects and workspaces by name. Open a remote workspace and choose Project environment to search its variables. Remote variable metadata is not fetched by the directory. Values are excluded from the search response and are never used for matching.
+Open **Environment variables** from the sidebar, or choose **Search environment variables** in the Command Center. Combine words from the current host label, project, workspace, variable name and description. For example, `508 staging token` finds token matches in a Staging workspace under a 508 project. Use Paseo’s host selector to switch catalogues. The host name above the search field identifies the source of the displayed variables. Values are excluded from the search response and are never used for matching.
 
 Results show project defaults and variables saved in individual active workspaces. Choose **Open variables** beside a workspace to manage both scopes. Project defaults remain listed when there is no active workspace. Older entries whose project cannot be identified appear under **Unidentified project**. Use **Refresh** to reload the list after changes elsewhere.
 
@@ -115,7 +115,7 @@ Results show project defaults and variables saved in individual active workspace
 
 ## Reveal or copy a value
 
-Tap the eye next to the variable name to reveal the value or the clipboard to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
+Tap the overlapping rectangles beside a variable to copy its name, including for protected credentials. This never reads the value. Use the eye to reveal a value or the clipboard on the right to copy it. These actions fetch only the selected value when clicked. Values do not enter the searchable catalogue or query cache. Revealed values hide after 30 seconds, when the app becomes inactive, or when the view closes. Copy shows a confirmation after the clipboard write succeeds.
 
 In a workspace’s Environment panel, the host name under the title opens **Other hosts** when other hosts are configured and navigation is available. It lists workspaces whose reported Git remote matches the current repository. Open a workspace to check its variables. Offline hosts and workspaces without Git remote information cannot provide matches.
 

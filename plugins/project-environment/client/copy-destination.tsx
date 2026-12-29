@@ -1,4 +1,4 @@
-import { HostNavigation, useHostFilter } from "./host-directory";
+import { HostNavigation, useDestinationHost } from "./host-directory";
 import { RemoteCopy } from "./remote-copy";
 import { type ReactNode, useContext, useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -50,8 +50,8 @@ export function CopyDestination({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(compact);
   const navigation = useContext(HostNavigation);
-  const { selector, remote, select } = useHostFilter(hostId);
-  const other = navigation && !protectedValue ? remote[0] : undefined;
+  const { selector, remote, select } = useDestinationHost(hostId);
+  const other = navigation && !protectedValue ? remote : undefined;
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Destination["target"]["kind"]>("project");
   const [destination, setDestination] = useState<Destination | null>(null);

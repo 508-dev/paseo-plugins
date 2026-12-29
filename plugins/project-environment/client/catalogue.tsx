@@ -1,8 +1,8 @@
-import { HostNavigation, HostDirectory, useHostFilter } from "./host-directory";
+import { HostNavigation } from "./host-directory";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useTranslation, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
+import { useHosts, useTranslation, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -354,13 +354,10 @@ export function VariableCatalogueScreen({
   onSearchChange,
 }: CatalogueScreenProps) {
   const { t } = useTranslation(messages);
-  const hosts = useHostFilter(host.id, host.label, true);
-  const showLocal = !!params.project || hosts.local;
-  const remote = params.project ? [] : hosts.remote;
+  const otherHosts = useHosts().some((other) => other.serverId !== host.id);
   const read = useRpc(variableCatalogue);
   const catalogue = useQuery({
     queryKey: ["project-environment-catalogue", host.id],
-    enabled: showLocal,
     queryFn: () => read({}),
   });
   const [query, setQuery] = useState(initialSearch);
@@ -432,8 +429,11 @@ export function VariableCatalogueScreen({
           <Text style={styles.title}>
             {projectId ? all.find((p) => p.scopeId === projectId)?.name : t("variables")}
           </Text>
-          {!projectId && hosts.selector}
-          {remote.length > 0 && <Text style={styles.detail}>{t("remoteDirectory")}</Text>}
+          <View style={workspaceHeading}>
+            <Icon name="Server" size={15} color={theme.colors.foregroundMuted} />
+            <Text style={styles.detail}>{host.label}</Text>
+          </View>
+          {otherHosts && <Text style={styles.detail}>{t("switchHostHint")}</Text>}
         </View>
 
         <Field
@@ -443,54 +443,46 @@ export function VariableCatalogueScreen({
           onChangeText={changeQuery}
           theme={theme}
         />
-        {showLocal && (
-          <>
-            {remote.length > 0 && <Text style={styles.title}>{host.label}</Text>}
-            <ProxyStatus theme={theme} hostId={host.id} />
-            <View style={styles.toolbar}>
-              <Text style={styles.detail}>
-                {t("catalogueCount", {
-                  variables: t("variableCount", { count }),
-                  projects: t("projectCount", { count: projects.length }),
-                })}
-              </Text>
-              <ActionButton
-                label={catalogue.isFetching ? t("refreshing") : t("refresh")}
-                disabled={catalogue.isFetching}
-                onPress={refresh}
-                theme={theme}
-              />
-            </View>
-            {catalogue.isPending ? <Text style={styles.detail}>{t("loadingSaved")}</Text> : null}
-            {catalogue.isError ? (
-              <Text accessibilityRole="alert" style={styles.detail}>
-                {t("catalogueError")}
-              </Text>
-            ) : null}
-            {catalogue.isSuccess && !projects.length ? (
-              <Text style={styles.detail}>{emptyText}</Text>
-            ) : null}
-            {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
-              <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
-            ) : null}
-            {projects.map((project) => (
-              <ProjectResults
-                key={project.scopeId}
-                project={project}
-                compact={layout.compact}
-                searching={query.trim().length > 0}
-                hostId={host.id}
-                theme={theme}
-                openProject={projectId ? undefined : openProject}
-                openEditor={openEditor}
-              />
-            ))}
-            <Text style={styles.detail}>{t("cataloguePrivacy")}</Text>
-          </>
-        )}
-        {remote.map((other) => (
-          <HostDirectory key={other.serverId} host={other} query={query} theme={theme} />
+        <ProxyStatus theme={theme} hostId={host.id} />
+        <View style={styles.toolbar}>
+          <Text style={styles.detail}>
+            {t("catalogueCount", {
+              variables: t("variableCount", { count }),
+              projects: t("projectCount", { count: projects.length }),
+            })}
+          </Text>
+          <ActionButton
+            label={catalogue.isFetching ? t("refreshing") : t("refresh")}
+            disabled={catalogue.isFetching}
+            onPress={refresh}
+            theme={theme}
+          />
+        </View>
+        {catalogue.isPending ? <Text style={styles.detail}>{t("loadingSaved")}</Text> : null}
+        {catalogue.isError ? (
+          <Text accessibilityRole="alert" style={styles.detail}>
+            {t("catalogueError")}
+          </Text>
+        ) : null}
+        {catalogue.isSuccess && !projects.length ? (
+          <Text style={styles.detail}>{emptyText}</Text>
+        ) : null}
+        {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
+          <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
+        ) : null}
+        {projects.map((project) => (
+          <ProjectResults
+            key={project.scopeId}
+            project={project}
+            compact={layout.compact}
+            searching={query.trim().length > 0}
+            hostId={host.id}
+            theme={theme}
+            openProject={projectId ? undefined : openProject}
+            openEditor={openEditor}
+          />
         ))}
+        <Text style={styles.detail}>{t("cataloguePrivacy")}</Text>
       </ScrollView>
     </HostNavigation.Provider>
   );
