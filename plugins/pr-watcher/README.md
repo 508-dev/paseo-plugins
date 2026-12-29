@@ -37,7 +37,7 @@ The plugin writes an atomic JSON state file at `$PASEO_HOME/plugins/pr-watcher-s
 
 Paseo's `agent.send()` acknowledges daemon acceptance, not completion of the agent turn. The plugin records a pending send before calling it. If the call fails or the plugin restarts mid-send, it marks delivery **uncertain** and does not replay automatically. Check the agent chat, then select **Mark handled** or **Retry (may duplicate)** in the watch list.
 
-The plugin's background poller gets its Paseo SDK session when an app connects or a plugin action runs. After a daemon restart with no app client connected, polling resumes on the next client connection. A future core SDK change could provide an always-available plugin session and remove this limitation.
+On daemons with a plugin service client, PR Watcher uses it for the background poller and authenticated local Action Inbox bridge. Saved watches can resume polling after a daemon restart without waiting for the app. On older daemons, connect a client to initialize the session. Explicit delivery retries use the requesting client.
 
 ## Development
 

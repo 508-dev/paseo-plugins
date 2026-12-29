@@ -133,7 +133,7 @@ export class Watcher {
     });
   }
 
-  resolveUncertain(id: string, action: "mark_sent" | "retry"): Promise<void> {
+  resolveUncertain(id: string, action: "mark_sent" | "retry", caller = this.paseo): Promise<void> {
     return this.serial(async () => {
       const watch = this.store.get(id);
       if (!watch || watch.status !== "uncertain" || !watch.pending)
@@ -143,8 +143,8 @@ export class Watcher {
         await this.store.save();
         return;
       }
-      if (!this.paseo) throw new Error("Connect a Paseo client before retrying.");
-      await this.sendPending(watch);
+      if (!caller) throw new Error("Connect a Paseo client before retrying.");
+      await this.sendPending(watch, caller);
     });
   }
 
@@ -234,13 +234,13 @@ export class Watcher {
     await this.sendPending(watch);
   }
 
-  private async sendPending(watch: WatchRecord): Promise<void> {
-    if (!watch.pending || !this.paseo) return;
+  private async sendPending(watch: WatchRecord, paseo = this.paseo): Promise<void> {
+    if (!watch.pending || !paseo) return;
     watch.pending.status = "sending";
     await this.store.save();
     try {
       // send() only confirms daemon acceptance. Never replay automatically after an ambiguous failure.
-      await this.paseo.agents.ref(watch.agentId).send(watch.pending.prompt);
+      await paseo.agents.ref(watch.agentId).send(watch.pending.prompt);
       this.finishSend(watch);
     } catch {
       watch.status = "uncertain";
