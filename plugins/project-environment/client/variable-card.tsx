@@ -139,6 +139,10 @@ export function VariableCard({
           onOpenChange={dismiss}
         >
           <Modal.Content>
+            <Text style={styles.description}>
+              {t("hostAccess")} ·{" "}
+              {t(proxyUrl ? "keepProtected" : askFirst ? "askHost" : "hostAutomatic")}
+            </Text>
             {state.status === "loading" ? (
               <Text style={styles.description}>{t("loading")}</Text>
             ) : unavailable ? (

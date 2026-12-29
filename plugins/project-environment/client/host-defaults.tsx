@@ -397,18 +397,19 @@ export function InheritedHost({
     <View style={styles.box}>
       <Text style={styles.heading}>{name}</Text>
       <Text style={styles.detail}>
-        {t("hostDefaults")} ·{" "}
-        {t(
-          disabled
-            ? "disabledHost"
-            : variable.proxyUrl
-              ? "keepProtected"
-              : allowed
-                ? "allowedHere"
-                : variable.askFirst
-                  ? "askHost"
-                  : "nonSensitive",
-        )}
+        {t("hostDefaults")}
+        {disabled || variable.proxyUrl || allowed || !variable.askFirst
+          ? " · " +
+            t(
+              disabled
+                ? "disabledHost"
+                : variable.proxyUrl
+                  ? "keepProtected"
+                  : allowed
+                    ? "allowedHere"
+                    : "hostAutomatic",
+            )
+          : ""}
       </Text>
       {!!variable.description && <Text style={styles.detail}>{variable.description}</Text>}
       <View style={styles.row}>

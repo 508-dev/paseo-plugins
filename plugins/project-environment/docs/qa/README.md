@@ -38,6 +38,7 @@ The synthetic React Native Web preview exercises adding a host default, disablin
 - [Catalogue entry](host-catalogue.png)
 - [Dedicated host view](host-defaults.png)
 - [Host actions](host-menu.png)
+- [Agent access in Edit](host-edit.png)
 - [Overwrite preview](host-overwrite.png)
 - [Inherited workspace controls](host-inherited.png)
 - [Move preview with conflicting scopes](host-promotion.png)
