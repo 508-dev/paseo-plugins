@@ -94,7 +94,6 @@ export function cardsForAgent(
     branch?: string | null;
     workspaceName?: string | null;
   },
-  includeReports = false,
 ): InboxCard[] {
   if (agent.archivedAt || agent.background) return [];
   const base = {
@@ -113,7 +112,7 @@ export function cardsForAgent(
     activeTurnId: agent.activeTurn?.turnId,
     error: agent.lastError ?? null,
   };
-  const extra = includeReports ? reportCards(agent, base, Date.now()) : [];
+  const extra = reportCards(agent, base, Date.now());
   if (agent.pendingPermissions.length > 0) {
     return [
       ...extra,
@@ -136,12 +135,13 @@ export function cardsForAgent(
       },
     ];
   }
-  if (extra.length) return extra;
   if (agent.attentionReason === "error" || agent.status === "error") {
     return [
+      ...extra,
       { ...base, key: `${location.hostId}:${agent.id}:failed`, kind: "failed", permission: null },
     ];
   }
+  if (extra.length) return extra;
   if (agent.requiresAttention && agent.attentionReason === "finished") {
     return [
       { ...base, key: `${location.hostId}:${agent.id}:review`, kind: "review", permission: null },

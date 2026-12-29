@@ -44,18 +44,14 @@ async function loadHost(host: PluginHostSummary) {
         running: agent.status === "running",
       });
       cards.push(
-        ...cardsForAgent(
-          entry.agent,
-          {
-            hostId: host.serverId,
-            hostLabel: host.label,
-            projectName: entry.project.projectName,
-            projectKey: entry.project.projectKey,
-            workspaceName: entry.project.workspaceName,
-            branch: entry.project.checkout?.currentBranch,
-          },
-          true,
-        ),
+        ...cardsForAgent(entry.agent, {
+          hostId: host.serverId,
+          hostLabel: host.label,
+          projectName: entry.project.projectName,
+          projectKey: entry.project.projectKey,
+          workspaceName: entry.project.workspaceName,
+          branch: entry.project.checkout?.currentBranch,
+        }),
       );
     }
     cursor = result.pageInfo.nextCursor ?? undefined;

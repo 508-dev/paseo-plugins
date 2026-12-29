@@ -144,3 +144,42 @@ test("discovery describes the same strict, paged inbox projection that the read 
   expect(() => queryRead.input.parse({ ...request, id: "pullRequestAction" })).toThrow();
   expect(() => queryRead.input.parse({ ...request, input: { action: "approve" } })).toThrow();
 });
+
+test("returns reported questions and overdue work without exposing private options", async () => {
+  const at = new Date(Date.now() - 3600000).toISOString();
+  const fixture = context([
+    agent("ask", {
+      metadata: {
+        actionInboxDecisionV1: {
+          at,
+          revision: "44896fbc-ce79-42c8-bc13-7674ea997388",
+          question: "Choose preview?",
+          options: ["private-option", "staging"],
+          unblocks: "Signoff",
+        },
+      },
+    }),
+    agent("deploy", {
+      metadata: {
+        actionInboxOutcomeV1: {
+          at,
+          stage: "awaitingDeploy",
+          detail: "Waiting for deploy password=private-value",
+        },
+      },
+    }),
+  ]);
+  const feed = actionFeed.output.parse(await readActionFeed({ workspaceId, limit: 10 }, fixture));
+  expect(feed.items[0]).toMatchObject({
+    agentId: "ask",
+    kind: "question",
+    state: "pending",
+    reason: "Choose preview?",
+    requestId: null,
+  });
+  expect(feed.items.find((item) => item.agentId === "deploy")).toMatchObject({
+    kind: "failed",
+    reason: "Waiting for deploy password=[redacted]",
+  });
+  expect(JSON.stringify(feed)).not.toContain("private-");
+});

@@ -48,7 +48,7 @@ export function FollowUp({
           !current ||
           current.updatedAt !== card.agentUpdatedAt ||
           !["idle", "error"].includes(current.status) ||
-          reports(current).ask ||
+          (reports(current).ask && !resume) ||
           (card.progress &&
             JSON.stringify(reports(current).progress) !== JSON.stringify(card.progress))
         ) {
@@ -56,9 +56,14 @@ export function FollowUp({
           setStatus("outdated");
           return;
         }
-        await handle.send(prompt, {
-          messageId: "action-inbox-" + fingerprint(card.key + readToken(card)),
-        });
+        await handle.send(
+          reports(current).ask
+            ? "Check whether the usage limit has cleared. Keep the outstanding question open and wait for my answer before continuing."
+            : prompt,
+          {
+            messageId: "action-inbox-" + fingerprint(card.key + readToken(card)),
+          },
+        );
       }
       setStatus("answered");
     } catch {

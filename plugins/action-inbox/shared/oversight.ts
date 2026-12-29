@@ -103,7 +103,7 @@ export async function reply(card: InboxCard, handle: PaseoAgentHandle, index: nu
   const live = current && reports(current).ask;
   if (
     !current ||
-    current.status !== "idle" ||
+    !["idle", "error"].includes(current.status) ||
     !live ||
     JSON.stringify(live) !== JSON.stringify(card.ask) ||
     !live.options[index]

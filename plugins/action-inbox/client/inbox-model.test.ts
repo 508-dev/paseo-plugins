@@ -958,17 +958,22 @@ describe("oversight", () => {
     expect(metadata[askKey]).toBeNull();
   });
   it("keeps native approvals alongside explicit decisions without inventing permissions", () => {
-    const cards = cardsForAgent({ ...example, pendingPermissions: [permission()] }, location, true);
+    const cards = cardsForAgent({ ...example, pendingPermissions: [permission()] }, location);
     expect(cards).toHaveLength(2);
     expect(cards[0].permission).toBeNull();
     expect(cards[1].kind).toBe("approval");
-    expect(cardsForAgent(example, location)).toEqual([]);
+    const failed = cardsForAgent(
+      { ...example, status: "error", lastError: "Usage limit reached" },
+      location,
+    );
+    expect(failed.map((c) => c.kind)).toEqual(["question", "failed"]);
+    expect(limitFailure(failed[1])).toBe(true);
     expect(
       reports(agent({ metadata: { [askKey]: { ...ask, recommended: 5 } } })).ask,
     ).toBeUndefined();
   });
   it("revalidates the exact choice and recipient before sending", async () => {
-    const [card] = cardsForAgent(example, location, true);
+    const [card] = cardsForAgent(example, location);
     const send = vi.fn();
     const refresh = vi.fn();
     const handle = { send, refresh } as unknown as PaseoAgentHandle;
@@ -981,7 +986,7 @@ describe("oversight", () => {
       expect(await reply(card, handle, 1)).toBe(false);
     }
     expect(send).not.toHaveBeenCalled();
-    refresh.mockResolvedValue({ agent: example });
+    refresh.mockResolvedValue({ agent: { ...example, status: "error" } });
     expect(await reply(card, handle, 1)).toBe(true);
     expect(send).toHaveBeenCalledWith(expect.stringContaining("Stable"), {
       messageId: ask.revision,
@@ -1012,11 +1017,7 @@ describe("oversight", () => {
     expect(overdue({ ...progress, dueAt: new Date(now + 1).toISOString() }, now)).toBe(false);
     expect(overdue({ ...progress, stage: "merged" }, now)).toBe(false);
     const lateReport = { ...progress, at: new Date(Date.now() - 3600000).toISOString() };
-    const [late] = cardsForAgent(
-      agent({ metadata: { [progressKey]: lateReport } }),
-      location,
-      true,
-    );
+    const [late] = cardsForAgent(agent({ metadata: { [progressKey]: lateReport } }), location);
     expect(late.progress).toEqual(lateReport);
     expect(decisions([late])).toEqual([]);
     expect(limitFailure({ ...late, error: "You've hit your 5-hour limit" })).toBe(true);
@@ -1059,7 +1060,7 @@ describe("oversight", () => {
     const [approval] = cardsForAgent(agent({ pendingPermissions: [permission()] }), location);
     const row = { key: "a", agent: approval };
     expect(resting(row, snooze(row, "tomorrow"), Date.now())).toBe(false);
-    const [question] = cardsForAgent(example, location, true);
+    const [question] = cardsForAgent(example, location);
     const q = { key: question.key, agent: question };
     const later = snooze(q, "tomorrow");
     expect(resting(q, later, Date.now())).toBe(true);
