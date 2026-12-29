@@ -5,7 +5,7 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { connections, linkedSecrets, vaultChange } from "./shared/vault";
+import { connections, describeLink, linkedSecrets, vaultChange } from "./shared/vault";
 import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
@@ -281,6 +281,21 @@ export default function contribute(server: PluginServerContext) {
       return await broker.store.connectionCommand(input);
     } catch {
       throw new Error("1Password connection failed. Check account and permissions.");
+    }
+  });
+  handle(describeLink, async ({ connection, reference }) => {
+    await start();
+    try {
+      const current = await broker.store.connections.field(connection, reference);
+      const vault = (await current.api.vaults()).find((v) => v.id === current.item.vaultId);
+      if (!vault || current.path !== reference) throw new Error();
+      return {
+        label: [vault.name, current.item.title, current.field.title || current.field.id].join(
+          " / ",
+        ),
+      };
+    } catch {
+      throw new Error("Check permissions or repair this link.");
     }
   });
   handle(linkedSecrets, async () => {

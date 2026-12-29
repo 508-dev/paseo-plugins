@@ -438,7 +438,11 @@ export class EnvironmentStore {
   ): Promise<z.infer<typeof vaultChange.output>> {
     const conflict = { status: "conflict" } as const;
     const id = input.connection ?? existing?.connection;
-    if (!id) return { status: "missing" };
+    if (!id)
+      return {
+        status: "missing",
+        label: existing?.reference ? "Review legacy link · " + existing.reference : undefined,
+      };
     const fingerprint = (...details: unknown[]) =>
       createHmac("sha256", this.previewKey)
         .update(JSON.stringify([scope, existing, id, ...details]))
@@ -485,7 +489,11 @@ export class EnvironmentStore {
       }
     }
     if (input.action === "link" || input.action === "repair" || input.action === "preview") {
-      const current = await this.connections.field(id, input.reference, input.action !== "repair");
+      const current = await this.connections.field(
+        id,
+        input.reference,
+        input.action !== "repair" && input.manual === true,
+      );
       variableInput.shape.value.parse(current.field.value);
       const binding = {
         connection: id,
@@ -543,7 +551,11 @@ export class EnvironmentStore {
       current.permission === "update" &&
       !!current.api.put &&
       ["Concealed", "Text"].includes(current.field.fieldType);
-    const label = current.label;
+    const vault = (await current.api.vaults()).find((v) => v.id === current.item.vaultId);
+    if (!vault) return conflict;
+    const label = [vault.name, current.item.title, current.field.title || current.field.id].join(
+      " / ",
+    );
     if (input.action === "inspect")
       return {
         status: "review",

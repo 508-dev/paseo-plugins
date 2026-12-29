@@ -21,7 +21,7 @@ export const reference = z
   });
 export const mode = z.enum(["desktop", "service", "cli"]);
 export const permission = z.enum(["read", "create", "update"]);
-export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+export const identifier = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/);
 export const connectionInfo = z.object({
   id: z.string().uuid(),
   name: vaultName,
@@ -87,10 +87,13 @@ export const vaultChange = defineRpc({
       })
       .strict(),
     common.extend({ action: z.literal("repair"), revision: z.string(), reference }).strict(),
-    common.extend({ action: z.literal("preview"), reference }).strict(),
+    common
+      .extend({ action: z.literal("preview"), manual: z.boolean().optional(), reference })
+      .strict(),
     common
       .extend({
         action: z.literal("link"),
+        manual: z.boolean().optional(),
         description: z.string().max(500),
         reference,
         askFirst: z.boolean().optional(),
@@ -127,6 +130,11 @@ export const vaultChange = defineRpc({
   }),
 });
 
+export const describeLink = defineRpc({
+  name: "environment.describe-link",
+  input: z.object({ connection: connectionInfo.shape.id, reference }).strict(),
+  output: z.object({ label: z.string() }),
+});
 export const linkedSecrets = defineRpc({
   name: "environment.links",
   input: z.object({}),

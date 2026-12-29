@@ -23,7 +23,7 @@ export interface Adapter {
 export async function adapter(c: Stored, signal: AbortSignal): Promise<Adapter> {
   if (c.mode === "cli") {
     const run = async (...args: string[]) =>
-      JSON.parse(await cli([...args, "--format=json", "--account=" + c.account], "", signal));
+      JSON.parse(await cli(["--format=json", "--account=" + c.account, ...args], "", signal));
     const id = identifier;
     return {
       vaults: async () =>
@@ -51,7 +51,7 @@ export async function adapter(c: Stored, signal: AbortSignal): Promise<Adapter> 
               }),
             ),
           })
-          .parse(await run("item", "get", i, "--vault=" + v));
+          .parse(await run("item", "get", "--vault=" + v, "--", i));
         return {
           id: item.id,
           vaultId: item.vault.id,
@@ -150,6 +150,7 @@ export class Connections {
         throw new VaultError();
       if (data.mode === "service" ? !this.docs.encrypted || !data.token : !!data.token)
         throw new VaultError();
+      if (rows.some((c) => c.id !== data.id && c.name === data.name)) throw new VaultError();
       const record = { ...data, id: data.id ?? randomUUID(), connected: true };
       options = await (await this.open(record, AbortSignal.timeout(30000))).vaults();
       if (previous) Object.assign(previous, record);
@@ -221,6 +222,10 @@ export class Connections {
     try {
       const current = await this.field(id, ref, false, signal);
       if (current.account !== account || current.path !== ref) throw new VaultError();
+      const connected = (await this.load()).some(
+        (c) => c.id === id && c.account === account && c.connected,
+      );
+      if (!connected) throw new VaultError();
       signal?.throwIfAborted();
       return variableInput.shape.value.parse(current.field.value);
     } catch {

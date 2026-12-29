@@ -25,7 +25,7 @@ import {
   updateVariable,
 } from "../shared/environment";
 import { VariableCard } from "./variable-card";
-import { LinkButton } from "./vault";
+import { Source, VaultDialog } from "./vault";
 import { ActionButton } from "./action-button";
 import { ApprovalQueue, AccessSettings } from "./access";
 import { HostPicker } from "./host-picker";
@@ -131,6 +131,8 @@ function ScopedEnvironment({
     return queryClient.invalidateQueries({ queryKey: ["project-environment", host.id] });
   }, [queryClient, host.id]);
   const [filter, setFilter] = useState("");
+  const [vault, useVaultSource] = useState(false);
+  const switchSource = useCallback(() => useVaultSource((v) => !v), []);
   const [adding, setAdding] = useState(false);
   const toast = useToast();
   const [bulkPending, setBulkPending] = useState(false);
@@ -198,6 +200,11 @@ function ScopedEnvironment({
     },
     [addVariable],
   );
+  const closeLink = useCallback(() => {
+    useVaultSource(false);
+    setAdding(false);
+    editor.set("value", "");
+  }, [editor]);
   const dismissAdd = useCallback(
     (open: boolean) => {
       if (!open && !pending && !bulkPending) {
@@ -291,14 +298,6 @@ function ScopedEnvironment({
               names={transferableNames}
             />
           </View>
-          {target && (
-            <LinkButton
-              key={JSON.stringify(target)}
-              target={target}
-              hostId={host.id}
-              theme={theme}
-            />
-          )}
           <ActionButton
             label={t("addVariable")}
             onPress={openAdd}
@@ -333,111 +332,126 @@ function ScopedEnvironment({
         </Text>
       </View>
       <ApprovalQueue theme={theme} workspaceId={workspaceId} hostId={host.id} />
-      {adding && (
-        <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>
-          <Modal.Content>
-            {bulk ? (
-              <BulkEditor
-                pending={bulkPending}
-                setPending={setBulkPending}
-                workspaceId={workspaceId}
-                scope={scope}
-                theme={theme}
-                savedVariables={savedVariables}
-                onSaved={completeBulk}
-                refreshSaved={invalidate}
-                onCancel={closeBulk}
-              />
-            ) : (
-              <>
-                <Field
-                  label={t("variableName")}
-                  value={form.name}
-                  placeholder="STRIPE_API_KEY"
-                  onChangeText={setName}
+      {adding && vault && target ? (
+        <VaultDialog
+          theme={theme}
+          hostId={host.id}
+          target={target}
+          close={closeLink}
+          local={switchSource}
+          workspaceId={workspaceId}
+          scopeId={projectId ? data?.scopeId : undefined}
+        />
+      ) : (
+        adding && (
+          <Modal open title={t(bulk ? "pasteVariables" : "addVariable")} onOpenChange={dismissAdd}>
+            <Modal.Content>
+              {!bulk && target && !pending && (
+                <Source theme={theme} vault={false} choose={switchSource} />
+              )}{" "}
+              {bulk ? (
+                <BulkEditor
+                  pending={bulkPending}
+                  setPending={setBulkPending}
+                  workspaceId={workspaceId}
+                  scope={scope}
                   theme={theme}
-                  disabled={pending}
+                  savedVariables={savedVariables}
+                  onSaved={completeBulk}
+                  refreshSaved={invalidate}
+                  onCancel={closeBulk}
                 />
-                <Field
-                  label={t("description")}
-                  value={form.description}
-                  placeholder={t("purpose")}
-                  onChangeText={setDescription}
-                  theme={theme}
-                  disabled={pending}
-                />
-                <Field
-                  label={t("value")}
-                  value={form.value}
-                  secure
-                  onChangeText={setValue}
-                  theme={theme}
-                  disabled={pending}
-                />
-                <SettingsSwitch
-                  label="Protected"
-                  hint="Agents can use this credential only for the requests you allow."
-                  value={useProxy}
-                  onValueChange={setUseProxy}
-                  disabled={pending}
-                />
-                {!useProxy && (
+              ) : (
+                <>
+                  <Field
+                    label={t("variableName")}
+                    value={form.name}
+                    placeholder="STRIPE_API_KEY"
+                    onChangeText={setName}
+                    theme={theme}
+                    disabled={pending}
+                  />
+                  <Field
+                    label={t("description")}
+                    value={form.description}
+                    placeholder={t("purpose")}
+                    onChangeText={setDescription}
+                    theme={theme}
+                    disabled={pending}
+                  />
+                  <Field
+                    label={t("value")}
+                    value={form.value}
+                    secure
+                    onChangeText={setValue}
+                    theme={theme}
+                    disabled={pending}
+                  />
                   <SettingsSwitch
-                    label="Ask first"
-                    hint="Review commands before they receive this value."
-                    value={askFirst}
-                    onValueChange={setApproval}
+                    label="Protected"
+                    hint="Agents can use this credential only for the requests you allow."
+                    value={useProxy}
+                    onValueChange={setUseProxy}
                     disabled={pending}
                   />
-                )}
-                {useProxy && (
-                  <ProxyRouteField
-                    method={method}
-                    setMethod={setMethod}
-                    theme={theme}
-                    value={url}
-                    onChangeText={setUrl}
-                    disabled={pending}
-                  />
-                )}
-                <View style={styles.actions}>
-                  <ActionButton
-                    label={pending ? t("adding") : t("addVariable")}
-                    onPress={submit}
-                    theme={theme}
-                    variant="primary"
-                    disabled={
-                      pending ||
-                      !variables.isSuccess ||
-                      (useProxy && !proxyRoute.safeParse(url).success)
-                    }
-                  />
-                  <ActionButton
-                    label={t("pasteVariables")}
-                    onPress={openBulk}
-                    theme={theme}
-                    disabled={pending || !variables.isSuccess}
-                  />
-                </View>
-                {variables.isError && (
+                  {!useProxy && (
+                    <SettingsSwitch
+                      label="Ask first"
+                      hint="Review commands before they receive this value."
+                      value={askFirst}
+                      onValueChange={setApproval}
+                      disabled={pending}
+                    />
+                  )}
+                  {useProxy && (
+                    <ProxyRouteField
+                      method={method}
+                      setMethod={setMethod}
+                      theme={theme}
+                      value={url}
+                      onChangeText={setUrl}
+                      disabled={pending}
+                    />
+                  )}
                   <View style={styles.actions}>
-                    <Text style={styles.error}>
-                      {t("loadError")} {t("storageHint")}
-                    </Text>
-                    <ActionButton label={t("retry")} onPress={retry} theme={theme} />
+                    <ActionButton
+                      label={pending ? t("adding") : t("addVariable")}
+                      onPress={submit}
+                      theme={theme}
+                      variant="primary"
+                      disabled={
+                        pending ||
+                        !variables.isSuccess ||
+                        (useProxy && !proxyRoute.safeParse(url).success)
+                      }
+                    />
+                    <ActionButton
+                      label={t("pasteVariables")}
+                      onPress={openBulk}
+                      theme={theme}
+                      disabled={pending || !variables.isSuccess}
+                    />
                   </View>
-                )}
-                {form.message ? (
-                  <Text accessibilityRole="alert" style={messageStyle}>
-                    {typeof form.message === "string"
-                      ? t(form.message)
-                      : t("added", { name: form.message.name })}
-                  </Text>
-                ) : null}
-              </>
-            )}
-          </Modal.Content>
-        </Modal>
+                  {variables.isError && (
+                    <View style={styles.actions}>
+                      <Text style={styles.error}>
+                        {t("loadError")} {t("storageHint")}
+                      </Text>
+                      <ActionButton label={t("retry")} onPress={retry} theme={theme} />
+                    </View>
+                  )}
+                  {form.message ? (
+                    <Text accessibilityRole="alert" style={messageStyle}>
+                      {typeof form.message === "string"
+                        ? t(form.message)
+                        : t("added", { name: form.message.name })}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+            </Modal.Content>
+          </Modal>
+        )
       )}
       <View style={styles.section}>
         <View style={styles.toolbar}>

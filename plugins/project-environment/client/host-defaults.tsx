@@ -12,7 +12,7 @@ import {
   type VariableTarget,
   type CatalogueProject,
 } from "../shared/environment";
-import { LinkButton } from "./vault";
+import { Source, VaultDialog } from "./vault";
 import { ActionButton } from "./action-button";
 import { Field } from "./field";
 import { messages } from "./messages";
@@ -131,7 +131,6 @@ export function HostDefaults({
       {dedicated ? (
         <View style={styles.row}>
           <ActionButton theme={theme} label={t("addVariable")} onPress={show} />
-          <LinkButton theme={theme} hostId={hostId} target={defaultTarget} />
         </View>
       ) : (
         <Pressable accessibilityRole="button" onPress={openHost}>
@@ -146,6 +145,8 @@ export function HostDefaults({
 function HostForm({ theme, hostId, close }: Common & { close(): void }) {
   const { t } = useTranslation(messages);
   const styles = useStyles(theme);
+  const [vault, useVaultSource] = useState(false);
+  const switchSource = useCallback(() => useVaultSource((v) => !v), []);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [value, setValue] = useState("");
@@ -162,10 +163,21 @@ function HostForm({ theme, hostId, close }: Common & { close(): void }) {
     },
     [busy, close],
   );
+  if (vault)
+    return (
+      <VaultDialog
+        theme={theme}
+        hostId={hostId}
+        target={defaultTarget}
+        close={close}
+        local={switchSource}
+      />
+    );
   return (
     <Modal open title={t("hostDefaults")} onOpenChange={dismiss}>
       <Modal.Content>
         <View style={styles.group}>
+          <Source theme={theme} vault={false} choose={switchSource} />
           <Text style={styles.detail}>{t("hostAddHint")}</Text>
           <Field
             theme={theme}

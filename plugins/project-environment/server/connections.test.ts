@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Item } from "@1password/sdk";
-import { Connections, type Adapter } from "./connections";
+import { adapter, Connections, type Adapter } from "./connections";
 import { plainDocuments } from "./documents";
 import { EnvironmentStore, hostScope, projectScope, workspaceScope } from "./store";
 import { VariableProposals } from "./proposals";
@@ -54,6 +54,7 @@ async function fixture() {
   } = await manager.command(config);
   const link = {
     action: "link",
+    manual: true,
     target: { kind: "host" },
     name: "API_TOKEN",
     description: "",
@@ -156,4 +157,77 @@ test("agent can only propose, owner must review the linked field before mutation
   } finally {
     queue.close();
   }
+});
+
+test("desktop and service account choose explicit SDK auth and map vault metadata", async () => {
+  const createClient = vi.fn(async (_config: unknown) => ({
+    vaults: { list: async () => [{ id: "v", title: "Team", notes: "withheld" }] },
+  }));
+  vi.doMock("@1password/sdk", () => ({
+    createClient,
+    DesktopAuth: class {
+      constructor(readonly accountName: string) {}
+    },
+  }));
+  try {
+    const c = { ...config, connected: true, id: crypto.randomUUID() };
+    const signal = new AbortController().signal;
+    expect(await (await adapter(c, signal)).vaults()).toEqual([{ id: "v", name: "Team" }]);
+    await adapter({ ...c, mode: "service", token: "synthetic-only" }, signal);
+    expect(createClient.mock.calls[0][0]).toMatchObject({ auth: { accountName: c.account } });
+    expect(createClient.mock.calls[1][0]).toMatchObject({ auth: "synthetic-only" });
+  } finally {
+    vi.doUnmock("@1password/sdk");
+  }
+});
+test("release gate denies write settings and update reviews even with a previously writable connection", async () => {
+  const { file, api, root, link, put } = await fixture();
+  const gated = new Connections(file, plainDocuments, async () => api);
+  await expect(gated.command({ ...config, id: link.connection })).rejects.toThrow();
+  const store = new EnvironmentStore(path.join(root, "projects"), plainDocuments, undefined, gated);
+  expect(
+    (await store.changeVault(hostScope, { ...link, action: "reviewUpdate" })).revision,
+  ).toBeUndefined();
+  expect(put).not.toHaveBeenCalled();
+});
+test("sharing, alias changes, approval boundaries and permission loss", async () => {
+  const { store, api, workspace, project, entry, link } = await fixture();
+  expect(await store.copy(hostScope, workspace, entry.name)).toBe("copied");
+  const [local] = await store.read(workspace);
+  expect(local.accessId).not.toBe(entry.accessId);
+  expect(local.reference).toBe(entry.reference);
+  await store.changeVault(workspace, {
+    ...link,
+    action: "edit",
+    alias: "LOCAL",
+    previous: true,
+    askFirst: true,
+  });
+  expect((await store.accessSnapshot(project)).effective.get("LOCAL")?.reference).toBe(
+    entry.reference,
+  );
+  api.get = async () => {
+    throw new Error("synthetic-only");
+  };
+  await expect(store.resolve(entry)).rejects.toThrow("1Password");
+});
+test("creation replaces only the verified local value after confirmation", async () => {
+  const { store, api, item, link } = await fixture();
+  await store.addHost({ name: "LOCAL", description: "", value: "synthetic-only" });
+  const create = vi.fn(async () => {
+    item.fields[0].id = "password";
+    return item.id;
+  });
+  api.create = create;
+  const args = { name: "LOCAL", target: link.target, vault: "v", connection: link.connection };
+  const { revision } = await store.changeVault(hostScope, { ...args, action: "review" });
+  expect(create).not.toHaveBeenCalled();
+  expect(
+    (await store.changeVault(hostScope, { ...args, action: "move", revision: revision! })).status,
+  ).toBe("saved");
+  expect((await store.read(hostScope)).find((v) => v.name === "LOCAL")).toMatchObject({
+    linked: true,
+    value: "",
+    reference: "op://v/i/password",
+  });
 });

@@ -1,25 +1,45 @@
-import { useCallback, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useState, useEffect, useMemo } from "react";
+import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useTranslation, useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { Modal, useToast } from "@getpaseo/plugin/client/ui";
-import { reference, vaultName, vaultChange } from "../shared/vault";
-import { variableName, type VariableTarget } from "../shared/environment";
+import type { z } from "zod";
+import { reference, vaultChange } from "../shared/vault";
+import { variableName, proxyRoute, type VariableTarget } from "../shared/environment";
 import { messages } from "./messages";
 import { Field } from "./field";
 import { ActionButton } from "./action-button";
+import { Note, Picker, row, stack } from "./connections";
 
 type Context = { theme: PluginTheme; hostId: string; target: VariableTarget };
-export function LinkButton(props: Context) {
-  const [open, set] = useState(false);
-  const show = useCallback(() => set(true), []);
-  const close = useCallback(() => set(false), []);
+type Review = z.infer<typeof vaultChange.output>;
+export function Source({
+  theme,
+  vault,
+  choose,
+}: {
+  theme: PluginTheme;
+  vault: boolean;
+  choose(): void;
+}) {
   return (
-    <>
-      <ActionButton theme={props.theme} label="1Password" onPress={show} />
-      {open && <VaultDialog {...props} close={close} />}
-    </>
+    <View style={row}>
+      <ActionButton
+        theme={theme}
+        label="Local value"
+        variant={vault ? "outline" : "primary"}
+        onPress={choose}
+        disabled={!vault}
+      />
+      <ActionButton
+        theme={theme}
+        label="1Password"
+        variant={vault ? "primary" : "outline"}
+        onPress={choose}
+        disabled={vault}
+      />
+    </View>
   );
 }
 export function VaultDialog({
@@ -27,79 +47,183 @@ export function VaultDialog({
   hostId,
   target,
   close,
+  local,
   existing,
   linked,
   description = "",
-  askFirst = false,
+  askFirst = true,
   protectedValue,
+  workspaceId,
+  scopeId,
 }: Context & {
   close(): void;
+  local?(): void;
   existing?: string;
   linked?: boolean;
   description?: string;
   askFirst?: boolean;
   protectedValue?: boolean;
+  workspaceId?: string;
+  scopeId?: string;
 }) {
   const { t } = useTranslation(messages);
   const toast = useToast();
-  const change = useRpc(vaultChange);
   const cache = useQueryClient();
-  const [name, setName] = useState(existing ?? "");
+  const rpc = useRpc(vaultChange);
+  const [mode, setMode] = useState<"link" | "edit" | "repair" | "move" | "update">(
+    linked ? "edit" : existing ? "move" : "link",
+  );
+  const [name, rename] = useState(existing ?? "");
   const [note, setNote] = useState(description);
-  const [field, setField] = useState("");
-  const [ask, setAsk] = useState(askFirst);
-  const [destination, setDestination] = useState("");
-  const [revision, review] = useState("");
+  const [connection, setConnection] = useState("");
+  const [manual, setManual] = useState(false);
+  const [ref, setRef] = useState("");
+  const [review, show] = useState<Review>();
+  const [info, inspect] = useState<Review>();
+  const [access, allow] = useState(askFirst ? "Ask first" : "Automatic");
+  const [url, route] = useState("");
+  const [value, replace] = useState("");
+  const [scope, assign] = useState(target);
   const [busy, wait] = useState(false);
-  const [error, fail] = useState<"failed" | "missing" | "conflict" | "uncertain">();
-  const rename = useCallback((text: string) => {
-    setName(text);
-    fail((old) => (old === "conflict" ? undefined : old));
-  }, []);
-  const confirm = useCallback(() => setAsk(true), []);
-  const automatic = useCallback(() => setAsk(false), []);
+  const [error, fail] = useState("");
+  const move = mode === "move",
+    edit = mode === "edit",
+    repair = mode === "repair",
+    update = mode === "update",
+    add = mode === "link";
   const dismiss = useCallback(
     (open: boolean) => {
       if (!open && !busy) close();
     },
-    [busy, close],
+    [close, busy],
   );
-  const move = !!existing && !linked;
+  const editName = useCallback((v: string) => {
+    rename(v);
+    fail((e) => (e === "conflict" ? "" : e));
+  }, []);
+  const repairLink = useCallback(() => setMode("repair"), []);
+  const choose = useCallback(
+    (id: string, path: string, alias: string) => {
+      setManual(!alias);
+      setConnection(id);
+      setRef(path);
+      if (!existing && alias) rename(alias);
+      fail((e) => (e === "uncertain" ? e : ""));
+    },
+    [existing],
+  );
+  const policy = useMemo(
+    () =>
+      ["Ask first", "Automatic", ...(add ? ["Protected"] : [])].map((label) => ({
+        label,
+        pick: () => allow(label),
+      })),
+    [add],
+  );
+  const scopes = useMemo(
+    () =>
+      [
+        ...(scopeId ? [{ kind: "project" as const, scopeId }] : []),
+        ...(workspaceId ? [{ kind: "workspace" as const, workspaceId }] : []),
+        { kind: "host" as const },
+      ].map((s) => ({ kind: s.kind, pick: () => assign(s) })),
+    [scopeId, workspaceId],
+  );
+  useEffect(() => {
+    if (!existing || !linked) return;
+    let current = true;
+    void rpc({ action: "inspect", name: existing, target }).then(
+      (v) => {
+        if (current) inspect(v);
+        return;
+      },
+      () => {
+        if (current) inspect({ status: "failed" });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [rpc, target, existing, linked]);
+  const prepare = useCallback(async () => {
+    if (!existing) return;
+    wait(true);
+    try {
+      const v = await rpc({ action: "reviewUpdate", name: existing, target });
+      if (!v.revision) throw new Error();
+      show(v);
+      setMode("update");
+    } catch {
+      fail("Could not verify this field.");
+    } finally {
+      wait(false);
+    }
+  }, [existing, rpc, target]);
   const valid =
     variableName.safeParse(name).success &&
     note.length <= 500 &&
-    (linked
-      ? note !== description || ask !== askFirst
-      : move
-        ? vaultName.safeParse(field).success
-        : reference.safeParse(field).success);
-  const submit = useCallback(async () => {
-    if (!valid || busy) return;
+    (update
+      ? !!value
+      : edit
+        ? name !== existing || description !== note || askFirst !== (access === "Ask first")
+        : !!connection &&
+          !!ref &&
+          (move || reference.safeParse(ref).success) &&
+          (access !== "Protected" || proxyRoute.safeParse(url).success));
+  const save = useCallback(async () => {
+    if (busy || !valid) return;
     wait(true);
-    fail(undefined);
+    fail("");
+    const base = { target: scope, name: existing ?? name };
+    const revision = review?.revision;
     try {
-      const common = { target, name };
-      const result = await change(
-        linked
-          ? { ...common, action: "edit", description: note, previous: askFirst, askFirst: ask }
-          : !move
-            ? { ...common, action: "link", reference: field, description: note }
-            : revision
-              ? { ...common, action: "move", revision, vault: field }
-              : { ...common, action: "review", vault: field },
+      const result = await rpc(
+        edit
+          ? {
+              ...base,
+              action: "edit",
+              alias: name,
+              previous: askFirst,
+              askFirst: access === "Ask first",
+              description: note,
+            }
+          : update
+            ? { ...base, action: "update", revision: revision!, value }
+            : move
+              ? revision
+                ? { ...base, action: "move", vault: ref, connection, revision }
+                : { ...base, action: "review", vault: ref, connection }
+              : repair
+                ? revision
+                  ? {
+                      ...base,
+                      action: "repair",
+                      reference: review!.reference!,
+                      connection,
+                      revision,
+                    }
+                  : { ...base, action: "preview", manual, reference: ref, connection }
+                : {
+                    ...base,
+                    action: "link",
+                    manual,
+                    reference: ref,
+                    connection,
+                    description: note,
+                    askFirst: access === "Ask first",
+                    proxyUrl: access === "Protected" ? url : undefined,
+                  },
       );
       if (result.status === "review") {
-        if (result.destination)
-          setDestination(result.destination.name + " (" + result.destination.id + ")");
-        review(result.revision ?? "");
+        show(result);
         return;
       }
       if (result.status !== "saved") {
         fail(result.status);
         return;
       }
-      for (const key of ["project-environment", "project-environment-catalogue"])
-        void cache.invalidateQueries({ queryKey: [key, hostId] });
+      for (const k of ["project-environment", "project-environment-catalogue"])
+        void cache.invalidateQueries({ queryKey: [k, hostId] });
       toast.show(t("vaultSaved", { name }), { variant: "success" });
       close();
     } catch {
@@ -108,138 +232,222 @@ export function VaultDialog({
       wait(false);
     }
   }, [
-    name,
-    note,
-    ask,
-    askFirst,
-    linked,
-    move,
-    field,
-    target,
-    revision,
-    hostId,
     valid,
     busy,
+    existing,
+    scope,
+    name,
+    review,
+    rpc,
+    edit,
+    askFirst,
+    access,
+    note,
+    update,
+    value,
+    move,
+    connection,
+    manual,
+    ref,
+    repair,
+    url,
+    hostId,
     cache,
-    change,
-    t,
     toast,
+    t,
     close,
   ]);
-  const styles = useMemo(
-    () => ({
-      body: { gap: 12 },
-      detail: { fontSize: 14, color: theme.colors.foregroundMuted },
-      error: { fontSize: 14, color: theme.colors.statusDanger },
-      actions: {
-        gap: 8,
-        flexDirection: "row" as const,
-        flexWrap: "wrap" as const,
-        justifyContent: "flex-end" as const,
-      },
-    }),
-    [theme],
-  );
+  const labels = {
+    host: "All workspaces on this host",
+    workspace: "This workspace",
+    project: "Project defaults",
+  };
   return (
-    <Modal open title={existing ? "1Password · " + name : t("vaultLink")} onOpenChange={dismiss}>
+    <Modal
+      open
+      title={existing ? "1Password · " + existing : t("addVariable")}
+      onOpenChange={dismiss}
+    >
       <Modal.Content>
-        <View style={styles.body}>
-          <Text style={styles.detail}>
-            {t(
-              target.kind === "host"
-                ? "hostDefaults"
-                : target.kind === "project"
-                  ? "projectDefaults"
-                  : "workspaceVariables",
-            )}
-          </Text>
-          {!existing && (
-            <Field
-              label={t("variableName")}
-              value={name}
-              onChangeText={rename}
-              theme={theme}
-              disabled={busy}
-            />
+        <View style={stack}>
+          {local && !busy && <Source theme={theme} vault choose={local} />}
+          {!add && (
+            <Note theme={theme} title>
+              {labels[scope.kind]}
+            </Note>
           )}
-          {!linked && !revision && (
-            <Field
-              label={t(move ? "vaultName" : "vaultReference")}
-              value={field}
-              onChangeText={setField}
-              placeholder={move ? "Engineering" : "op://Engineering/Service/password"}
-              theme={theme}
-              disabled={busy}
-            />
+          {edit && (
+            <>
+              <Note theme={theme}>
+                {!info
+                  ? "Checking link…"
+                  : (info.label ?? "Link unavailable. Repair this link or reconnect in Settings.")}
+              </Note>
+              <View style={row}>
+                <ActionButton
+                  theme={theme}
+                  label="Repair link"
+                  onPress={repairLink}
+                  disabled={busy}
+                />
+                {info?.writable && (
+                  <ActionButton
+                    theme={theme}
+                    label="Update 1Password field"
+                    onPress={prepare}
+                    disabled={busy}
+                  />
+                )}
+              </View>
+            </>
           )}
-          {!move && (
-            <Field
-              label={t("description")}
-              value={note}
-              onChangeText={setNote}
-              theme={theme}
-              disabled={busy}
-            />
+          {(repair || move || add) && !review && (
+            <Picker theme={theme} move={move} onChoose={choose} />
           )}
-          <Text style={styles.detail}>
-            {linked
-              ? t("vaultManaged")
-              : revision
-                ? t("vaultConfirm", { name, vault: destination })
-                : move
-                  ? t("vaultMoveHint")
-                  : t("vaultHint")}
-          </Text>
-          {linked && !protectedValue && (
-            <View style={styles.actions}>
-              <ActionButton
-                label={t("askHost")}
+          {(edit || (add && ref)) && (
+            <>
+              <Field
+                label={t("variableName")}
                 theme={theme}
-                variant={ask ? "primary" : "outline"}
-                onPress={confirm}
+                value={name}
+                onChangeText={editName}
                 disabled={busy}
               />
-              <ActionButton
-                label={t("hostAutomatic")}
+              <Field
+                label={t("description")}
                 theme={theme}
-                variant={!ask ? "primary" : "outline"}
-                onPress={automatic}
+                value={note}
+                onChangeText={setNote}
                 disabled={busy}
               />
-            </View>
+              {add && (
+                <>
+                  <Note theme={theme} title>
+                    Available to
+                  </Note>
+                  <View style={row}>
+                    {scopes.map((s) => (
+                      <ActionButton
+                        key={s.kind}
+                        theme={theme}
+                        label={labels[s.kind]}
+                        variant={scope.kind === s.kind ? "primary" : "outline"}
+                        onPress={s.pick}
+                        disabled={busy}
+                      />
+                    ))}
+                  </View>
+                </>
+              )}
+              {!protectedValue && (
+                <>
+                  <Note theme={theme} title>
+                    Agent access
+                  </Note>
+                  <View style={row}>
+                    {policy.map((p) => (
+                      <ActionButton
+                        key={p.label}
+                        theme={theme}
+                        label={p.label}
+                        variant={access === p.label ? "primary" : "outline"}
+                        onPress={p.pick}
+                        disabled={busy}
+                      />
+                    ))}
+                  </View>
+                </>
+              )}
+              {access === "Protected" && (
+                <Field
+                  theme={theme}
+                  label="Allowed HTTPS GET endpoint"
+                  value={url}
+                  onChangeText={route}
+                  disabled={busy}
+                />
+              )}
+              {access === "Automatic" && !protectedValue && (
+                <Note theme={theme}>
+                  {t(scope.kind === "workspace" ? "automaticLocal" : "automaticWarning")}
+                </Note>
+              )}
+            </>
           )}
-          {linked && !protectedValue && !ask && (
-            <Text style={styles.detail}>
-              {t(target.kind === "workspace" ? "automaticLocal" : "automaticWarning")}
-            </Text>
+          {review && move && (
+            <Note theme={theme}>
+              {t("vaultConfirm", { name, vault: review.destination?.name ?? "" })}
+            </Note>
           )}
-          {error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {t(`vault_${error}`)}
-            </Text>
+          {review && repair && (
+            <Note theme={theme}>
+              Relink {name} in {labels[scope.kind]} to {review.label}? Other links stay unchanged. A
+              new identity resets approvals.
+            </Note>
           )}
-          <View style={styles.actions}>
+          {update && review && (
+            <>
+              <Impact theme={theme} review={review} />
+              <Field
+                label="New value"
+                secure
+                value={value}
+                onChangeText={replace}
+                theme={theme}
+                disabled={busy}
+              />
+            </>
+          )}
+          {!!error && (
+            <Note theme={theme}>
+              {error === "uncertain"
+                ? t("vault_uncertain")
+                : error === "conflict"
+                  ? "Name in use or review expired. Check the target and try again."
+                  : "Check connection access and select one unique field."}
+            </Note>
+          )}
+          <View style={row}>
             <ActionButton theme={theme} label={t("cancel")} onPress={close} disabled={busy} />
             <ActionButton
-              label={t(
-                busy
-                  ? "saving"
-                  : linked
-                    ? "saveValue"
-                    : revision
-                      ? "vaultMove"
-                      : move
-                        ? "vaultReview"
-                        : "vaultLink",
-              )}
               theme={theme}
               variant="primary"
-              disabled={!valid || busy || error === "uncertain" || error === "conflict"}
-              onPress={submit}
+              label={
+                busy
+                  ? t("saving")
+                  : edit
+                    ? t("saveValue")
+                    : update
+                      ? "Update 1Password"
+                      : add
+                        ? t("vaultLink")
+                        : !review
+                          ? "Review"
+                          : repair
+                            ? "Confirm repair"
+                            : t("vaultMove")
+              }
+              onPress={save}
+              disabled={busy || !valid || error === "uncertain"}
             />
           </View>
         </View>
       </Modal.Content>
     </Modal>
+  );
+}
+export function Impact({ theme, review }: { theme: PluginTheme; review: Review }) {
+  return (
+    <View style={stack}>
+      <Note theme={theme} title>
+        {review.label}
+      </Note>
+      {review.affected?.map((line) => (
+        <Note key={line} theme={theme}>
+          {line}
+        </Note>
+      ))}
+      <Note theme={theme}>This replaces the field for every consumer, including other hosts.</Note>
+    </View>
   );
 }

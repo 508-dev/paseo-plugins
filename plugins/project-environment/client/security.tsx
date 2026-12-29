@@ -1,3 +1,4 @@
+import { ConnectionSettings } from "./connections";
 import { RequestSettings } from "./request-settings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View, AppState } from "react-native";
@@ -228,6 +229,11 @@ export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { ba
           </View>
           <RequestSettings />
         </>
+      )}
+      {phase === "summary" && ["encrypted", "plaintext"].includes(info.status) && (
+        <View style={styles.card}>
+          <ConnectionSettings key={host.id} theme={theme} />
+        </View>
       )}
       <View style={styles.row}>
         <Icon name="ShieldCheck" size={18} color={theme.colors.accent} />
