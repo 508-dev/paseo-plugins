@@ -278,3 +278,18 @@ test("an unrelated cached proposal cannot hide the timeline warning", async () =
   await advance(1000);
   expect(text()).toContain(proposalWarning);
 });
+
+test("expired history stays visible alongside a sustained read warning", async () => {
+  read.mockResolvedValueOnce({
+    entries: [],
+    expired: [{ id: request.id, names: ["EXAMPLE"], expiresAt: 1 }],
+  });
+  await act(async () => {
+    root = create(proposals());
+  });
+  await advance(4000);
+  expect(text()).not.toContain(proposalWarning);
+  await advance(1000);
+  expect(text()).toContain(proposalWarning);
+  expect(text()).toContain("EXAMPLE");
+});

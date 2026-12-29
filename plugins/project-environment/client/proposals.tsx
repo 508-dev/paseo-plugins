@@ -138,13 +138,14 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
   const [receipt, setReceipt] = useState("");
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
   const expired = query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
-  if (showWarning && !entries?.length && !expired?.length)
-    return (
-      <Text style={styles.danger}>
-        Project Environment can’t show suggested changes to your settings. It’ll check again
-        automatically.
-      </Text>
-    );
+  const warning = showWarning && (
+    <Text style={styles.danger}>
+      {entries?.length
+        ? "Project Environment couldn’t refresh these changes. Your edits are here while it checks again."
+        : "Project Environment can’t show suggested changes to your settings. It’ll check again automatically."}
+    </Text>
+  );
+  if (warning && !entries?.length && !expired?.length) return warning;
   if (!entries?.length && !expired?.length)
     return proposalId ? (
       <Text style={styles.detail}>
@@ -157,12 +158,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
     ) : null;
   return (
     <View style={group}>
-      {showWarning && !!entries?.length && (
-        <Text style={styles.danger}>
-          Project Environment couldn’t refresh these changes. Your edits are here while it checks
-          again.
-        </Text>
-      )}
+      {warning}
       {entries?.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
       ))}
