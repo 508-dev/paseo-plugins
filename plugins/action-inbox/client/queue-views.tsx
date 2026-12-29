@@ -351,18 +351,30 @@ export function DecisionRow({
                 </Text>
               )}
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <Icon name="Server" size={12} color={muted.color} />
-              <Text
-                numberOfLines={1}
-                accessibilityLabel={t("metadataHost", { name: card.hostLabel })}
-                style={{ ...muted, maxWidth: "45%" }}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "100%" }}
               >
-                {card.hostLabel}
-              </Text>
-              {Number.isFinite(minutes) && <Text style={muted}>· {age}</Text>}
+                <Icon name="Server" size={12} color={muted.color} />
+                <Text
+                  accessibilityLabel={t("metadataHost", { name: card.hostLabel })}
+                  style={{ ...muted, flexShrink: 1 }}
+                >
+                  {card.hostLabel}
+                </Text>
+                {Number.isFinite(minutes) && <Text style={muted}>· {age}</Text>}
+              </View>
               {card.agentTitle !== card.workspaceName && card.agentTitle !== card.projectName && (
-                <>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    flexGrow: 1,
+                    flexBasis: 105,
+                    maxWidth: "100%",
+                  }}
+                >
                   <Icon name="Bot" size={13} color={muted.color} />
                   <Text
                     numberOfLines={1}
@@ -371,7 +383,7 @@ export function DecisionRow({
                   >
                     {card.agentTitle}
                   </Text>
-                </>
+                </View>
               )}
             </View>
           </View>
