@@ -46,11 +46,11 @@ Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-hos
 
 ### Needs you
 
-These synthetic examples show the context panel, a lone mobile approval and a question with its choices expanded.
+Each request starts with the project badge and workspace name. The host, age and agent sit underneath. These synthetic examples show the same long question on desktop and mobile.
 
-<img src="docs/screenshots/queue-desktop.png" alt="Two approvals, a question and a Loop step beside the selected thread" width="850">
+<img src="docs/screenshots/queue-identity-desktop.png" alt="Project badge and workspace above a long editorial question on desktop" width="850">
 
-<img src="docs/screenshots/queue-approval.png" alt="Mobile command approval with working directory and response controls" width="340">
+<img src="docs/screenshots/queue-identity-compact.png" alt="A wrapped workspace heading, complete question and two inline approvals" width="340">
 <img src="docs/screenshots/queue-mobile.png" alt="A single question with choices and a native answer action" width="340">
 
 ### When the queue clears
