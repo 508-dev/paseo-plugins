@@ -27,7 +27,6 @@ export function RequestSettings() {
   );
   return (
     <>
-      {" "}
       <SettingsSection title={t("requestExpiry")}>
         <SettingsCard>
           {settings.status === "ready" ? (
