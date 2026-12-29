@@ -198,7 +198,7 @@ export function ValueControls({
       )}
       {action === "copy" && (
         <CopyDestination
-          protectedValue={!!proxyUrl}
+          localOnly={!!proxyUrl || !!linked}
           name={name}
           source={target}
           hostId={hostId}
@@ -239,7 +239,7 @@ export function ValueControls({
       ) : null}
       {!compact && (
         <CopyDestination
-          protectedValue={!!proxyUrl}
+          localOnly={!!proxyUrl || !!linked}
           name={name}
           source={target}
           hostId={hostId}
