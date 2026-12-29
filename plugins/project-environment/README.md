@@ -8,7 +8,7 @@ On supported clients, open **Secrets** above an agent’s composer. Choose an en
 
 ## 1Password
 
-Open **Settings → Connections → 1Password** on each host and select **Add connection**. On a Mac, enable **Settings → Developer → Integrate with 1Password SDKs** in 1Password. Choose **Desktop app** and enter the account name from the top of the 1Password sidebar, or use **Find accounts on this host** if the 1Password CLI is installed. The optional connection name is a label for this host. Use the UUID if two accounts have the same name. **Test connection** lists accessible vaults. Disconnecting removes the saved token and leaves links unavailable until you reconnect.
+Open **Settings → Connections → 1Password** on each host and select **Add connection**. On a Mac, enable **Settings → Developer → Integrate with 1Password SDKs** in 1Password. Choose **Desktop app** and enter the account name from the top of the 1Password sidebar, or use **Find accounts on this host** if the 1Password CLI is installed. If discovery finds one account, it’s selected automatically. Choose **Rename** to change the suggested label for this host. Select **Connect** to authorize access. Use the UUID if two accounts have the same name. **Test connection** lists accessible vaults. Disconnecting removes the saved token and leaves links unavailable until you reconnect.
 
 - **Desktop app** uses the [1Password SDK](https://www.1password.dev/sdks). Approve access on the computer running Paseo. Authorization can expire.
 - **Service account** requires encrypted Project Environment storage. Use a dedicated token scoped to the required vaults. The account ID is an owner-supplied label for this method. The token determines actual vault access.

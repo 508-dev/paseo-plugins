@@ -89,12 +89,24 @@ export function ConnectionSettings({ theme }: Props) {
   }, [links, list]);
   const discover = useRpc(discoverAccounts);
   const [accounts, found] = useState<z.infer<typeof discoverAccounts.output>["accounts"]>([]);
+  const [custom, customize] = useState(false);
+  const rename = useCallback(() => customize(true), []);
+  const manual = useCallback(() => {
+    found([]);
+    edit((d) => ({ ...d, account: "" }));
+    tell("");
+  }, []);
   const find = useCallback(async () => {
     wait(true);
     tell("");
     try {
       const response = await discover({});
       found(response.accounts);
+      if (response.accounts.length)
+        edit((d) => ({
+          ...d,
+          account: response.accounts.length === 1 ? response.accounts[0].id : "",
+        }));
       if (!response.accounts.length)
         tell("No accounts found. Enter the account name from the 1Password sidebar.");
     } catch {
@@ -114,7 +126,13 @@ export function ConnectionSettings({ theme }: Props) {
       })),
     [accounts],
   );
-  const suggested = accounts.find((a) => a.id === draft?.account)?.domain ?? "1Password";
+  const selected = accounts.find((a) => a.id === draft?.account);
+  const proposed =
+    selected?.domain ?? (draft?.mode === "desktop" ? draft.account?.trim() : undefined);
+  const base = proposed && vaultName.safeParse(proposed).success ? proposed : "1Password";
+  const used = new Set(result?.connections.filter((c) => c.id !== draft?.id).map((c) => c.name));
+  let suggested = base;
+  for (let i = 2; used.has(suggested); i++) suggested = base.slice(0, 250) + " " + i;
   const label = draft?.name?.trim() || suggested;
   const validLabel =
     vaultName.safeParse(label).success &&
@@ -124,6 +142,7 @@ export function ConnectionSettings({ theme }: Props) {
   ).success;
   const start = useCallback(() => {
     found([]);
+    customize(false);
     edit({ mode: "desktop", permission: "read" });
     type("");
     tell("");
@@ -152,6 +171,8 @@ export function ConnectionSettings({ theme }: Props) {
         c,
         test: () => void run({ action: "browse", id: c.id }),
         reconnect: () => {
+          found([]);
+          customize(false);
           edit(c);
           type("");
           tell("");
@@ -270,47 +291,86 @@ export function ConnectionSettings({ theme }: Props) {
               />
             ))}
           </View>
-          <Field
-            theme={theme}
-            label="Connection name (optional)"
-            placeholder={suggested}
-            value={draft.name ?? ""}
-            onChangeText={name}
-            disabled={busy}
-          />
-          <Field
-            theme={theme}
-            label={draft.mode === "desktop" ? "Account name or ID" : "1Password account ID"}
-            placeholder={draft.mode === "desktop" ? "As shown in the 1Password sidebar" : undefined}
-            value={draft.account ?? ""}
-            onChangeText={account}
-            disabled={busy || !!draft.id}
-          />
-          {!validLabel && (
-            <Note theme={theme}>
-              Choose a unique connection name using letters, numbers, spaces, periods, underscores
-              or hyphens.
-            </Note>
-          )}
           {draft.mode === "desktop" && !draft.id && (
             <View style={row}>
-              <ActionButton
+              {!suggestions.length ? (
+                <ActionButton
+                  theme={theme}
+                  label="Find accounts on this host"
+                  onPress={find}
+                  disabled={busy}
+                />
+              ) : (
+                <>
+                  {suggestions.map((a) => (
+                    <ActionButton
+                      key={a.id}
+                      theme={theme}
+                      label={
+                        a.domain +
+                        (suggestions.filter((o) => o.domain === a.domain).length > 1
+                          ? " · " + a.id.slice(-6)
+                          : "")
+                      }
+                      onPress={a.pick}
+                      disabled={busy}
+                      variant={draft.account === a.id ? "primary" : "outline"}
+                    />
+                  ))}
+                  <ActionButton
+                    theme={theme}
+                    label="Enter manually"
+                    onPress={manual}
+                    disabled={busy}
+                  />
+                </>
+              )}
+            </View>
+          )}
+          {!suggestions.length && (
+            <>
+              <Field
                 theme={theme}
-                label="Find accounts on this host"
-                onPress={find}
+                label={draft.mode === "desktop" ? "Account name or ID" : "1Password account ID"}
+                placeholder={draft.mode === "desktop" ? "Example Team" : undefined}
+                value={draft.account ?? ""}
+                onChangeText={account}
+                disabled={busy || !!draft.id}
+              />
+              {!draft.id && (
+                <Note theme={theme}>
+                  {draft.mode === "desktop"
+                    ? "Use the name at the top of the 1Password sidebar. If two accounts share a name, use the account ID."
+                    : draft.mode === "cli"
+                      ? "Use account_uuid from op account list --format json."
+                      : "Use the ID of the account that owns the token. The token determines which vaults are accessible."}
+                </Note>
+              )}
+            </>
+          )}
+          {custom ? (
+            <>
+              <Field
+                theme={theme}
+                label="Connection name (optional)"
+                placeholder={suggested}
+                value={draft.name ?? ""}
+                onChangeText={name}
                 disabled={busy}
               />
-              {suggestions.map((a) => (
-                <ActionButton
-                  key={a.id}
-                  theme={theme}
-                  label={a.domain + " · " + a.id.slice(-6)}
-                  onPress={a.pick}
-                  disabled={busy}
-                  variant={draft.account === a.id ? "primary" : "outline"}
-                />
-              ))}
-            </View>
+              <Note theme={theme}>
+                {validLabel
+                  ? "A label for this host. Leave it blank to use " + suggested + "."
+                  : "Choose a unique name using letters, numbers, spaces, periods, underscores or hyphens."}
+              </Note>
+            </>
+          ) : (
+            validAccount && (
+              <View style={row}>
+                <Note theme={theme}>Save as {label}</Note>
+                <ActionButton theme={theme} label="Rename" onPress={rename} disabled={busy} />
+              </View>
+            )
           )}
           {draft.mode === "service" &&
             (result?.encrypted ? (
