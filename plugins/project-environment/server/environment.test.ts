@@ -18,7 +18,7 @@ import { hostScope, EnvironmentStore, projectScope, workspaceScope } from "./sto
 import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
 import { placedScope, refreshPlacement } from "./placement";
-import { buildVariableCatalogue } from "./catalogue";
+import { buildVariableCatalogue, PreviewDirectories } from "./catalogue";
 import {
   saveVariable,
   promoteVariable,
@@ -171,7 +171,16 @@ test("Git worktrees inherit project defaults and can override them independently
     ],
     bindings: [],
   };
-  const catalogue = await buildVariableCatalogue(catalogueOptions);
+  const resolveScope = vi.fn(projectScope);
+  const directoriesForPreview = new PreviewDirectories();
+  const scan = { ...catalogueOptions, directoriesForPreview, resolveScope };
+  const catalogue = await buildVariableCatalogue(scan);
+  expect(resolveScope).toHaveBeenCalledTimes(2);
+  const review = await buildVariableCatalogue({ ...scan, preview: true, reuseDirectories: true });
+  expect(review).toEqual(catalogue);
+  expect(resolveScope).toHaveBeenCalledTimes(2);
+  await buildVariableCatalogue({ ...scan, preview: true });
+  expect(resolveScope).toHaveBeenCalledTimes(4);
   expect(catalogue.projects).toHaveLength(1);
   expect(catalogue.projects[0].variables).toHaveLength(1);
   expect(catalogue.projects[0].workspaces.map((workspace) => workspace.id)).toEqual([
@@ -190,7 +199,16 @@ test("Git worktrees inherit project defaults and can override them independently
   expect(variableCatalogue.output.safeParse(catalogue).success).toBe(true);
   expect(JSON.stringify(catalogue)).not.toContain("worktree-key-test-value");
   await store.remove(mainScope, "API_KEY");
-  const workspaceOnly = await buildVariableCatalogue(catalogueOptions);
+  const warm = await buildVariableCatalogue({ ...scan, preview: true, reuseDirectories: true });
+  expect(warm.projects[0].variables).toEqual([]);
+  expect(resolveScope).toHaveBeenCalledTimes(4);
+  directoriesForPreview.expires = 0;
+  const workspaceOnly = await buildVariableCatalogue({
+    ...scan,
+    preview: true,
+    reuseDirectories: true,
+  });
+  expect(resolveScope).toHaveBeenCalledTimes(6);
   expect(workspaceOnly.projects).toHaveLength(1);
   expect(workspaceOnly.projects[0].variables).toEqual([]);
   expect(filterVariableCatalogue(workspaceOnly.projects, "LOCAL_KEY")).toHaveLength(1);

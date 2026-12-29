@@ -37,7 +37,11 @@ import {
 import { ProxySetupError, verifyProxy } from "./server/ironproxy";
 import { parseBulkVariables } from "./shared/bulk-paste";
 import { EnvironmentBroker, toolInstructions } from "./server/broker";
-import { buildVariableCatalogue, readWorkspaceDirectory } from "./server/catalogue";
+import {
+  buildVariableCatalogue,
+  readWorkspaceDirectory,
+  PreviewDirectories,
+} from "./server/catalogue";
 import { placedScope, refreshPlacement } from "./server/placement";
 import { hostScope, projectScope, workspaceScope } from "./server/store";
 
@@ -182,7 +186,12 @@ export default function contribute(server: PluginServerContext) {
     agentWorkspaces ??= paseo.workspaces;
     await ready.catch(() => {});
   });
-  async function catalogue(paseo: PluginHandlerContext["paseo"], preview = false) {
+  const directoriesForPreview = new PreviewDirectories();
+  async function catalogue(
+    paseo: PluginHandlerContext["paseo"],
+    preview = false,
+    reuseDirectories = false,
+  ) {
     await start();
     const [projects, workspaces] = await Promise.all([
       paseo.projects.list(),
@@ -195,6 +204,8 @@ export default function contribute(server: PluginServerContext) {
       workspaces,
       bindings: broker.scopes(),
       preview,
+      directoriesForPreview,
+      reuseDirectories,
     });
   }
   handle(variableCatalogue, async (_input, { paseo }) => ({
@@ -233,7 +244,7 @@ export default function contribute(server: PluginServerContext) {
       from,
       name,
       async () => {
-        const { projects, unavailableDirectories } = await catalogue(paseo, true);
+        const { projects, unavailableDirectories } = await catalogue(paseo, true, !confirm);
         let sourceLabel: string | undefined;
         const affected: string[] = [];
         const conflicts: string[] = [];

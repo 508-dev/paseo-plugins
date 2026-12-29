@@ -2,7 +2,7 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { managedId, placedScope } from "./placement";
 import path from "node:path";
 import type { CatalogueProject } from "../shared/environment";
-import { EnvironmentStore, projectScope, type ProjectScope } from "./store";
+import { EnvironmentStore, projectScope, workspaceScope, type ProjectScope } from "./store";
 
 // Git installs omit dev dependencies, and the plugin compiler resolves type imports too.
 // Derive SDK shapes through the host-provided server contract instead of @getpaseo/client.
@@ -19,7 +19,18 @@ export type WorkspaceReference = Pick<PaseoWorkspace, "id" | "name" | "workspace
   projectDisplayName: string | null;
   projectRootPath: string | null;
 };
+// Keep directory identities only. Never reuse them to authorize a write or return
+// a catalogue to the caller. Fresh scans replace the previous bounded snapshot.
+export class PreviewDirectories {
+  entries = new Map<
+    string,
+    { project: ProjectScope; local?: Awaited<ReturnType<typeof workspaceScope>> }
+  >();
+  expires = 0;
+}
 interface CatalogueOptions {
+  directoriesForPreview?: PreviewDirectories;
+  reuseDirectories?: boolean;
   store: EnvironmentStore;
   projects: ProjectReference[];
   workspaces: WorkspaceReference[];
@@ -56,9 +67,19 @@ export async function buildVariableCatalogue({
   bindings,
   home,
   preview = false,
+  directoriesForPreview,
+  reuseDirectories = false,
   resolveScope = projectScope,
 }: CatalogueOptions) {
   const saved = await store.catalogue();
+  const scan = new PreviewDirectories();
+  const cached =
+    preview &&
+    reuseDirectories &&
+    directoriesForPreview &&
+    directoriesForPreview.expires > Date.now()
+      ? directoriesForPreview.entries
+      : undefined;
   const locations: Location[] = projects.map((project) => ({
     directory: project.projectRootPath,
     root: project.projectRootPath,
@@ -86,20 +107,25 @@ export async function buildVariableCatalogue({
   for (let offset = 0; offset < directories.length; offset += 8) {
     await Promise.all(
       directories.slice(offset, offset + 8).map(async (directory) => {
+        const w = workspaceDirectories.get(directory);
+        const key = JSON.stringify([directory, w?.id, w?.projectId, w?.projectRootPath]);
+        const known = cached?.get(key);
         let scope: ProjectScope;
         try {
-          const w = workspaceDirectories.get(directory);
           scope =
-            w && managedId(directory, home) === w.id
+            known?.project ??
+            (w && managedId(directory, home) === w.id
               ? await placedScope(w, home)
-              : await resolveScope(directory);
+              : await resolveScope(directory));
         } catch {
           resolved.set(directory, null);
           return;
         }
         resolved.set(directory, scope);
-        if (workspaceDirectories.has(directory)) {
-          const variables = await store.readWorkspace(scope);
+        const local = w ? (known?.local ?? (await workspaceScope(scope))) : undefined;
+        scan.entries.set(key, { project: scope, local });
+        if (local) {
+          const variables = await store.read(local);
           localVariables.set(
             directory,
             variables.map(({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
@@ -114,6 +140,10 @@ export async function buildVariableCatalogue({
         }
       }),
     );
+  }
+  if (directoriesForPreview && !cached) {
+    directoriesForPreview.entries = scan.entries;
+    directoriesForPreview.expires = Date.now() + 60_000;
   }
   const savedScopeIds = new Set(saved.map(({ scopeId }) => scopeId));
   if (preview)
