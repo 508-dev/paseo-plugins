@@ -1949,24 +1949,24 @@ test("review settings affect only new pending requests and never extend approved
   try {
     const now = Date.now();
     issue();
-    minutes = "30";
+    minutes = schema.parse({ minutes: "20" }).minutes;
     issue();
     const [first, next] = broker.approvals.list(workspace);
     expect(first.expiresAt).toBe(now + 600000);
-    expect(next.expiresAt).toBe(now + 1800000);
+    expect(next.expiresAt).toBe(now + 1200000);
     await broker.variableProposals.create(
       scope,
       { variables: [{ name: "NEW", description: "", publicValue: "test" }] },
       new AbortController().signal,
     );
     minutes = "1";
-    expect((await broker.variableProposals.list(scope))[0].expiresAt).toBe(now + 1800000);
+    expect((await broker.variableProposals.list(scope))[0].expiresAt).toBe(now + 1200000);
     broker.approvals.decide(workspace, next.id, "timed");
     expect(next.expiresAt).toBe(now + 600000);
     vi.setSystemTime(now + 600001);
     expect(broker.approvals.list(workspace)).toEqual([]);
     expect(await broker.variableProposals.list(scope)).toHaveLength(1);
-    vi.setSystemTime(now + 1800001);
+    vi.setSystemTime(now + 1200001);
     expect(await broker.variableProposals.list(scope)).toHaveLength(0);
   } finally {
     vi.useRealTimers();

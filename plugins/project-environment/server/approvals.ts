@@ -1,3 +1,4 @@
+import type { RequestNotice } from "./notifications";
 import { requestDeadline } from "../shared/expiry";
 import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "../shared/environment";
@@ -42,7 +43,10 @@ function fingerprint(
 }
 
 export class CommandApprovals {
-  constructor(private deadline: () => number = requestDeadline) {}
+  constructor(
+    private deadline: () => number = requestDeadline,
+    private notify?: RequestNotice,
+  ) {}
   private entries = new Map<string, Entry>();
   private prune() {
     for (const [id, entry] of this.entries)
@@ -189,6 +193,7 @@ export class CommandApprovals {
         expiresAt: this.deadline(),
       },
     });
+    this.notify?.(workspace, "command");
     throw new ApprovalRequired(id);
   }
 }

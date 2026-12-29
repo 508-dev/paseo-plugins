@@ -1,3 +1,4 @@
+import { StorageSettings } from "./security";
 import { HostDefaults } from "./host-defaults";
 import { HostNavigation } from "./host-directory";
 import { messages } from "./messages";
@@ -335,8 +336,11 @@ function VariableRows({
     [drop, target, cache, hostId],
   );
   const save = useCallback(
-    async (variable: Parameters<typeof update>[0]["variable"]) => {
-      await update({ target, variable });
+    async (
+      variable: Parameters<typeof update>[0]["variable"],
+      access?: Parameters<typeof update>[0]["access"],
+    ) => {
+      await update({ target, variable, access });
       await Promise.all(
         ["project-environment", "project-environment-catalogue"].map((key) =>
           cache.invalidateQueries({ queryKey: [key, hostId] }),
@@ -374,10 +378,20 @@ export function VariableCatalogueScreen({
 }: CatalogueScreenProps) {
   const { t } = useTranslation(messages);
 
+  const settings = params.scope === "settings";
+  const openSettings = useCallback(
+    () =>
+      openScreen({
+        screenId: "variables",
+        params: { scope: "settings", from: params.scope === "host" ? "host" : "all" },
+      }),
+    [openScreen, params.scope],
+  );
   const read = useRpc(variableCatalogue);
   const catalogue = useQuery({
     queryKey: ["project-environment-catalogue", host.id],
     queryFn: () => read({}),
+    enabled: !settings,
   });
   const [query, setQuery] = useState(initialSearch);
   const changeQuery = useCallback(
@@ -398,7 +412,12 @@ export function VariableCatalogueScreen({
         alignSelf: "center" as const,
       },
       introduction: { gap: 8 },
-      title: { color: theme.colors.foreground, fontSize: 16, fontWeight: "600" as const },
+      title: {
+        color: theme.colors.foreground,
+        fontSize: 16,
+        fontWeight: "600" as const,
+        flexShrink: 1,
+      },
       detail: { color: theme.colors.foregroundMuted, fontSize: 13 },
       toolbar: {
         flexDirection: "row" as const,
@@ -445,6 +464,15 @@ export function VariableCatalogueScreen({
       project.workspaces.reduce((local, workspace) => local + workspace.variables.length, 0),
     0,
   );
+  if (settings)
+    return (
+      <StorageSettings
+        theme={theme}
+        host={host}
+        layout={layout}
+        back={params.from === "host" ? openHost : back}
+      />
+    );
   let emptyText = t("emptyCatalogue");
   if (catalogue.data?.projects.length || catalogue.data?.hostVariables?.length)
     emptyText = t("noSearchResults");
@@ -470,13 +498,18 @@ export function VariableCatalogueScreen({
               </Text>
             </View>
           )}
-          <Text style={styles.title}>
-            {hostOnly
-              ? t("hostDefaults")
-              : projectId
-                ? all.find((p) => p.scopeId === projectId)?.name
-                : t("variables")}
-          </Text>
+          <View style={styles.toolbar}>
+            <Text style={styles.title}>
+              {hostOnly
+                ? t("hostDefaults")
+                : projectId
+                  ? all.find((p) => p.scopeId === projectId)?.name
+                  : t("variables")}
+            </Text>
+            {!projectId && (
+              <ActionButton label={t("pluginSettings")} theme={theme} onPress={openSettings} />
+            )}
+          </View>
           <View style={workspaceHeading}>
             <Icon name="Server" size={15} color={theme.colors.foregroundMuted} />
             <Text style={styles.detail}>{host.label}</Text>
@@ -511,7 +544,7 @@ export function VariableCatalogueScreen({
         {catalogue.isPending ? <Text style={styles.detail}>{t("loadingSaved")}</Text> : null}
         {catalogue.isError ? (
           <Text accessibilityRole="alert" style={styles.detail}>
-            {t("catalogueError")}
+            {t("catalogueError")} {t("storageHint")}
           </Text>
         ) : null}
         {catalogue.isSuccess &&

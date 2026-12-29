@@ -203,11 +203,14 @@ export const deleteVariable = defineRpc({
   input: z.object({ target: variableTarget, name: variableName }).strict(),
   output: z.object({}),
 });
+const editAccess = z.object({ previous: z.boolean(), askFirst: z.boolean(), only: z.boolean() });
+export type EditAccess = z.infer<typeof editAccess>;
 export const updateVariable = defineRpc({
   name: "environment.update",
   input: z.object({
     target: variableTarget,
     variable: variableInput.pick({ name: true, value: true, description: true }),
+    access: editAccess.optional(),
   }),
   output: z.object({}),
 });

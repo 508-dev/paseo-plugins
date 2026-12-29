@@ -1,3 +1,4 @@
+import { StorageSettings } from "./client/security";
 import { RequestSettings } from "./client/request-settings";
 import { ChatProposal, WorkspaceProposals } from "./client/proposals";
 import { ChatApproval, WorkspaceApprovals } from "./client/access";
@@ -22,6 +23,12 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({
+    id: "security",
+    title: messages.message("storageTitle"),
+    icon: "ShieldCheck",
+    Component: StorageSettings,
+  });
   client.addSettingsScreen({
     id: "requests",
     title: messages.message("requestExpiry"),

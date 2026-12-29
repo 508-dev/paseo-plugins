@@ -21,6 +21,8 @@ import {
   saveVariable,
   removeVariable,
   type variableInput,
+  type EditAccess,
+  updateVariable,
 } from "../shared/environment";
 import { VariableCard } from "./variable-card";
 import { ActionButton } from "./action-button";
@@ -148,7 +150,7 @@ function ScopedEnvironment({
     },
     [invalidate],
   );
-  const saveExisting = useCallback(
+  const addVariable = useCallback(
     async (variable: z.infer<typeof variableInput>) => {
       setNotice(null);
       await save({ workspaceId, scope, variable });
@@ -165,18 +167,18 @@ function ScopedEnvironment({
     },
     [remove, workspaceId, scope, invalidate],
   );
-  const [editor, setEditor] = useState(() => new EnvironmentEditor({ save: saveExisting }));
+  const [editor, setEditor] = useState(() => new EnvironmentEditor({ save: addVariable }));
   const form = useSyncExternalStore(editor.subscribe, editor.getState);
   const pending = form.status === "pending";
   const openAdd = useCallback(() => {
-    setEditor(new EnvironmentEditor({ save: saveExisting }));
+    setEditor(new EnvironmentEditor({ save: addVariable }));
     setApproval(undefined);
     setUseProxy(false);
     setUrl("");
     setMethod("GET");
     setBulk(false);
     setAdding(true);
-  }, [saveExisting]);
+  }, [addVariable]);
   const override = useCallback(
     (v: {
       name: string;
@@ -184,7 +186,7 @@ function ScopedEnvironment({
       proxyUrl?: string;
       proxyMethod?: AllowedRequest["method"];
     }) => {
-      const next = new EnvironmentEditor({ save: saveExisting });
+      const next = new EnvironmentEditor({ save: addVariable });
       next.set("name", v.name);
       next.set("description", v.description);
       setEditor(next);
@@ -195,7 +197,7 @@ function ScopedEnvironment({
       setBulk(false);
       setAdding(true);
     },
-    [saveExisting],
+    [addVariable],
   );
   const dismissAdd = useCallback(
     (open: boolean) => {
@@ -256,6 +258,16 @@ function ScopedEnvironment({
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
   }, [data, isProject, workspaceId]);
+  const update = useRpc(updateVariable);
+  const saveExisting = useCallback(
+    async (variable: z.infer<typeof variableInput>, access?: EditAccess) => {
+      if (!target) throw new Error("Variable scope unavailable");
+      setNotice(null);
+      await update({ target, variable, access });
+      await invalidate();
+    },
+    [target, update, invalidate],
+  );
   const askFirst = approval ?? suggestApproval(form.name);
   const submit = useCallback(async () => {
     const existingNames = savedVariables?.map((variable) => variable.name) ?? [];
@@ -402,7 +414,9 @@ function ScopedEnvironment({
                 </View>
                 {variables.isError && (
                   <View style={styles.actions}>
-                    <Text style={styles.error}>{t("loadError")}</Text>
+                    <Text style={styles.error}>
+                      {t("loadError")} {t("storageHint")}
+                    </Text>
                     <ActionButton label={t("retry")} onPress={retry} theme={theme} />
                   </View>
                 )}
@@ -446,7 +460,9 @@ function ScopedEnvironment({
         {variables.isPending ? <Text style={styles.detail}>{t("loading")}</Text> : null}
         {variables.isError ? (
           <>
-            <Text style={styles.error}>{t("loadError")}</Text>
+            <Text style={styles.error}>
+              {t("loadError")} {t("storageHint")}
+            </Text>
             <ActionButton label={t("retry")} onPress={retry} theme={theme} />
           </>
         ) : null}
@@ -459,7 +475,7 @@ function ScopedEnvironment({
         {target &&
           matches?.map((variable) => (
             <VariableCard
-              key={JSON.stringify([variable.name, variable.proxyUrl])}
+              key={JSON.stringify([target, variable.name, variable.proxyUrl])}
               askFirst={variable.askFirst}
               requests={variable.requests}
               proxyUrl={variable.proxyUrl}
