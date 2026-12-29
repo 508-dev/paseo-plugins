@@ -5,7 +5,14 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { connections, describeLink, linkedSecrets, vaultChange } from "./shared/vault";
+import { discoverDesktopAccounts } from "./server/connections";
+import {
+  discoverAccounts,
+  connections,
+  describeLink,
+  linkedSecrets,
+  vaultChange,
+} from "./shared/vault";
 import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
@@ -274,6 +281,14 @@ export default function contribute(server: PluginServerContext) {
       confirm,
       overwrite,
     );
+  });
+  handle(discoverAccounts, async () => {
+    await start();
+    try {
+      return { accounts: await discoverDesktopAccounts() };
+    } catch {
+      throw new Error("Account discovery unavailable");
+    }
   });
   handle(connections, async (input) => {
     await start();

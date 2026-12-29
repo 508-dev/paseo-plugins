@@ -4,6 +4,10 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { z } from "zod";
 import {
+  discoverAccounts,
+  vaultName,
+  accountName,
+  identifier,
   describeLink,
   connections,
   linkedSecrets,
@@ -83,7 +87,43 @@ export function ConnectionSettings({ theme }: Props) {
       tell("Could not load linked secrets.");
     }
   }, [links, list]);
+  const discover = useRpc(discoverAccounts);
+  const [accounts, found] = useState<z.infer<typeof discoverAccounts.output>["accounts"]>([]);
+  const find = useCallback(async () => {
+    wait(true);
+    tell("");
+    try {
+      const response = await discover({});
+      found(response.accounts);
+      if (!response.accounts.length)
+        tell("No accounts found. Enter the account name from the 1Password sidebar.");
+    } catch {
+      tell("Couldn’t list accounts with the 1Password CLI. Enter your account name manually.");
+    } finally {
+      wait(false);
+    }
+  }, [discover]);
+  const suggestions = useMemo(
+    () =>
+      accounts.map((a) => ({
+        ...a,
+        pick: () => {
+          edit((d) => ({ ...d, account: a.id }));
+          tell("");
+        },
+      })),
+    [accounts],
+  );
+  const suggested = accounts.find((a) => a.id === draft?.account)?.domain ?? "1Password";
+  const label = draft?.name?.trim() || suggested;
+  const validLabel =
+    vaultName.safeParse(label).success &&
+    !result?.connections.some((c) => c.id !== draft?.id && c.name === label);
+  const validAccount = (draft?.mode === "desktop" ? accountName : identifier).safeParse(
+    draft?.account?.trim(),
+  ).success;
   const start = useCallback(() => {
+    found([]);
     edit({ mode: "desktop", permission: "read" });
     type("");
     tell("");
@@ -95,17 +135,17 @@ export function ConnectionSettings({ theme }: Props) {
   const name = useCallback((v: string) => edit((d) => ({ ...d, name: v })), []);
   const account = useCallback((v: string) => edit((d) => ({ ...d, account: v })), []);
   const connect = useCallback(() => {
-    if (draft?.name && draft.account && draft.mode)
+    if (validLabel && validAccount && draft?.account && draft.mode)
       void run({
         action: "connect",
         id: draft.id,
-        name: draft.name,
-        account: draft.account,
+        name: label,
+        account: draft.account.trim(),
         mode: draft.mode,
         permission: result?.writes && draft.mode !== "cli" ? (draft.permission ?? "read") : "read",
         token: draft.mode === "service" ? token : undefined,
       });
-  }, [draft, token, run, result?.writes]);
+  }, [draft, token, run, result?.writes, label, validLabel, validAccount]);
   const actions = useMemo(
     () =>
       result?.connections.map((c) => ({
@@ -126,7 +166,9 @@ export function ConnectionSettings({ theme }: Props) {
         mode,
         pick: () => {
           type("");
-          edit((d) => ({ ...d, mode, permission: "read" }));
+          found([]);
+          tell("");
+          edit((d) => ({ ...d, mode, account: "", permission: "read" }));
         },
       })),
     [],
@@ -230,18 +272,46 @@ export function ConnectionSettings({ theme }: Props) {
           </View>
           <Field
             theme={theme}
-            label="Connection name"
+            label="Connection name (optional)"
+            placeholder={suggested}
             value={draft.name ?? ""}
             onChangeText={name}
             disabled={busy}
           />
           <Field
             theme={theme}
-            label="1Password account ID"
+            label={draft.mode === "desktop" ? "Account name or ID" : "1Password account ID"}
+            placeholder={draft.mode === "desktop" ? "As shown in the 1Password sidebar" : undefined}
             value={draft.account ?? ""}
             onChangeText={account}
             disabled={busy || !!draft.id}
           />
+          {!validLabel && (
+            <Note theme={theme}>
+              Choose a unique connection name using letters, numbers, spaces, periods, underscores
+              or hyphens.
+            </Note>
+          )}
+          {draft.mode === "desktop" && !draft.id && (
+            <View style={row}>
+              <ActionButton
+                theme={theme}
+                label="Find accounts on this host"
+                onPress={find}
+                disabled={busy}
+              />
+              {suggestions.map((a) => (
+                <ActionButton
+                  key={a.id}
+                  theme={theme}
+                  label={a.domain + " · " + a.id.slice(-6)}
+                  onPress={a.pick}
+                  disabled={busy}
+                  variant={draft.account === a.id ? "primary" : "outline"}
+                />
+              ))}
+            </View>
+          )}
           {draft.mode === "service" &&
             (result?.encrypted ? (
               <Field
@@ -259,7 +329,8 @@ export function ConnectionSettings({ theme }: Props) {
             ))}
           {draft.mode === "desktop" && (
             <Note theme={theme}>
-              Authorize Project Environment in the 1Password app on this host.
+              In 1Password on this host, turn on Settings → Developer → Integrate with 1Password
+              SDKs. Then connect and approve the prompt.
             </Note>
           )}
           {result?.writes && draft.mode !== "cli" ? (
@@ -290,7 +361,10 @@ export function ConnectionSettings({ theme }: Props) {
               variant="primary"
               onPress={connect}
               disabled={
-                busy || !draft.account || !draft.name || (draft.mode === "service" && !token)
+                busy ||
+                !validAccount ||
+                !validLabel ||
+                (draft.mode === "service" && (!token || !result?.encrypted))
               }
             />
           </View>

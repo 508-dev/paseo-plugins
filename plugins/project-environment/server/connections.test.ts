@@ -1,3 +1,6 @@
+import { secretChoices } from "../client/secret-choices";
+import { discoverDesktopAccounts } from "./connections";
+import { accountName as desktopName } from "../shared/vault";
 import { test, expect, vi, afterEach } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -239,4 +242,59 @@ test("disconnect while a second field is loading blocks the whole command", asyn
   await store.resolve(entry);
   await manager.command({ action: "disconnect", id });
   await expect(store.recheckLinks(project, [entry, local])).rejects.toThrow("1Password");
+});
+
+test("desktop discovery returns only domains and account IDs, manual names can contain spaces", async () => {
+  expect(desktopName.parse(" Example Team ")).toBe("Example Team");
+  const run = vi.fn(async () =>
+    JSON.stringify([
+      {
+        account_uuid: "demo",
+        url: "https://team.1password.com/",
+        email: "private@example.test",
+        user_uuid: "user",
+      },
+    ]),
+  );
+  expect(await discoverDesktopAccounts(run)).toEqual([
+    { domain: "team.1password.com", id: "demo" },
+  ]);
+  expect(run).toHaveBeenCalledWith(
+    ["account", "list", "--format=json"],
+    "",
+    expect.any(AbortSignal),
+  );
+});
+
+test("composer respects inheritance and only inserts validated names and operation IDs", () => {
+  const v = { name: "DEMO_KEY", description: "do not insert", askFirst: true };
+  const data = {
+    scopeId: "x",
+    variables: [v],
+    workspaceVariables: [
+      {
+        ...v,
+        proxyUrl: "https://example.com/self",
+        requests: [{ id: "list_dns", method: "GET" as const, url: "https://example.com/records" }],
+      },
+    ],
+    hostVariables: [v, { ...v, name: "EXCLUDED" }],
+    disabledHost: ["EXCLUDED"],
+    allowedDefaults: ["DEMO_KEY"],
+  };
+  const choices = secretChoices(data, "");
+  expect(choices.map((c) => c.scope)).toEqual(["Workspace", "Workspace"]);
+  expect(secretChoices(data, "records")[0].text).toBe(
+    "Use DEMO_KEY via project_environment_request with operation list_dns. ",
+  );
+  expect(secretChoices({ ...data, workspaceVariables: [] }, "")).toEqual([
+    {
+      name: v.name,
+      scope: "Project",
+      policy: "Automatic",
+      destination: "",
+      text: "Use DEMO_KEY via project_environment_run. ",
+    },
+  ]);
+  expect(secretChoices({ ...data, workspaceVariables: [v] }, "")[0].policy).toBe("Ask first");
 });

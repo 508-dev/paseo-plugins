@@ -22,10 +22,21 @@ export const reference = z
 export const mode = z.enum(["desktop", "service", "cli"]);
 export const permission = z.enum(["read", "create", "update"]);
 export const identifier = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/);
+export const accountName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const discoverAccounts = defineRpc({
+  name: "environment.1password-accounts",
+  input: z.object({}).strict(),
+  output: z.object({ accounts: z.array(z.object({ id: identifier, domain: z.string() })) }),
+});
 export const connectionInfo = z.object({
   id: z.string().uuid(),
   name: vaultName,
-  account: identifier,
+  account: accountName,
   mode,
   permission,
   connected: z.boolean(),

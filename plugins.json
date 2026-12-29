@@ -2,8 +2,8 @@
   {
     "slug": "project-environment",
     "id": "project-environment",
-    "name": "Project environment",
-    "description": "Save project variables and use them in agent commands without reopening sessions.",
+    "name": "Project Environment & Secrets",
+    "description": "Manage environment variables, API keys and 1Password secrets across projects and workspaces. Review agent access in chat.",
     "package": "@508-dev/paseo-project-environment",
     "version": "0.2.1",
     "paseo": ">=0.13.0",

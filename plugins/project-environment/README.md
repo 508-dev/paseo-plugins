@@ -1,12 +1,14 @@
-# Project environment
+# Project Environment & Secrets
 
 Save environment variables in Paseo and let your agents use them in commands and API requests. Add an API key once, describe what it is for, and ask an agent to use it without editing `.env` files or pasting the key into chat.
 
 The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
 
+On supported clients, open **Secrets** above an agent’s composer. Choose an environment variable or a named protected operation to insert a reference into the draft. Review the draft before sending. This doesn’t approve a command or put the value into chat.
+
 ## 1Password
 
-Open **Settings → Connections → 1Password** on each host and select **Add connection**. Give the connection a unique name and enter your account ID. **Test connection** lists accessible vaults. Disconnecting removes the saved token and leaves links unavailable until you reconnect.
+Open **Settings → Connections → 1Password** on each host and select **Add connection**. On a Mac, enable **Settings → Developer → Integrate with 1Password SDKs** in 1Password. Choose **Desktop app** and enter the account name from the top of the 1Password sidebar, or use **Find accounts on this host** if the 1Password CLI is installed. The optional connection name is a label for this host. Use the UUID if two accounts have the same name. **Test connection** lists accessible vaults. Disconnecting removes the saved token and leaves links unavailable until you reconnect.
 
 - **Desktop app** uses the [1Password SDK](https://www.1password.dev/sdks). Approve access on the computer running Paseo. Authorization can expire.
 - **Service account** requires encrypted Project Environment storage. Use a dedicated token scoped to the required vaults. The account ID is an owner-supplied label for this method. The token determines actual vault access.

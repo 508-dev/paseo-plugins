@@ -10,6 +10,19 @@ const stored = connectionInfo.extend({ token: z.string().min(1).optional() }).st
 type Stored = z.infer<typeof stored>;
 export const connectionFile = z.array(stored).max(64);
 type Command = z.infer<typeof connections.input>;
+// The CLI also returns email and user identifiers. Keep those out of RPC responses.
+export async function discoverDesktopAccounts(run = cli) {
+  const data = JSON.parse(
+    await run(["account", "list", "--format=json"], "", AbortSignal.timeout(5000)),
+  );
+  return z
+    .array(z.object({ account_uuid: identifier, url: z.string() }))
+    .parse(data)
+    .map(({ account_uuid: id, url }) => ({
+      id,
+      domain: new URL(url.includes("://") ? url : "https://" + url).hostname,
+    }));
+}
 export interface Adapter {
   vaults(): Promise<Option[]>;
   items(vault: string): Promise<Option[]>;
@@ -150,6 +163,8 @@ export class Connections {
     let options: Option[] = [];
     if (input.action === "connect") {
       const { action: _, ...data } = input;
+      if (data.mode !== "desktop" && !identifier.safeParse(data.account).success)
+        throw new VaultError();
       const previous = rows.find((r) => r.id === data.id);
       if (
         data.id &&
