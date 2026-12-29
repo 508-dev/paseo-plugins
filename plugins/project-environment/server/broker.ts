@@ -1,3 +1,4 @@
+import type { RequestNotice } from "./notifications";
 import { VariableProposals } from "./proposals";
 import { ApprovalError, ApprovalRequired, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
@@ -12,7 +13,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import path from "node:path";
 import { z } from "zod";
 import { execute, executionInput, ProxyOnlyError } from "./execute";
-import { EnvironmentStore, hostScope, privateWrite, readJson, type ProjectScope } from "./store";
+import { EncryptedDocuments } from "./encryption";
+import { EnvironmentStore, hostScope, type ProjectScope } from "./store";
 
 import { proxyRequest, ProxySetupError } from "./ironproxy";
 import { allowedRequest, type AllowedRequest, variableName } from "../shared/environment";
@@ -63,6 +65,14 @@ export class EnvironmentBroker {
     { binding: BrokerState["bindings"][number]; id: string | number }
   >();
   private transports = new Set<StreamableHTTPServerTransport>();
+  readonly documents: EncryptedDocuments;
+  paused = false;
+  get busy() {
+    return !!(this.transports.size || this.active || this.pendingCalls.size);
+  }
+  get running() {
+    return !!this.server;
+  }
   readonly store: EnvironmentStore;
   readonly variableProposals: VariableProposals;
   readonly approvals: CommandApprovals;
@@ -72,10 +82,15 @@ export class EnvironmentBroker {
     private resolvePlacement: (scope: ProjectScope) => Promise<ProjectScope> = async (scope) =>
       scope,
     deadline?: () => number,
+    notify?: RequestNotice,
   ) {
-    this.approvals = new CommandApprovals(deadline);
-    this.store = new EnvironmentStore(path.join(directory, "projects"));
-    this.variableProposals = new VariableProposals(this.store, deadline);
+    this.approvals = new CommandApprovals(deadline, notify);
+    this.documents = new EncryptedDocuments(
+      directory,
+      (value) => brokerState.safeParse(value).success,
+    );
+    this.store = new EnvironmentStore(path.join(directory, "projects"), this.documents);
+    this.variableProposals = new VariableProposals(this.store, deadline, notify);
   }
 
   private drafts = new Map<string, AllowedRequest[]>();
@@ -99,13 +114,19 @@ export class EnvironmentBroker {
   async start(): Promise<void> {
     if (process.platform === "win32")
       throw new Error("Project environment requires a macOS or Linux daemon");
-    const stored = await readJson(path.join(this.directory, "broker.json"));
+    await this.documents.initialize();
+    if (this.documents.locked || this.server) return;
+    const stored = await this.documents.read(path.join(this.directory, "broker.json"));
     const parsed = brokerState.safeParse(stored);
     if (stored !== null && !parsed.success)
       throw new Error("Environment broker storage is invalid");
     if (parsed.success) this.state = parsed.data;
     const port = stored === null ? 0 : this.state.port;
     const server = createServer((request, response) => {
+      if (this.paused || this.documents.locked) {
+        response.writeHead(503).end("Unlock Project Environment in Storage & security");
+        return;
+      }
       const binding = this.state.bindings.find((entry) => request.url === `/mcp/${entry.token}`);
       const validHost = request.headers.host === `127.0.0.1:${this.state.port}`;
       if (!binding || !validHost || request.headers.origin) {
@@ -455,7 +476,7 @@ export class EnvironmentBroker {
   }
 
   private persist(): Promise<void> {
-    return privateWrite(path.join(this.directory, "broker.json"), this.state);
+    return this.documents.write(path.join(this.directory, "broker.json"), this.state);
   }
 
   async close(): Promise<void> {
@@ -477,5 +498,6 @@ export class EnvironmentBroker {
       await closed;
       this.server = null;
     }
+    this.documents.close();
   }
 }

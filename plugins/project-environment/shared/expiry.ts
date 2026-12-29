@@ -1,7 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
-export const reviewMinutes = ["1", "5", "10", "15", "30", "60"] as const;
+export const reviewMinutes = ["1", "5", "10", "15", "20", "30", "60"] as const;
 export const requestSettings = defineSettings({
   id: "requests",
   scope: "host",

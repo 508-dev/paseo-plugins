@@ -4,6 +4,12 @@ Save environment variables in Paseo and let your agents use them in commands and
 
 The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
 
+## Approval notifications
+
+On supported hosts, a new command approval or save proposal triggers a generic Paseo notification. A tap opens the Environment view when the workspace can be identified uniquely. Opening a notification never grants access. The message omits commands, variable names, values, descriptions and paths.
+
+Open **Environment variables → Settings → Approval notifications** on the sending host. The last request result lasts until the plugin reloads. **Send test** checks the same notification channel without creating a request or changing the last result. Acceptance by Paseo does not confirm an OS banner. If no alert appears, check Paseo’s plugin notification preferences, OS notification permissions, Focus settings and other connected devices.
+
 ## Review agent proposals
 
 > Generate a 32-byte session secret using randomBytes and propose saving it as SESSION_SECRET. Check the proposal status after I review it.
@@ -66,7 +72,7 @@ Choose **Move to host defaults** on a project or workspace variable to preview k
 
 ## Agent access
 
-In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.
+Open **Edit → Agent access** on a saved variable to choose **Ask first** or **Automatic** and save. Protected credentials retain their route policy. In the workspace Environment panel, choose **Agent access** beside Saved variables to change one or several settings in the selected scope. Project defaults apply across worktrees. A workspace override has its own access setting. New names containing TOKEN, SECRET, PASSWORD, PRIVATE_KEY, API_KEY or DATABASE_URL start with **Ask first**, including new entries in a bulk paste. Existing entries retain their policy when edited. Previously saved ordinary variables remain automatic.
 
 - **Automatic** lets commands receive the value immediately.
 - **Ask first** pauses the original tool call. Review the directory, command, request ID and variable names in the workspace Environment panel or the chat footer (on supported clients). All interactive chats in that workspace can show the same request. **Allow once** and **Allow for 10 minutes** run the command immediately and return its result to the waiting agent. A timed result includes an approval ID for identical follow-up commands. Active grants collapse to a summary with the variable names and expiry time. Tap the summary to review the directory and command, or choose **Revoke** directly to stop future reuse. **Deny** and expiry return an error without running anything. If the provider times out or disconnects while waiting, the pending request is canceled. Start a new request to try again.
@@ -76,7 +82,9 @@ Choose **Always allow…** on a pending command to select individual Ask first v
 
 In **Agent access**, choose **Restore Ask first** for an inherited exception, or check a local variable and save. Revoking a timed grant leaves persistent permissions unchanged. Persistent permissions survive plugin reloads.
 
-In Project environment settings, open **Request expiration** and choose **Time to review**. The host saves your choice immediately. New command approvals and variable save requests expire after 1, 5, 10 (default), 15, 30 or 60 minutes. Existing requests keep their original deadline. A disconnected agent or a provider timeout can cancel a command earlier.
+Open **Environment variables → Settings → Request expiration → Time to review**. The same settings are available from **Host defaults → Settings** and from Project environment in plugin settings. The host saves your choice immediately. New command approvals and variable save requests expire after 1, 5, 10 (default), 15, 20, 30 or 60 minutes. Existing requests keep their original deadline. A disconnected agent or a provider timeout can cancel a command earlier.
+
+On hosts with plugin notification support, new command approvals and save proposals send generic alerts. Enable notifications for the plugin in Paseo settings. Alerts omit names, values, commands and paths. Delivery depends on client preferences, focus and platform support. Review requests in Environment or the chat footer.
 
 Temporary grants still expire ten minutes after approval. Reloading the plugin clears pending requests and temporary grants. Each grant covers the same workspace, directory, command text, timeout, ordered variable names and saved data. The ID is a bearer capability. Agents in a workspace share the broker endpoint. Approval does not authenticate a particular agent or freeze the contents of scripts. Approved commands can read and transmit values, and processes with filesystem access as the daemon account can read plugin storage. For sensitive operations, prefer a constrained protected route.
 
@@ -174,7 +182,9 @@ The next environment command uses the updated set of variables. You do not need 
 
 ## Storage and access
 
-Save values through the panel rather than chat. Variables are stored outside the project in owner-only plaintext files on the daemon host. Commands run with that host user's filesystem and network access and can perform whatever API operations a key permits. Redaction reduces accidental disclosure but cannot prevent a command from writing or transmitting a credential.
+Open **Environment variables → Settings → Storage & security** on each host. Existing installs keep owner-only plaintext storage until you choose **Enable encryption**. Check the selected key provider and scope count, then save the recovery key outside Paseo. Re-enter it within ten minutes and choose **Encrypt now**. Older copies, snapshots and clipboard history may still hold plaintext. See [key setup and recovery](docs/storage.md).
+
+Save values through the panel. Encryption protects saved files, including broker bindings. A process running as the daemon account may be able to use the unlocked key or the broker. Commands run with that host user's filesystem and network access and can perform whatever API operations a key permits. Redaction reduces accidental disclosure but cannot prevent a command from writing or transmitting a credential.
 
 See [OVERVIEW.md](OVERVIEW.md) for the storage path, execution limits, output handling, and access boundaries.
 

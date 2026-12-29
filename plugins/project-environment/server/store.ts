@@ -1,21 +1,13 @@
+import { plainDocuments, type Documents } from "./documents";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import {
-  lstat,
-  chmod,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
   type CopyStatus,
+  type EditAccess,
   proxyRoute,
   variableInput,
   variableName,
@@ -38,7 +30,7 @@ const storedAskVariable = variableMetadata
   .transform(({ approvalValue, ...metadata }) => ({ ...metadata, value: approvalValue }));
 const exceptions = z.record(variableName, z.string().uuid());
 export const hostScope = { id: "host", cwd: "" } as const;
-const documentSchema = z.object({
+export const documentSchema = z.object({
   disabledHost: z.array(variableName).optional(),
   allowedDefaults: exceptions.optional(),
   variables: z.array(z.union([storedProxyVariable, storedAskVariable, variableInput])).max(256),
@@ -119,36 +111,12 @@ export async function workspaceScope(project: ProjectScope): Promise<StorageScop
   };
 }
 
-export async function privateDirectory(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  await chmod(directory, 0o700);
-}
-
-export async function privateWrite(file: string, value: unknown): Promise<void> {
-  await privateDirectory(path.dirname(file));
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: "wx" });
-    await rename(temporary, file);
-  } finally {
-    await rm(temporary, { force: true });
-  }
-}
-
-export async function readJson(file: string): Promise<unknown | null> {
-  try {
-    return JSON.parse(await readFile(file, "utf8"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    // Parser errors can include stored secret values. Never attach them to an RPC error.
-    // oxlint-disable-next-line preserve-caught-error
-    throw new Error("Cannot read project environment storage");
-  }
-}
-
 export class EnvironmentStore {
   private writes: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string) {}
+  constructor(
+    private directory: string,
+    private documents: Documents = plainDocuments,
+  ) {}
 
   private async file(scope: StorageKey) {
     if (!scope.projectScopeId) return path.join(this.directory, `${scope.id}.json`);
@@ -176,7 +144,7 @@ export class EnvironmentStore {
   }
 
   private async document(scope: StorageKey) {
-    const data = await readJson(await this.file(scope));
+    const data = await this.documents.read(await this.file(scope));
     if (data === null)
       return {
         variables: [] as Variable[],
@@ -338,7 +306,7 @@ export class EnvironmentStore {
           throw new Error("Preview changed");
         const { directory } = z
           .object({ directory: z.string().optional() })
-          .parse(await readJson(await this.file(source)));
+          .parse(await this.documents.read(await this.file(source)));
         await this.write(hostScope, [
           ...host.filter((v) => v !== destination),
           { ...variable, askFirst: true, accessId: undefined },
@@ -382,7 +350,7 @@ export class EnvironmentStore {
     const entries: StoredProjectMetadata[] = [];
     for (const file of files.toSorted()) {
       if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
-      const document = await readJson(path.join(this.directory, file));
+      const document = await this.documents.read(path.join(this.directory, file));
       if (document === null) continue;
       // This projection strips values before anything enters the searchable catalogue.
       const parsed = metadataDocumentSchema.safeParse(document);
@@ -495,14 +463,27 @@ export class EnvironmentStore {
   async updateExisting(
     scope: StorageKey,
     { name, description, value }: Pick<Variable, "name" | "description" | "value">,
+    access?: EditAccess,
   ) {
     return this.enqueue(async () => {
-      const document = await readJson(await this.file(scope));
+      const document = await this.documents.read(await this.file(scope));
       const { directory } = z.object({ directory: z.string().optional() }).parse(document);
       const variables = await this.read(scope);
       const entry = variables.find((v) => v.name === name);
       if (!entry) throw new Error("Variable no longer exists");
-      Object.assign(entry, { description, value });
+      if (access) {
+        if (
+          entry.proxyUrl ||
+          !!entry.askFirst !== access.previous ||
+          (entry.value !== value && access.only)
+        )
+          throw new Error("Variable changed. Refresh first.");
+        if (access.askFirst !== access.previous) {
+          entry.askFirst = access.askFirst;
+          delete entry.accessId;
+        }
+      }
+      if (!access?.only) Object.assign(entry, { description, value });
       await this.write({ ...scope, cwd: directory }, variables);
     });
   }
@@ -518,7 +499,7 @@ export class EnvironmentStore {
     method: NonNullable<Variable["proxyMethod"]> = "GET",
   ) {
     return this.enqueue(async () => {
-      const document = await readJson(await this.file(scope));
+      const document = await this.documents.read(await this.file(scope));
       const directory = z.object({ directory: z.string().optional() }).parse(document).directory;
       const variables = await this.read(scope);
       const entry = variables.find((v) => v.name === name);
@@ -560,7 +541,7 @@ export class EnvironmentStore {
       if (!entries.some((v) => v.name === name)) throw new Error("Variable no longer exists");
       const { directory } = z
         .object({ directory: z.string().optional() })
-        .parse(await readJson(await this.file(scope)));
+        .parse(await this.documents.read(await this.file(scope)));
       await this.write(
         { ...scope, cwd: directory },
         entries.filter((v) => v.name !== name),
@@ -621,7 +602,7 @@ export class EnvironmentStore {
           ? { ...metadata, accessId: metadata.accessId ?? randomUUID(), approvalValue: value }
           : { ...metadata, value },
     );
-    return privateWrite(await this.file(scope), {
+    return this.documents.write(await this.file(scope), {
       disabledHost: disabledHost ?? local?.disabledHost,
       directory: scope.projectDirectory ?? scope.cwd,
       variables: records,

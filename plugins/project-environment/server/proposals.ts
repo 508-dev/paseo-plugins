@@ -1,3 +1,4 @@
+import type { RequestNotice } from "./notifications";
 import { requestDeadline } from "../shared/expiry";
 import { EventEmitter, once } from "node:events";
 import { setInterval, clearInterval } from "node:timers";
@@ -91,6 +92,7 @@ export class VariableProposals {
   constructor(
     private store: EnvironmentStore,
     private deadline: () => number = requestDeadline,
+    private notify?: RequestNotice,
   ) {}
   close() {
     this.controller.abort();
@@ -293,6 +295,7 @@ export class VariableProposals {
       values,
       busy: null,
     });
+    this.notify?.(workspace.id, "variable");
     return id;
   }
   register(mcp: McpServer, project: ProjectScope, lifetimeSignal: AbortSignal) {
