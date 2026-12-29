@@ -1,3 +1,5 @@
+import { quietReady } from "./oversight";
+import type { Outcome } from "../shared/oversight";
 import { priorityTier } from "../shared/briefing-model";
 import type { InboxCard } from "../shared/inbox-model";
 import {
@@ -17,6 +19,9 @@ export interface Location {
   projectName: string;
 }
 export interface Worker extends Location {
+  workspaceName?: string | null;
+  progress?: Outcome;
+  branch?: string | null;
   agentId: string;
   workspaceId: string | null;
   title: string;
@@ -109,7 +114,9 @@ export function buildQueue(
   }
   const here = (l: { hostId: string }) => !host || l.hostId === host;
   const match = (l: Location) => here(l) && (!projectKey || projectKey === l.projectKey);
-  const visible = cards.filter((c) => here(c) && (showSubagents || !c.isSubagent || isDecision(c)));
+  const visible = cards.filter(
+    (c) => here(c) && (showSubagents || !c.isSubagent || !!c.progress || isDecision(c)),
+  );
   const results: Record<Section, QueueRow[]> = {
     needsYou: [],
     blocked: [],
@@ -166,7 +173,7 @@ export function buildQueue(
       );
     const included = !projectKey || keys.has(projectKey);
     if (included) filteredPrs.push(pr);
-    if (needsAttention(pr)) {
+    if (needsAttention(pr) || quietReady(pr, Date.now())) {
       if (!stale.prs.has(pr.hostId)) for (const k of keys) projects.get(k)!.counts.blocked++;
       if (included)
         results.blocked.push({ key: prKey(pr), pr, completion: completions.get(prKey(pr)) });

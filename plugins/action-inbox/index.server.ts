@@ -1,3 +1,4 @@
+import { report } from "./server/report";
 import { describe, describeReads, queryRead } from "./server/reads";
 import { createBriefingHandler, readBriefingStatus } from "./server/briefing";
 import { generateBriefing, briefingStatus } from "./shared/briefing";
@@ -8,6 +9,9 @@ import { actionFeed } from "./shared/action-feed";
 import { readActionFeed } from "./server/action-feed";
 
 export default function contribute(server: PluginServerContext) {
+  server.addHook("agent.open.before", async ({ request }) => {
+    if (request.purpose === "interactive") return { ...request, tools: [...request.tools, report] };
+  });
   server.handle(describeReads, describe);
   server.handle(queryRead, async ({ id, input }, context) => ({
     id,

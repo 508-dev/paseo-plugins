@@ -66,9 +66,14 @@ function normalize(row: ActionRow, workspaceId?: string): ActionFeedOutput["item
       priority,
       title: safeText(card.agentTitle),
       reason: safeText(
-        question || card.permission?.description || card.permission?.title || fallback,
+        card.ask?.question ||
+          card.progress?.detail ||
+          question ||
+          card.permission?.description ||
+          card.permission?.title ||
+          fallback,
       ),
-      nextStep,
+      nextStep: card.progress ? "Check the reported delay with the agent." : nextStep,
       actor,
       workspaceId: card.workspaceId,
       workspaceName: card.workspaceName ? safeText(card.workspaceName) : null,

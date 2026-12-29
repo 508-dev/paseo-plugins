@@ -1,3 +1,6 @@
+import { askKey, progressKey, archiveFinished, reply, reports, overdue } from "../shared/oversight";
+import { report } from "../server/report";
+import { groupsFor, snooze, resting, quietReady, limitFailure, outcomes } from "./oversight";
 import { buildQueue, highlights, decisions, readSteps } from "./queue";
 import { createLoopStore } from "./loop-store";
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
@@ -901,4 +904,178 @@ it("surfaces up to three live blockers with unhealthy watches first, skipping co
     "first",
     "second",
   ]);
+});
+
+describe("oversight", () => {
+  const ask = {
+    question: "Which build?",
+    options: ["Canary", "Stable"],
+    recommended: 1,
+    unblocks: "QA",
+    at: "2026-10-01T08:00:00Z",
+    revision: "44896fbc-ce79-42c8-bc13-7674ea997388",
+  };
+  const progress = { stage: "awaitingDeploy" as const, detail: "Waiting on deploy", at: ask.at };
+  const example = agent({ metadata: { [askKey]: ask } });
+  const pr = {
+    hostId: "host-a",
+    hostLabel: "Laptop",
+    repository: "org/shop",
+    title: "Tax",
+    number: 3,
+    url: "https://github.com/org/shop/pull/3",
+    status: "ready" as const,
+    issues: [],
+    watches: [],
+    targets: [],
+    head: "abc",
+    updatedAt: ask.at,
+  };
+  const now = Date.parse(ask.at) + 31 * 60000;
+  it("registers decisions on the calling agent and refuses stale resolutions", async () => {
+    const metadata: Record<string, unknown> = {};
+    const ref = vi.fn(() => ({
+      setMetadata: async (patch: object) => Object.assign(metadata, patch),
+      refresh: async () => ({ agent: { metadata } }),
+    }));
+    const context = { agent: { id: "owner" }, paseo: { agents: { ref } } } as unknown as Parameters<
+      typeof report.execute
+    >[1];
+    const input = {
+      operation: "ask",
+      decision: { question: "Pick", options: ["A", "B"], unblocks: "Test" },
+    };
+    await report.execute(input, context);
+    expect(ref).toHaveBeenCalledWith("owner");
+    expect((await report.execute(input, context)).isError).toBe(true);
+    expect(
+      (await report.execute({ operation: "resolve", revision: ask.revision }, context)).isError,
+    ).toBe(true);
+    await report.execute(
+      { operation: "resolve", revision: (metadata[askKey] as typeof ask).revision },
+      context,
+    );
+    expect(metadata[askKey]).toBeNull();
+  });
+  it("keeps native approvals alongside explicit decisions without inventing permissions", () => {
+    const cards = cardsForAgent({ ...example, pendingPermissions: [permission()] }, location);
+    expect(cards).toHaveLength(2);
+    expect(cards[0].permission).toBeNull();
+    expect(cards[1].kind).toBe("approval");
+    const failed = cardsForAgent(
+      { ...example, status: "error", lastError: "Usage limit reached" },
+      location,
+    );
+    expect(failed.map((c) => c.kind)).toEqual(["question", "failed"]);
+    expect(limitFailure(failed[1])).toBe(true);
+    expect(
+      reports(agent({ metadata: { [askKey]: { ...ask, recommended: 5 } } })).ask,
+    ).toBeUndefined();
+  });
+  it("revalidates the exact choice and recipient before sending", async () => {
+    const [card] = cardsForAgent(example, location);
+    const send = vi.fn();
+    const refresh = vi.fn();
+    const handle = { send, refresh } as unknown as PaseoAgentHandle;
+    for (const current of [
+      { ...example, pendingPermissions: [permission()] },
+      { ...example, workspaceId: "other" },
+      { ...example, metadata: { [askKey]: { ...ask, options: ["x", "y"] } } },
+    ]) {
+      refresh.mockResolvedValue({ agent: current });
+      expect(await reply(card, handle, 1)).toBe(false);
+    }
+    expect(send).not.toHaveBeenCalled();
+    refresh.mockResolvedValue({ agent: { ...example, status: "error" } });
+    expect(await reply(card, handle, 1)).toBe(true);
+    expect(send).toHaveBeenCalledWith(expect.stringContaining("Stable"), {
+      messageId: ask.revision,
+    });
+  });
+  it("skips stale or newly blocked archive candidates", async () => {
+    const finished = agent({ requiresAttention: true, attentionReason: "finished" });
+    const [card] = cardsForAgent(finished, location);
+    const archive = vi.fn(),
+      refresh = vi.fn();
+    const handle = { archive, refresh } as unknown as PaseoAgentHandle;
+    for (const current of [
+      { ...finished, metadata: example.metadata },
+      { ...finished, metadata: { [progressKey]: progress } },
+      { ...finished, status: "running" },
+      { ...finished, updatedAt: ask.at },
+      { ...finished, pendingPermissions: [permission()] },
+    ]) {
+      refresh.mockResolvedValue({ agent: current });
+      expect(await archiveFinished(card, handle)).toBe(false);
+    }
+    refresh.mockResolvedValue({ agent: finished });
+    expect(await archiveFinished(card, handle)).toBe(true);
+    expect(archive).toHaveBeenCalledOnce();
+  });
+  it("separates late reports, inactive PRs and quota failures from human decisions", () => {
+    expect(overdue(progress, now)).toBe(true);
+    expect(overdue({ ...progress, dueAt: new Date(now + 1).toISOString() }, now)).toBe(false);
+    expect(overdue({ ...progress, stage: "merged" }, now)).toBe(false);
+    const lateReport = { ...progress, at: new Date(Date.now() - 3600000).toISOString() };
+    const [late] = cardsForAgent(agent({ metadata: { [progressKey]: lateReport } }), location);
+    expect(late.progress).toEqual(lateReport);
+    expect(decisions([late])).toEqual([]);
+    expect(limitFailure({ ...late, error: "You've hit your 5-hour limit" })).toBe(true);
+    expect(quietReady(pr, now)).toBe(true);
+    expect(quietReady({ ...pr, status: "closed" }, now)).toBe(false);
+    expect(quietReady({ ...pr, updatedAt: undefined }, now)).toBe(false);
+  });
+  it("groups related workers by parent, workspace and verified branch across workspace IDs", () => {
+    const w = {
+      ...location,
+      workspaceId: "w",
+      agentId: "a",
+      title: "Agent",
+      running: true,
+      parent: null,
+      branch: "fix",
+      progress,
+    };
+    const workers = [
+      w,
+      { ...w, workspaceId: "w2", agentId: "b", parent: "a" },
+      { ...w, agentId: "c", workspaceId: "w3" },
+      { ...w, agentId: "d", workspaceId: "w4" },
+    ];
+    const { projects } = buildQueue([], workers, [], [], null, null, true);
+    const linked = {
+      ...pr,
+      targets: ["w2", "w3"].map((workspaceId) => ({
+        workspaceId,
+        workspaceName: "Shop",
+        expectedBranch: "fix",
+      })),
+    };
+    expect(groupsFor(projects[0], [linked], []).map((g) => g.members.length)).toEqual([3, 1]);
+    expect(groupsFor(projects[0], [{ ...linked, hostId: "other" }], [])).toHaveLength(3);
+    expect(outcomes(workers, now)).toHaveLength(4);
+    expect(outcomes(workers, now + 86400000)).toHaveLength(0);
+  });
+  it("wakes revised requests and changed PRs, and never snoozes permissions", () => {
+    const [approval] = cardsForAgent(agent({ pendingPermissions: [permission()] }), location);
+    const row = { key: "a", agent: approval };
+    expect(resting(row, snooze(row, "tomorrow"), Date.now())).toBe(false);
+    const [question] = cardsForAgent(example, location);
+    const q = { key: question.key, agent: question };
+    const later = snooze(q, "tomorrow");
+    expect(resting(q, later, Date.now())).toBe(true);
+    expect(
+      resting(
+        { ...q, agent: { ...question, ask: { ...ask, options: ["New", "Other"] } } },
+        later,
+        Date.now(),
+      ),
+    ).toBe(false);
+    const p = { key: "p", pr: { ...pr, status: "checking" as const } };
+    const entry = snooze(p, "changed");
+    expect(resting(p, entry, Date.now())).toBe(true);
+    expect(resting({ ...p, pr: { ...p.pr, head: "new" } }, entry, Date.now())).toBe(false);
+    expect(resting({ key: "p", pr }, snooze(p, "checks"), Date.now())).toBe(false);
+    expect(resting(p, entry, entry.until)).toBe(false);
+  });
 });

@@ -1,3 +1,6 @@
+import { groupsFor } from "./oversight";
+import { FollowUp } from "./triage";
+import type { HostedPr } from "../shared/next-actions";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View, ScrollView } from "react-native";
 import {
@@ -153,12 +156,16 @@ export function ProjectRow({
   layout,
   project,
   activeOnly,
+  prs,
+  cards,
   open,
   expanded,
   toggle,
 }: Props & {
   project: Project;
   activeOnly: boolean;
+  prs: HostedPr[];
+  cards: InboxCard[];
   open?: (id: string) => void;
   expanded: boolean;
   toggle(): void;
@@ -186,13 +193,6 @@ export function ProjectRow({
             </View>
           )}
         </View>
-        {!activeOnly &&
-          expanded &&
-          project.managers.map((w) => (
-            <Text key={w.agentId} style={muted}>
-              {t("manager")} · {w.title}
-            </Text>
-          ))}
         {!activeOnly && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
             {sections
@@ -213,32 +213,43 @@ export function ProjectRow({
         )}
       </Pressable>
       {(activeOnly || expanded) &&
-        project.workers.map((w) => (
-          <Pressable
-            key={w.agentId}
-            disabled={!open}
-            onPress={() => open?.(w.agentId)}
-            accessibilityRole="button"
-            style={{
-              paddingLeft: !activeOnly && w.parent ? 14 : 0,
-              flexDirection: "row",
-              alignItems: "center",
-              minHeight: layout.compact ? 44 : 36,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.border,
-              gap: 6,
-            }}
-          >
-            <Icon
-              name={w.running ? "Activity" : "Bot"}
-              size={14}
-              color={w.running ? theme.colors.accent : muted.color}
-            />
-            <Text style={{ ...ink, flex: 1 }}>{w.title}</Text>
-            <Text style={muted}>
-              {w.running && !activeOnly ? t("running") : ""} {open ? "↗" : ""}
-            </Text>
-          </Pressable>
+        groupsFor(project, prs, cards).map((group) => (
+          <View key={group.key}>
+            {!!group.label && group.label !== project.projectName && (
+              <Text style={{ ...muted, paddingVertical: 6, fontWeight: "600" }}>{group.label}</Text>
+            )}
+            {group.members.map(({ worker: w, state }) => (
+              <Pressable
+                key={w.agentId}
+                disabled={!open}
+                onPress={() => open?.(w.agentId)}
+                accessibilityRole="button"
+                style={{
+                  paddingLeft: !activeOnly && w.parent ? 14 : 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  minHeight: layout.compact ? 44 : 36,
+                  borderTopWidth: 1,
+                  borderTopColor: theme.colors.border,
+                  gap: 6,
+                }}
+              >
+                <Icon
+                  name={w.running ? "Activity" : "Bot"}
+                  size={14}
+                  color={w.running ? theme.colors.accent : muted.color}
+                />
+                <Text style={{ ...ink, flex: 1 }}>{w.title}</Text>
+                <Text style={muted}>
+                  {project.managers.some((m) => m.agentId === w.agentId)
+                    ? t("manager") + " · "
+                    : ""}
+                  {state ? t(state) : w.running && !activeOnly ? t("running") : ""}{" "}
+                  {open ? "↗" : ""}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         ))}
     </View>
   );
@@ -264,6 +275,7 @@ export function DecisionRow({
   const questions = p && card.kind === "question" ? questionPreview(p) : [];
   const detail = p?.detail;
   const title =
+    card.ask?.question ||
     questions[0]?.question ||
     p?.description ||
     (detail?.type === "edit"
@@ -434,6 +446,7 @@ export function DecisionRow({
           </View>
         ))}
       {hint && <Text style={muted}>✦ {hint}</Text>}
+      {card.ask && <FollowUp {...buttons} agents={agents} card={card} />}
       {preview}
       <View
         style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}
@@ -443,7 +456,7 @@ export function DecisionRow({
             {t("context")}
           </InboxButton>
         )}
-        {open && !preview && (
+        {open && !preview && !card.ask && (
           <InboxButton {...buttons} slim variant="solid" onPress={() => open(card)}>
             {t(card.kind === "question" ? "answer" : "reviewRequest")}
           </InboxButton>
