@@ -1,3 +1,5 @@
+import { buildQueue, type Section, type QueueRow } from "./queue";
+import { QueueTabs, LoopSettings, ThreadPanel, ProjectRow, DecisionRow } from "./queue-views";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import {
@@ -23,14 +25,7 @@ import { HostCoverage, InboxButton, InboxFilter, InboxSwitch } from "./inbox-con
 import { messages } from "./messages";
 import { completeFixScan, collectPullRequestPages } from "../shared/pull-request-pages";
 import { createHostPrFeed } from "./host-pr-feed";
-import {
-  actionRows,
-  needsAttention,
-  prKey,
-  watchNeedsAttention,
-  type HostedPr,
-  type ActionRow,
-} from "../shared/next-actions";
+import { needsAttention, prKey, watchNeedsAttention, type HostedPr } from "../shared/next-actions";
 import { useAgentRows } from "./use-agent-rows";
 import { automaticBriefing } from "../shared/preferences";
 import { generateBriefing, briefingStatus } from "../shared/briefing";
@@ -42,6 +37,7 @@ import {
   matchesFixRetry,
   isMainFixCandidate,
   filterCards,
+  questionPreview,
   type InboxCard,
 } from "../shared/inbox-model";
 
@@ -96,23 +92,75 @@ function canAddWatch(pr: InboxPullRequest) {
 }
 
 type InboxView = "attention" | "agents" | "pullRequests";
+// Native navigation may recreate the screen. Retain only local view state, never request bodies.
+const sessions = new Map<
+  string,
+  {
+    view: InboxView;
+    section: Section;
+    project: string | null;
+    host: string | null;
+    selected: string | null;
+    offset: number;
+    expanded: string | null;
+    unread: boolean;
+    onlyAttention: boolean;
+  }
+>();
 export function ActionInboxScreen(props: PluginScreenProps) {
   const { theme, layout, host, navigation } = props;
   const { t } = useTranslation(messages);
   const hosts = useHosts();
   const agents = useAgentRows(props);
-  const [view, setView] = useState<InboxView>("attention");
-  const [projectKey, setProjectKey] = useState<string | null>(null);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const saved = useRef(sessions.get(host.id)).current;
+  const [view, setView] = useState<InboxView>(saved?.view ?? "attention");
+  const [section, setSection] = useState<Section>(saved?.section ?? "needsYou");
+  const [selected, setSelected] = useState<string | null>(saved?.selected ?? null);
+  const [expanded, setExpanded] = useState<string | null>(saved?.expanded ?? null);
+  const [hints, setHints] = useState(new Map<string, string>());
+  const listRef = useRef<FlatList<QueueRow>>(null);
+  const offset = useRef(saved?.offset ?? 0);
+  const restore = useRef(saved?.offset ?? 0);
+  const [projectKey, setProjectKey] = useState<string | null>(saved?.project ?? null);
+  const [unreadOnly, setUnreadOnly] = useState(saved?.unread ?? false);
   const showAgents = view !== "pullRequests";
   const showPrs = view !== "agents";
   const list = useRpc(listPullRequests);
   const localStatus = useRpc(briefingStatus);
   const localBrief = useRpc(generateBriefing);
   const localAction = useRpc(pullRequestAction);
-  const [hostFilter, setHostFilter] = useState<string | null>(null);
+  const [hostFilter, setHostFilter] = useState<string | null>(saved?.host ?? null);
   const briefingScope = JSON.stringify([host.id, hostFilter]);
-  const [onlyAttention, setOnlyAttention] = useState(false);
+  const [onlyAttention, setOnlyAttention] = useState(saved?.onlyAttention ?? false);
+  useEffect(() => {
+    sessions.set(host.id, {
+      view,
+      section,
+      selected,
+      expanded,
+      host: hostFilter,
+      project: projectKey,
+      offset: offset.current,
+      unread: unreadOnly,
+      onlyAttention,
+    });
+  }, [
+    host.id,
+    view,
+    section,
+    selected,
+    expanded,
+    hostFilter,
+    projectKey,
+    unreadOnly,
+    onlyAttention,
+  ]);
+  function resetScroll() {
+    restore.current = 0;
+    offset.current = 0;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    setSelected(null);
+  }
   const [error, setError] = useState("");
   const local = useRef({ id: host.id, list, t });
   local.current = { id: host.id, list, t };
@@ -144,6 +192,29 @@ export function ActionInboxScreen(props: PluginScreenProps) {
       const state = states.get(h.serverId);
       return { host: h, state, ...collectPullRequestPages(state?.pages ?? new Map()) };
     });
+  const savedPrs = useRef(new Map<string, { prs: HostedPr[]; at: number }>());
+  useEffect(() => {
+    for (const [id, state] of states) {
+      const h = hosts.find((h) => h.serverId === id);
+      if (
+        h?.status === "online" &&
+        state.pages.size &&
+        !state.loading &&
+        !state.error &&
+        ![...state.pages.values()].some((page) => page.stale)
+      )
+        savedPrs.current.set(id, {
+          at: Date.now(),
+          prs: collectPullRequestPages(state.pages).rows.map((pr) => ({
+            ...pr,
+            hostId: id,
+            hostLabel: h.label,
+          })),
+        });
+    }
+    for (const id of savedPrs.current.keys())
+      if (!hosts.some((h) => h.serverId === id)) savedPrs.current.delete(id);
+  }, [states, hosts]);
   const verifiedHosts = new Set(
     groups
       .filter(
@@ -166,9 +237,28 @@ export function ActionInboxScreen(props: PluginScreenProps) {
   const rows = groups.flatMap((g) =>
     g.rows.map((pr) => ({ ...pr, hostId: g.host.serverId, hostLabel: g.host.label })),
   );
+  const stalePrs = new Map<string, number>();
+  for (const h of scoped) {
+    const previous = savedPrs.current.get(h.serverId);
+    const state = states.get(h.serverId);
+    if (
+      state?.pages.size &&
+      (state.error || [...state.pages.values()].some((page) => page.stale))
+    ) {
+      stalePrs.set(h.serverId, previous?.at ?? Date.now());
+    }
+    if (previous && (h.status !== "online" || !state?.pages.size)) {
+      rows.push(...previous.prs);
+      stalePrs.set(h.serverId, previous.at);
+    }
+  }
   const loading = groups.some((g) => !g.state || g.state.loading);
   async function act(id: string, input: RpcInput<typeof pullRequestAction>) {
-    if (!hosts.some((h) => h.serverId === id && h.status === "online"))
+    if (
+      stalePrs.has(id) ||
+      agents.inbox.stale.has(id) ||
+      !hosts.some((h) => h.serverId === id && h.status === "online")
+    )
       throw new Error(t("offline"));
     if (callHost) return callHost(id, pullRequestAction, input);
     if (id === host.id) return localAction(input);
@@ -258,8 +348,64 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     }
   }
 
-  const attention = rows.filter(needsAttention);
+  const { inbox } = agents;
+  const { results, projects, filteredPrs } = buildQueue(
+    inbox.cards,
+    inbox.workers,
+    inbox.steps,
+    rows,
+    hostFilter,
+    projectKey,
+    agents.showSubagents,
+    { steps: inbox.stepsStale, prs: stalePrs },
+  );
+  const attention = filteredPrs.filter(needsAttention);
+  function staleAt(row: QueueRow) {
+    if ("step" in row) return inbox.stepsStale ? inbox.stepsAt : undefined;
+    if ("pr" in row) return stalePrs.get(row.pr.hostId) ?? inbox.stale.get(row.pr.hostId);
+    return inbox.stale.get(("project" in row ? row.project : row.agent).hostId);
+  }
+  function count(key: Section) {
+    return results[key].reduce(
+      (n, row) => n + (staleAt(row) ? 0 : "project" in row ? row.project.counts.running : 1),
+      0,
+    );
+  }
+  const counts = {
+    needsYou: count("needsYou"),
+    blocked: count("blocked"),
+    running: count("running"),
+    toReview: count("toReview"),
+  };
+  const decisions = results.needsYou.filter((row) => "agent" in row && !staleAt(row));
+  const approvals = decisions.filter(
+    (row) => "agent" in row && row.agent.kind === "approval",
+  ).length;
+  const focused =
+    section === "needsYou" && view === "attention" && !layout.compact
+      ? decisions.find((r) => r.key === selected)
+      : null;
+  const inputs = decisions.flatMap((row) =>
+    "agent" in row && (!row.agent.isSubagent || agents.showSubagents) ? [row] : [],
+  );
+  const sourceOnline =
+    online.some((h) => h.serverId === (hostFilter ?? host.id)) ||
+    (!hostFilter && hosts.some((h) => h.serverId === host.id && h.status === "online"));
+  const summary = approvals
+    ? t("pendingApprovals", { total: approvals })
+    : decisions.length
+      ? t("briefWaiting", { count: decisions.length })
+      : t("needsYou") + " · " + counts.needsYou;
   const managed = rows.find((pr) => prKey(pr) === managedUrl);
+  const invalidSelection =
+    selection &&
+    (!online.some((h) => h.serverId === selection.pullRequest.hostId) ||
+      !!staleAt({ pr: selection.pullRequest, key: prKey(selection.pullRequest) }));
+  const invalidWatch = managedUrl && (!managed || !!staleAt({ pr: managed, key: managedUrl }));
+  useEffect(() => {
+    if (invalidSelection) setSelection(null);
+    if (invalidWatch) setManagedUrl(null);
+  }, [invalidSelection, invalidWatch]);
 
   const filteredAgents = filterCards(
     agents.inbox.cards,
@@ -271,12 +417,26 @@ export function ActionInboxScreen(props: PluginScreenProps) {
     },
     agents.read,
   );
-  const data: ActionRow[] =
+  const data: QueueRow[] =
     view === "attention"
-      ? actionRows(filteredAgents, attention, rows)
+      ? results[section]
       : view === "agents"
         ? filteredAgents.map((agent) => ({ key: agent.key, agent }))
-        : (onlyAttention ? attention : rows).map((pr) => ({ key: prKey(pr), pr }));
+        : (onlyAttention ? attention : filteredPrs).map((pr) => ({ key: prKey(pr), pr }));
+  // A restored list can first lay out shorter, read-only rows. Wait for live
+  // data, then reapply the offset while FlatList measures variable-height cells.
+  const [contentHeight, setContentHeight] = useState(0);
+  const restoringData =
+    (showAgents && inbox.loading) ||
+    (showPrs && (view === "pullRequests" || section === "blocked") && loading);
+  useEffect(() => {
+    if (!restore.current || restoringData || !contentHeight) return;
+    listRef.current?.scrollToOffset({ offset: restore.current, animated: false });
+    const done = setTimeout(() => {
+      restore.current = 0;
+    }, 180);
+    return () => clearTimeout(done);
+  }, [contentHeight, restoringData, data.length]);
   function openPr(pr: HostedPr) {
     void openExternalUrl(pr.url).catch((failure) => setError(String(failure)));
   }
@@ -413,20 +573,32 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           gap: 6,
         }}
       >
+        {view === "attention" && (
+          <QueueTabs
+            {...props}
+            section={section}
+            counts={counts}
+            onChange={(s) => {
+              resetScroll();
+              setSection(s);
+            }}
+          />
+        )}
         <InboxFilter
           {...buttons}
           title={t("inboxView")}
           filterTitle={t("inboxView")}
           selectedLabel={t("inboxView")}
-          allLabel={t("prNeedsAttention")}
+          allLabel={t("queue")}
           value={view === "attention" ? null : view}
           options={[
             { value: "agents", label: t("agentTab") },
             { value: "pullRequests", label: t("pullRequestsTab") },
           ]}
-          onChange={(value) =>
-            setView(value === "agents" || value === "pullRequests" ? value : "attention")
-          }
+          onChange={(value) => {
+            resetScroll();
+            setView(value === "agents" || value === "pullRequests" ? value : "attention");
+          }}
         />
         <InboxFilter
           {...buttons}
@@ -437,6 +609,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           searchLabel={t("searchHosts")}
           value={hostFilter}
           onChange={(id) => {
+            resetScroll();
             setHostFilter(id);
             setProjectKey(null);
           }}
@@ -446,6 +619,22 @@ export function ActionInboxScreen(props: PluginScreenProps) {
             description: t(h.status === "online" ? "online" : "offline"),
           }))}
         />
+        <InboxFilter
+          {...buttons}
+          title={t("projects")}
+          allLabel={t("allProjects")}
+          selectedLabel={t("selectedProject")}
+          filterTitle={t("filterProjects")}
+          searchLabel={t("searchProjects")}
+          value={projectKey}
+          options={projects
+            .map((p) => ({ value: p.projectKey, label: p.projectName, description: p.hostLabel }))
+            .sort((a, b) => a.label.localeCompare(b.label))}
+          onChange={(id) => {
+            resetScroll();
+            setProjectKey(id);
+          }}
+        />
         <View style={{ marginLeft: "auto" }}>
           <InboxButton
             {...buttons}
@@ -454,253 +643,382 @@ export function ActionInboxScreen(props: PluginScreenProps) {
             label={t("refresh")}
             onPress={() => {
               if (showPrs) for (const g of groups) feed.refresh(g.host.serverId, undefined, true);
-              if (showAgents) void agents.inbox.refresh();
+              void agents.inbox.refresh();
             }}
           />
         </View>
       </View>
-      <FlatList
-        windowSize={view === "agents" ? 5 : undefined}
-        style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
-        contentContainerStyle={{
-          padding: layout.compact ? 12 : 20,
-          gap: 10,
-          width: "100%",
-          maxWidth: 920,
-          alignSelf: "center",
-        }}
-        data={data}
-        extraData={sent}
-        keyExtractor={(row) => row.key}
-        ListHeaderComponent={
-          <View style={{ gap: 8 }}>
-            {view === "attention" && (
-              <PriorityBriefing
-                key={briefingScope}
-                enabled={
-                  agents.preferences.status === "ready" &&
-                  automaticBriefing(agents.preferences.values)
-                }
-                ready={!loading && !agents.inbox.loading}
-                saving={agents.preferences.status !== "ready" || agents.preferences.saving}
-                toggle={(value) => {
-                  const pref = agents.preferences;
-                  if (pref.status === "ready" && !pref.saving)
-                    void pref.save(
-                      {
-                        ...pref.values,
-                        autoBriefing: value,
-                        briefingScopes: {},
-                      },
-                      pref.revision,
-                    );
-                }}
-                rows={data}
-                allHosts={!hostFilter}
-                hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
-                getStatus={() => {
-                  if (!hostFilter || hostFilter === host.id) return localStatus({});
-                  if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
-                  return callHost(hostFilter, briefingStatus, {});
-                }}
-                generate={(input) => {
-                  if (!hostFilter || hostFilter === host.id) return localBrief(input);
-                  if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
-                  return callHost(hostFilter, generateBriefing, input);
-                }}
-                theme={theme}
-                compact={layout.compact}
-                openAgent={agents.openAgent}
-                openPr={openPr}
-                renderControls={(row) =>
-                  "pr" in row
-                    ? prControls(row.pr, true)
-                    : row.agent.kind === "approval"
-                      ? agents.renderApproval(row.agent)
-                      : null
-                }
-              />
-            )}
-            {view === "agents" && (
-              <AgentFilters
-                {...props}
-                agents={agents}
-                hostId={hostFilter}
-                projectKey={projectKey}
-                setProjectKey={setProjectKey}
-                unreadOnly={unreadOnly}
-                setUnreadOnly={setUnreadOnly}
-                visible={filteredAgents}
-              />
-            )}
-            {view === "pullRequests" && (
-              <View style={{ alignItems: "flex-start" }}>
-                <InboxSwitch
-                  {...buttons}
-                  label={t("prNeedsAttention")}
-                  value={onlyAttention}
-                  onValueChange={setOnlyAttention}
-                />
-              </View>
-            )}
-            {showAgents &&
-              agents.inbox.errors.map((e) => (
-                <Text key={e.hostId} style={muted}>
-                  {t("loadAgentsError", { host: e.host, detail: e.detail })}
-                </Text>
-              ))}
-            {showAgents && agents.inbox.loading && <Text style={muted}>{t("loadingAgents")}</Text>}
-            {showAgents && agents.inbox.truncatedHosts.length > 0 && (
-              <Text style={muted}>
-                {t("truncated", { limit: 1000, hosts: agents.inbox.truncatedHosts.join(", ") })}
-              </Text>
-            )}
-            <HostCoverage
-              {...buttons}
-              offline={offline}
-              limited={limited}
-              alwaysShow={!!hostFilter || !data.length}
-            />
-            {showPrs &&
-              groups
-                .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
-                .map((g) => (
-                  <View key={g.host.serverId}>
-                    {g.state?.loading && (
-                      <Text style={muted}>
-                        {g.host.label} · {t("prLoading")}
-                      </Text>
-                    )}
-                    {g.state?.error && (
-                      <Text accessibilityRole="alert" style={muted}>
-                        {g.host.label} · {g.state.error}
-                      </Text>
-                    )}
-                    {g.skipped.length > 0 && (
-                      <Text style={muted}>
-                        {g.host.label} · {t("prSkipped", { workspaces: g.skipped.join(", ") })}
-                      </Text>
-                    )}
-                  </View>
-                ))}
-            {showPrs && error ? (
-              <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
-                {error}
-              </Text>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={
-          !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
-          !(showAgents && agents.inbox.loading) ? (
-            <View style={{ alignItems: "flex-start", gap: 8 }}>
-              {!offline.length && !limited.length && (
+      <View style={{ flexDirection: "row", flex: 1 }}>
+        <FlatList<QueueRow>
+          ref={listRef}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          scrollEventThrottle={64}
+          onScroll={(event) => {
+            if (restore.current) return;
+            offset.current = event.nativeEvent.contentOffset.y;
+            const state = sessions.get(host.id);
+            if (state) state.offset = offset.current;
+          }}
+          onScrollBeginDrag={() => {
+            restore.current = 0;
+          }}
+          onContentSizeChange={(_, height) => {
+            if (restore.current) setContentHeight(height);
+          }}
+          windowSize={view === "agents" ? 5 : undefined}
+          style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
+          contentContainerStyle={{
+            padding: layout.compact ? 12 : 20,
+            gap: 10,
+            width: "100%",
+            maxWidth: 920,
+            alignSelf: "center",
+          }}
+          data={data}
+          extraData={sent}
+          keyExtractor={(row) => row.key}
+          ListHeaderComponent={
+            <View style={{ gap: 8 }}>
+              {data.some((r) => staleAt(r)) && (
                 <Text style={muted}>
-                  {t(
-                    view === "agents" && unreadOnly
-                      ? "noUnread"
-                      : view === "agents" && (projectKey || hostFilter)
-                        ? "noItems"
-                        : showAgents
-                          ? "noAttention"
-                          : onlyAttention
-                            ? "prNothingActionable"
-                            : "prEmpty",
-                  )}
+                  {t("stale")} · {data.filter((r) => staleAt(r)).length}
                 </Text>
               )}
-              {view === "agents" && (hostFilter || projectKey || unreadOnly) && (
-                <InboxButton
-                  {...buttons}
-                  onPress={() => {
-                    setHostFilter(null);
-                    setProjectKey(null);
-                    setUnreadOnly(false);
-                  }}
-                >
-                  {t("clearFilters")}
-                </InboxButton>
-              )}
-            </View>
-          ) : null
-        }
-        ListFooterComponent={
-          <View>
-            {showPrs &&
-              groups
-                .filter((g) => g.cursor)
-                .map((g) => (
-                  <InboxButton
-                    key={g.host.serverId}
-                    {...buttons}
-                    variant="outline"
-                    disabled={g.state?.loading}
-                    onPress={() => feed.refresh(g.host.serverId, g.cursor!)}
-                  >
-                    {t("prMore")} · {g.host.label}
-                  </InboxButton>
-                ))}
-          </View>
-        }
-        renderItem={({ item }) => {
-          if ("agent" in item) return agents.renderAgent(item.agent);
-          const { pr, completion } = item;
-          const open = () => openPr(pr);
-          const rowLink = layout.compact || layout.platform !== "web";
-          return (
-            <View
-              style={{
-                padding: 12,
-                gap: 6,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface1,
-              }}
-            >
-              <Pressable
-                accessibilityRole={rowLink ? "link" : undefined}
-                disabled={!rowLink}
-                onPress={open}
-                style={{ gap: 4 }}
+              {inbox.stepsFailed && <Text style={muted}>{t("loopError")}</Text>}
+              <View
+                style={{
+                  display: view === "attention" && section === "needsYou" ? "flex" : "none",
+                }}
               >
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                <PriorityBriefing
+                  key={briefingScope}
+                  enabled={
+                    agents.preferences.status === "ready" &&
+                    automaticBriefing(agents.preferences.values)
+                  }
+                  ready={
+                    view === "attention" &&
+                    section === "needsYou" &&
+                    sourceOnline &&
+                    !agents.inbox.loading
+                  }
+                  saving={agents.preferences.status !== "ready" || agents.preferences.saving}
+                  toggle={(value) => {
+                    const pref = agents.preferences;
+                    if (pref.status === "ready" && !pref.saving)
+                      void pref.save(
+                        {
+                          ...pref.values,
+                          autoBriefing: value,
+                          briefingScopes: {},
+                        },
+                        pref.revision,
+                      );
+                  }}
+                  rows={inputs}
+                  summary={summary}
+                  onHints={setHints}
+                  allHosts={!hostFilter}
+                  hostName={hostFilter ? (scoped[0]?.label ?? hostFilter) : host.label}
+                  getStatus={() => {
+                    if (!hostFilter || hostFilter === host.id) return localStatus({});
+                    if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                    return callHost(hostFilter, briefingStatus, {});
+                  }}
+                  generate={(input) => {
+                    if (!hostFilter || hostFilter === host.id) return localBrief(input);
+                    if (!callHost) return Promise.reject(new Error(t("prUpgradeClient")));
+                    return callHost(hostFilter, generateBriefing, input);
+                  }}
+                  theme={theme}
+                  compact={layout.compact}
                 >
-                  <Text style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}>
-                    {pr.targets.map((target) => target.workspaceName).join(", ") || pr.repository}
+                  {view === "attention" && section === "needsYou" && (
+                    <LoopSettings agents={agents} {...props} />
+                  )}
+                </PriorityBriefing>
+              </View>
+              {view === "agents" && (
+                <AgentFilters
+                  {...props}
+                  agents={agents}
+                  hostId={hostFilter}
+                  projectKey={projectKey}
+                  unreadOnly={unreadOnly}
+                  setUnreadOnly={setUnreadOnly}
+                  visible={filteredAgents}
+                />
+              )}
+              {view === "pullRequests" && (
+                <View style={{ alignItems: "flex-start" }}>
+                  <InboxSwitch
+                    {...buttons}
+                    label={t("prNeedsAttention")}
+                    value={onlyAttention}
+                    onValueChange={setOnlyAttention}
+                  />
+                </View>
+              )}
+              {showAgents &&
+                agents.inbox.errors.map((e) => (
+                  <Text key={e.hostId} style={muted}>
+                    {t("loadAgentsError", { host: e.host, detail: e.detail })}
                   </Text>
-                  <Text
-                    style={{
-                      ...muted,
-                      backgroundColor: theme.colors.surface2,
-                      paddingHorizontal: 6,
-                      borderRadius: 4,
+                ))}
+              {showAgents && agents.inbox.loading && (
+                <Text style={muted}>{t("loadingAgents")}</Text>
+              )}
+              {showAgents && agents.inbox.truncatedHosts.length > 0 && (
+                <Text style={muted}>
+                  {t("truncated", { limit: 1000, hosts: agents.inbox.truncatedHosts.join(", ") })}
+                </Text>
+              )}
+              <HostCoverage
+                {...buttons}
+                offline={offline}
+                limited={limited}
+                alwaysShow={!!hostFilter || !data.length}
+              />
+              {showPrs &&
+                groups
+                  .filter((g) => g.state?.loading || g.state?.error || g.skipped.length)
+                  .map((g) => (
+                    <View key={g.host.serverId}>
+                      {g.state?.loading && (
+                        <Text style={muted}>
+                          {g.host.label} · {t("prLoading")}
+                        </Text>
+                      )}
+                      {g.state?.error && (
+                        <Text accessibilityRole="alert" style={muted}>
+                          {g.host.label} · {g.state.error}
+                        </Text>
+                      )}
+                      {g.skipped.length > 0 && (
+                        <Text style={muted}>
+                          {g.host.label} · {t("prSkipped", { workspaces: g.skipped.join(", ") })}
+                        </Text>
+                      )}
+                    </View>
+                  ))}
+              {showPrs && error ? (
+                <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>
+                  {error}
+                </Text>
+              ) : null}
+            </View>
+          }
+          ListEmptyComponent={
+            !(showPrs && (loading || error || groups.some((g) => g.state?.error))) &&
+            !(showAgents && agents.inbox.loading) ? (
+              <View style={{ alignItems: "flex-start", gap: 8 }}>
+                {
+                  <Text style={muted}>
+                    {t(
+                      view === "agents" && unreadOnly
+                        ? "noUnread"
+                        : view === "agents" && (projectKey || hostFilter)
+                          ? "noItems"
+                          : view === "agents"
+                            ? "noItems"
+                            : showAgents
+                              ? section === "needsYou"
+                                ? "clearQueue"
+                                : "noItems"
+                              : onlyAttention
+                                ? "prNothingActionable"
+                                : "prEmpty",
+                    )}
+                  </Text>
+                }
+                {view === "agents" && (hostFilter || projectKey || unreadOnly) && (
+                  <InboxButton
+                    {...buttons}
+                    onPress={() => {
+                      setHostFilter(null);
+                      setProjectKey(null);
+                      setUnreadOnly(false);
                     }}
                   >
-                    {pr.hostLabel}
+                    {t("clearFilters")}
+                  </InboxButton>
+                )}
+              </View>
+            ) : null
+          }
+          ListFooterComponent={
+            <View>
+              {showPrs &&
+                groups
+                  .filter((g) => g.cursor)
+                  .map((g) => (
+                    <InboxButton
+                      key={g.host.serverId}
+                      {...buttons}
+                      variant="outline"
+                      disabled={g.state?.loading}
+                      onPress={() => feed.refresh(g.host.serverId, g.cursor!)}
+                    >
+                      {t("prMore")} · {g.host.label}
+                    </InboxButton>
+                  ))}
+            </View>
+          }
+          renderItem={({ item }) => {
+            const at = staleAt(item);
+            if (at) {
+              const owner =
+                "agent" in item
+                  ? item.agent
+                  : "step" in item
+                    ? item.step
+                    : "project" in item
+                      ? item.project
+                      : item.pr;
+              const title =
+                "agent" in item
+                  ? (item.agent.permission &&
+                      questionPreview(item.agent.permission)[0]?.question) ||
+                    item.agent.permission?.description ||
+                    item.agent.permission?.title ||
+                    item.agent.agentTitle
+                  : "step" in item
+                    ? item.step.description
+                    : "project" in item
+                      ? item.project.projectName
+                      : item.pr.title;
+              return (
+                <View style={{ gap: 5, padding: 12, backgroundColor: theme.colors.surface1 }}>
+                  <Text style={{ color: theme.colors.foreground }}>{title}</Text>
+                  <Text style={muted}>
+                    {owner.hostLabel} · {t("stale")} · {new Date(at).toLocaleString()}
                   </Text>
                 </View>
-                <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
-                <Text style={muted}>
-                  {pr.repository}#{pr.number}
-                </Text>
-                <Text
-                  style={
-                    pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
+              );
+            }
+            if ("step" in item)
+              return (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() =>
+                    void openExternalUrl(item.step.url).catch((e) => setError(String(e)))
                   }
+                  style={{
+                    padding: 12,
+                    gap: 6,
+                    backgroundColor: theme.colors.surface1,
+                    borderRadius: 8,
+                  }}
                 >
-                  {pr.issues.length
-                    ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
-                    : t(statusKeys[pr.status])}
-                </Text>
-              </Pressable>
-              {completion && <CompletionSummary card={completion} {...props} />}
-              {prControls(pr)}
-            </View>
-          );
-        }}
-      />
+                  <Text style={{ fontWeight: "600", color: theme.colors.foreground }}>
+                    {item.step.description} ↗
+                  </Text>
+                  <Text style={muted}>
+                    {item.step.projectName} · {item.step.hostLabel} · Loop ·{" "}
+                    {new URL(item.step.url).hostname}
+                  </Text>
+                </Pressable>
+              );
+            if ("project" in item)
+              return (
+                <ProjectRow
+                  {...props}
+                  project={item.project}
+                  expanded={expanded === item.key}
+                  toggle={() => setExpanded(expanded === item.key ? null : item.key)}
+                  open={
+                    navigation?.openAgent
+                      ? (id) => navigation.openAgent({ serverId: item.project.hostId, agentId: id })
+                      : undefined
+                  }
+                />
+              );
+            if ("agent" in item)
+              return view === "attention" && section === "needsYou" ? (
+                <DecisionRow
+                  {...props}
+                  agents={agents}
+                  card={item.agent}
+                  expanded={layout.compact && decisions.length === 1}
+                  hint={hints.get(item.key)}
+                  showContext={
+                    layout.compact
+                      ? undefined
+                      : () => setSelected(selected === item.key ? null : item.key)
+                  }
+                />
+              ) : (
+                agents.renderAgent(item.agent)
+              );
+            const { pr, completion } = item;
+            const open = () => openPr(pr);
+            const rowLink = layout.compact || layout.platform !== "web";
+            return (
+              <View
+                style={{
+                  padding: 12,
+                  gap: 6,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.surface1,
+                }}
+              >
+                <Pressable
+                  accessibilityRole={rowLink ? "link" : undefined}
+                  disabled={!rowLink}
+                  onPress={open}
+                  style={{ gap: 4 }}
+                >
+                  <View
+                    style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                  >
+                    <Text
+                      style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}
+                    >
+                      {pr.targets.map((target) => target.workspaceName).join(", ") || pr.repository}
+                    </Text>
+                    <Text
+                      style={{
+                        ...muted,
+                        backgroundColor: theme.colors.surface2,
+                        paddingHorizontal: 6,
+                        borderRadius: 4,
+                      }}
+                    >
+                      {pr.hostLabel}
+                    </Text>
+                  </View>
+                  <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
+                  <Text style={muted}>
+                    {pr.repository}#{pr.number}
+                  </Text>
+                  <Text
+                    style={
+                      pr.issues.length ? { color: theme.colors.statusDanger, fontSize: 13 } : muted
+                    }
+                  >
+                    {pr.issues.length
+                      ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
+                      : t(statusKeys[pr.status])}
+                  </Text>
+                </Pressable>
+                {completion && <CompletionSummary card={completion} {...props} />}
+                {prControls(pr, view === "attention" && layout.compact)}
+              </View>
+            );
+          }}
+        />
+        {focused && "agent" in focused && (
+          <ThreadPanel
+            key={focused.key}
+            theme={theme}
+            card={focused.agent}
+            close={() => setSelected(null)}
+            open={agents.openAgent ? () => agents.openAgent?.(focused.agent) : undefined}
+          />
+        )}
+      </View>
       {agents.receipt && (
         <View
           style={{
@@ -719,7 +1037,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           </Text>
         </View>
       )}
-      {managed && !selection ? (
+      {managed && !staleAt({ pr: managed, key: prKey(managed) }) && !selection ? (
         <WatchModal
           {...buttons}
           pr={managed}
@@ -736,7 +1054,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
           onStop={(id) => stopWatch(managed, id)}
         />
       ) : null}
-      {selection ? (
+      {selection && !staleAt({ pr: selection.pullRequest, key: prKey(selection.pullRequest) }) ? (
         <RecipientModal
           selection={selection}
           inboxCards={agents.inbox.cards}

@@ -3,19 +3,13 @@ import { AppState, Pressable, Text, View } from "react-native";
 import { useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { generateBriefing, briefingStatus } from "../shared/briefing";
-import type { InboxCard } from "../shared/inbox-model";
-import type { ActionRow, HostedPr } from "../shared/next-actions";
+
+import type { ActionRow } from "../shared/next-actions";
 import { messages } from "./messages";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { InboxButton, InboxSwitch } from "./inbox-controls";
 
-import { candidates, decision, facts, priorityRows } from "../shared/briefing-model";
-
-function workspaceLabel(row: ActionRow) {
-  return "agent" in row
-    ? row.agent.workspaceName || row.agent.projectName
-    : row.pr.repository + " #" + row.pr.number;
-}
+import { candidates, facts } from "../shared/briefing-model";
 
 export function PriorityBriefing({
   rows,
@@ -29,9 +23,9 @@ export function PriorityBriefing({
   toggle,
   theme,
   compact,
-  openAgent,
-  openPr,
-  renderControls,
+  children,
+  summary,
+  onHints,
 }: {
   rows: ActionRow[];
   hostName: string;
@@ -44,9 +38,9 @@ export function PriorityBriefing({
   toggle(value: boolean): void;
   theme: PluginScreenProps["theme"];
   compact: boolean;
-  openAgent?: (card: InboxCard) => void;
-  openPr(pr: HostedPr): void;
-  renderControls(row: ActionRow): ReactNode;
+  children: ReactNode;
+  summary: string;
+  onHints(hints: Map<string, string>): void;
 }) {
   const { t, locale } = useTranslation(messages);
   const items = candidates(rows);
@@ -100,7 +94,7 @@ export function PriorityBriefing({
   const statusRequest = useRef(getStatus);
   statusRequest.current = getStatus;
   useEffect(() => {
-    if (!expanded || pending || !foreground) return;
+    if (!expanded || pending || !foreground || !ready) return;
     let active = true;
     setStatus(undefined);
     void statusRequest.current().then(
@@ -114,20 +108,18 @@ export function PriorityBriefing({
     return () => {
       active = false;
     };
-  }, [expanded, pending, foreground]);
+  }, [expanded, pending, foreground, ready]);
   const failure = status?.lastFailure;
-  if (!items.length) return null;
-  const waiting = rows.filter(decision).length;
+  useEffect(() => {
+    const hints = new Map<string, string>();
+    for (const pick of current?.picks ?? []) {
+      const row = items[pick.index];
+      if (row) hints.set(row.key, pick.sentence);
+    }
+    onHints(hints);
+  }, [current, key, onHints]);
   const buttons = { theme, compact };
-  const {
-    foreground: ink,
-    foregroundMuted,
-    surface1,
-    surface2,
-    border,
-    accent,
-    statusDanger,
-  } = theme.colors;
+  const { foreground: ink, foregroundMuted, surface1, surface2 } = theme.colors;
   const muted = { fontSize: 13, color: foregroundMuted };
   const aiLabel = pending
     ? t("briefGenerating")
@@ -150,11 +142,7 @@ export function PriorityBriefing({
           accessibilityRole="header"
           style={{ flex: 1, color: ink, fontSize: 15, fontWeight: "600" }}
         >
-          {waiting
-            ? t("briefWaiting", { count: waiting })
-            : rows.every((r) => "agent" in r && r.agent.kind === "review")
-              ? t("review") + " · " + rows.length
-              : t("briefHeading")}
+          {summary}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -255,12 +243,13 @@ export function PriorityBriefing({
               {t("briefFailed")}
             </Text>
           )}
-          {!current?.picks && (
+          {children}
+          {!current?.picks && !!items.length && (
             <InboxButton
               slim
               {...buttons}
               variant="outline"
-              disabled={pending || !ready || !foreground}
+              disabled={pending || !ready || !foreground || !items.length}
               onPress={() => void run()}
             >
               {t("briefGenerate")}
@@ -268,145 +257,6 @@ export function PriorityBriefing({
           )}
         </View>
       )}
-      {priorityRows(items, current?.picks).map(({ row, sentence }) => {
-        const agent = "agent" in row ? row.agent : null;
-        const kind = agent?.kind ?? "pr";
-        const icon = {
-          question: "MessageCircle",
-          attention: "MessageCircle",
-          approval: "ShieldCheck",
-          review: "CheckCheck",
-          failed: "CircleAlert",
-          pr: "GitPullRequest",
-        }[kind];
-        const workspace = workspaceLabel(row);
-        const title =
-          agent?.permission?.description ||
-          sentence ||
-          ("agent" in row ? row.agent.agentTitle : row.pr.title);
-        const source = "agent" in row ? row.agent : row.pr;
-        const duplicate =
-          allHosts &&
-          rows.some((other) => {
-            const peer = "agent" in other ? other.agent : other.pr;
-            return peer.hostId !== source.hostId && workspace === workspaceLabel(other);
-          });
-        const label = duplicate ? workspace + " · " + source.hostLabel : workspace;
-        const controls = renderControls(row);
-        const action = t(
-          (
-            {
-              question: "answer",
-              approval: controls ? "openAgent" : "reviewRequest",
-              attention: "openAgent",
-              failed: "inspect",
-              review: "reviewWork",
-              pr: "prOpenLink",
-            } as const
-          )[kind],
-        );
-        const open =
-          "pr" in row ? () => openPr(row.pr) : openAgent ? () => openAgent(row.agent) : undefined;
-        const pull = kind === "pr";
-        return (
-          <View
-            key={row.key}
-            style={{
-              borderTopWidth: 1,
-              borderColor: border,
-              ...(pull
-                ? { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }
-                : {}),
-              paddingVertical: pull ? 3 : 0,
-            }}
-          >
-            <Pressable
-              accessibilityRole={kind === "pr" ? "link" : "button"}
-              disabled={!open}
-              accessibilityLabel={[action, label, title].join(" · ")}
-              onPress={open}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: compact ? 6 : 10,
-                ...(pull ? { flexGrow: 1, flexBasis: compact ? 164 : 320 } : {}),
-                paddingHorizontal: 4,
-                paddingVertical: compact ? 4 : 6,
-                minHeight: compact ? 44 : 38,
-                backgroundColor: pressed ? surface2 : "transparent",
-              })}
-            >
-              <Icon
-                name={icon}
-                size={16}
-                color={kind === "failed" ? statusDanger : decision(row) ? accent : foregroundMuted}
-              />
-              <View
-                style={{
-                  flex: 1,
-                  flexDirection: compact ? "column" : "row",
-                  gap: compact ? 2 : 14,
-                  alignItems: compact ? "stretch" : "center",
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: ink,
-                    fontSize: 14,
-                    fontWeight: "600",
-                    width: compact ? "100%" : "32%",
-                  }}
-                >
-                  {label}
-                </Text>
-                <Text
-                  numberOfLines={kind === "approval" && controls ? undefined : compact ? 2 : 1}
-                  style={{ color: foregroundMuted, fontSize: 14, ...(!compact && { flex: 1 }) }}
-                >
-                  {title}
-                </Text>
-              </View>
-              {open && (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    maxWidth: compact ? "34%" : "28%",
-                  }}
-                >
-                  {!compact && (
-                    <Text
-                      style={{
-                        color: accent,
-                        fontSize: 13,
-                        fontWeight: "600",
-                        flexShrink: 1,
-                        textAlign: "right",
-                      }}
-                    >
-                      {action}
-                    </Text>
-                  )}
-                  <Icon name="ArrowUpRight" size={14} color={accent} />
-                </View>
-              )}
-            </Pressable>
-            {controls && (
-              <View
-                style={
-                  pull
-                    ? { maxWidth: "100%", marginLeft: "auto", gap: 4 }
-                    : { paddingBottom: 5, gap: 4 }
-                }
-              >
-                {controls}
-              </View>
-            )}
-          </View>
-        );
-      })}
     </View>
   );
 }
