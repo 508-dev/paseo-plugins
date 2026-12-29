@@ -24,12 +24,13 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts server/encryption.test.ts server/vault.test.ts tests/approval-queue.test.tsx --bail=1",
+    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts server/encryption.test.ts server/vault.test.ts server/connections.test.ts tests/approval-queue.test.tsx --bail=1",
     "lint": "oxlint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@modelcontextprotocol/sdk": "1.32.1"
   },
   "devDependencies": {

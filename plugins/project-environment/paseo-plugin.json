@@ -5,7 +5,10 @@
   "requirements": {
     "paseo": ">=0.13.0"
   },
-  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]],
+  "build": [
+    ["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+    ["node", "tools/prepare-sdk.mjs"]
+  ],
   "media": [
     "docs/qa/project-defaults-desktop.png",
     "docs/qa/workspace-override-compact.png",

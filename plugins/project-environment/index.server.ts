@@ -5,7 +5,7 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { vaultChange } from "./shared/vault";
+import { connections, linkedSecrets, vaultChange } from "./shared/vault";
 import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
@@ -275,9 +275,29 @@ export default function contribute(server: PluginServerContext) {
       overwrite,
     );
   });
+  handle(connections, async (input) => {
+    await start();
+    try {
+      return await broker.store.connectionCommand(input);
+    } catch {
+      throw new Error("1Password connection failed. Check account and permissions.");
+    }
+  });
+  handle(linkedSecrets, async () => {
+    await start();
+    return { links: await broker.store.bindings() };
+  });
   handle(vaultChange, async (input, { paseo }) => {
     await start();
     try {
+      if ((input.action === "reviewUpdate" || input.action === "update") && input.proposalId) {
+        if (input.target.kind !== "workspace") return { status: "failed" as const };
+        return await broker.variableProposals.rotate(
+          await resolveProject(paseo, input.target.workspaceId),
+          input,
+        );
+      }
+      if (input.action === "link" && input.proxyUrl) await verifyProxy();
       return await broker.store.changeVault(await resolveSource(paseo, input.target), input);
     } catch {
       return { status: "failed" as const };

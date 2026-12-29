@@ -7,7 +7,7 @@ import type { SecretProvider } from "./key-provider";
 
 export class VaultError extends Error {
   constructor() {
-    super("1Password is unavailable. Check the CLI, account and field access on this host.");
+    super("1Password is unavailable. Check the connection, account and field access on this host.");
   }
 }
 async function binary() {
@@ -26,20 +26,11 @@ async function binary() {
   }
   throw new VaultError();
 }
-async function cli(args: string[], input: string, signal: AbortSignal) {
+export async function cli(args: string[], input: string, signal: AbortSignal) {
   const file = await binary();
   return new Promise<string>((resolve, reject) => {
     const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", OP_CACHE: "false" };
-    for (const k of [
-      "HOME",
-      "USER",
-      "LANG",
-      "TMPDIR",
-      "XDG_CONFIG_HOME",
-      "XDG_RUNTIME_DIR",
-      "OP_ACCOUNT",
-      "OP_SERVICE_ACCOUNT_TOKEN",
-    ])
+    for (const k of ["HOME", "USER", "LANG", "TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"])
       if (process.env[k]) env[k] = process.env[k];
     const child = execFile(
       file,

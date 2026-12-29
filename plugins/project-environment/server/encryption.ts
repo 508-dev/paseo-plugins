@@ -1,3 +1,4 @@
+import { connectionFile } from "./connections";
 import {
   createCipheriv,
   createDecipheriv,
@@ -63,7 +64,7 @@ const header = z
 type Header = z.infer<typeof header>;
 const manualError = "Unlock Project Environment in Storage & security";
 const filePattern =
-  /^(broker\.json|projects\/(host|[a-f0-9]{64}|workspaces\/[a-f0-9]{64}\/[a-f0-9]{64})\.json)$/;
+  /^(connections\.json|broker\.json|projects\/(host|[a-f0-9]{64}|workspaces\/[a-f0-9]{64}\/[a-f0-9]{64})\.json)$/;
 const inventory = z.array(z.string().regex(filePattern)).min(1);
 const wrapId = (h: Pick<Header, "id" | "provider" | "keyId">) =>
   h.id + ":" + h.provider + ":" + h.keyId;
@@ -140,6 +141,7 @@ export class EncryptedDocuments implements Documents {
   }
   private async files() {
     const files = ["broker.json"];
+    if (await exists(path.join(this.root, "connections.json"))) files.push("connections.json");
     const scan = async (relative: string): Promise<void> => {
       const directory = path.join(this.root, relative);
       if (!(await exists(directory))) return;
@@ -156,6 +158,10 @@ export class EncryptedDocuments implements Documents {
     return files.toSorted();
   }
   private validate(name: string, value: unknown) {
+    if (name === "connections.json") {
+      connectionFile.parse(value);
+      return 0;
+    }
     if (name === "broker.json") {
       if (!this.validateBroker(value)) throw new Error("Invalid connection document");
       return 0;
@@ -187,7 +193,12 @@ export class EncryptedDocuments implements Documents {
         status: this.header.journal ? "interrupted" : this.locked ? "locked" : "encrypted",
       };
     const { files, variables } = await this.inspect();
-    return { available, status: "plaintext", scopes: files.length - 1, variables };
+    return {
+      available,
+      status: "plaintext",
+      scopes: files.filter((f) => f.startsWith("projects/")).length,
+      variables,
+    };
   }
   private async wrap(provider: Provider, id: string, key: Buffer, passphrase?: string) {
     if (!(await this.keys.available()).includes(provider))

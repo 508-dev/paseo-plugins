@@ -11,6 +11,7 @@ const row = z.object({
   project: target,
 });
 export const proposal = z.object({
+  vaultUpdate: z.enum(["workspace", "project", "host"]).optional(),
   id: z.string().uuid(),
   expiresAt: z.number(),
   cwd: z.string(),

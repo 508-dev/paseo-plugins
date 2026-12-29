@@ -6,8 +6,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { variableInput, variableName } from "../shared/environment";
+import type { vaultChange } from "../shared/vault";
 import type { Decision, Proposal, ExpiredProposal } from "../shared/proposals";
 import {
+  hostScope,
   proposalRevision,
   type ProposalSnapshot,
   workspaceScope,
@@ -33,6 +35,12 @@ const source = z.object({
 });
 const input = z
   .object({
+    vaultUpdate: z
+      .boolean()
+      .optional()
+      .describe(
+        "Propose rotating one existing linked 1Password field. Requires a separate owner review. Use randomBytes or command.",
+      ),
     variables: z.array(source.strict()).min(1).max(16),
     command: z
       .string()
@@ -88,7 +96,7 @@ export class VariableProposals {
       workspace: string;
       project: string;
       names: string[];
-      scope: Decision["scope"];
+      scope: Decision["scope"] | "host";
       expiresAt: number;
     }
   >();
@@ -156,6 +164,51 @@ export class VariableProposals {
       throw new Error("Proposal unavailable");
     return e;
   }
+  async rotate(
+    project: ProjectScope,
+    request: Extract<z.infer<typeof vaultChange.input>, { action: "reviewUpdate" | "update" }>,
+  ) {
+    const id = request.proposalId!;
+    const entry = await this.get(project, id);
+    const kind = entry.metadata.vaultUpdate;
+    const value = entry.values.get(request.name);
+    if (!kind || entry.metadata.command || !value || entry.busy || this.pending.get(id) !== entry)
+      throw new Error("Proposal unavailable");
+    entry.busy = "save";
+    try {
+      const { workspace, overrides, defaults, host, disabledHost } =
+        await this.store.accessSnapshot(project);
+      const current =
+        lookup(overrides, request.name) ??
+        lookup(defaults, request.name) ??
+        (!disabledHost.includes(request.name) ? lookup(host, request.name) : undefined);
+      const revision = entry.snapshot.get(request.name)?.[
+        kind === "workspace" ? "local" : kind === "project" ? "base" : "host"
+      ];
+      if (!revision || proposalRevision(current) !== revision) throw new Error("Link changed");
+      const target = kind === "workspace" ? workspace : kind === "project" ? project : hostScope;
+      const result = await this.store.changeVault(target, request, {
+        value,
+        expiresAt: entry.metadata.expiresAt,
+        revision,
+      });
+      if (result.status === "saved" || result.status === "uncertain") {
+        this.pending.delete(id);
+        if (result.status === "saved")
+          this.completed.set(id, {
+            project: project.id,
+            workspace: entry.workspace,
+            names: [request.name],
+            scope: kind,
+            expiresAt: Date.now() + receiptLifetime,
+          });
+        this.decisions.emit(id);
+      }
+      return result;
+    } finally {
+      entry.busy = null;
+    }
+  }
   async reveal(project: ProjectScope, id: string, name: string) {
     const value = (await this.get(project, id)).values.get(name);
     if (!value) throw new Error("Proposal unavailable");
@@ -166,6 +219,7 @@ export class VariableProposals {
     if (entry.busy || this.pending.get(id) !== entry) throw new Error("Proposal unavailable");
     entry.busy = "save";
     try {
+      if (selected.length && entry.metadata.vaultUpdate) throw new Error("Use 1Password review");
       if (selected.length && entry.metadata.command) throw new Error("Generate first");
       const names = selected.map((v) => v.name);
       if (new Set(names).size !== names.length) throw new Error("Duplicate selection");
@@ -285,12 +339,29 @@ export class VariableProposals {
         workspace: disposition(local, base ?? (disabledHost.includes(name) ? undefined : shared)),
       };
     });
+    let vaultUpdate: Proposal["vaultUpdate"];
+    if (data.vaultUpdate) {
+      const first = data.variables[0];
+      if (data.variables.length !== 1 || first.publicValue || !this.store.connections.writes)
+        throw new Error("Vault updates unavailable");
+      const current =
+        lookup(overrides, first.name) ??
+        lookup(defaults, first.name) ??
+        (!disabledHost.includes(first.name) ? lookup(host, first.name) : undefined);
+      if (!current?.linked || !current.connection) throw new Error("Linked variable required");
+      vaultUpdate = lookup(overrides, first.name)
+        ? "workspace"
+        : lookup(defaults, first.name)
+          ? "project"
+          : "host";
+    }
     const id = randomUUID();
     this.pending.set(id, {
       project: project.id,
       workspace: workspace.id,
       metadata: {
         id,
+        vaultUpdate,
         command: data.command,
         cwd: project.cwd,
         expiresAt: this.deadline(),

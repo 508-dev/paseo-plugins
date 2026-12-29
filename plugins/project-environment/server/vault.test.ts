@@ -199,6 +199,7 @@ test("MCP metadata and denied operations do not fetch a protected field", async 
   const client = new Client({ name: "vault-fixture", version: "1" });
   try {
     await broker.start();
+    Object.assign(broker.store, { vault: new OnePassword() });
     await broker.store.changeVault(hostScope, link);
     await broker.store.configureProxy(hostScope, name, null, "https://example.com/status");
     read.mockClear();
