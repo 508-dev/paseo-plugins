@@ -31,6 +31,7 @@ jobs:
             agent-context,
             pr-watcher,
             issue-workflow,
+            document-preview,
             action-inbox,
             remote-browser,
             replies,

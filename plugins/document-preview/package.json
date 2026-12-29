@@ -1,0 +1,36 @@
+{
+  "name": "@508-dev/paseo-document-preview",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read Office documents in Paseo file tabs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/508-dev/paseo-plugins.git",
+    "directory": "plugins/document-preview"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test client/office.test.ts",
+    "lint": "oxlint --config .oxlintrc.json .",
+    "format": "oxfmt ."
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "0.20.2",
+    "@getpaseo/plugin": "0.20.2",
+    "@getpaseo/protocol": "0.20.2",
+    "@types/node": "^22.0.0",
+    "@types/react": "~19.2.0",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.61.0",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
