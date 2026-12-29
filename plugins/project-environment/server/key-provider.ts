@@ -7,7 +7,14 @@ import type { Provider } from "../shared/security";
 export interface KeyProvider {
   available(): Promise<Provider[]>;
   // Return a fresh buffer. The caller clears it after wrapping or unwrapping.
-  key(kind: Provider, id: string, create: boolean, passphrase?: string): Promise<Buffer>;
+  key(
+    kind: Provider,
+    id: string,
+    create: boolean,
+    passphrase?: string,
+    sealed?: string,
+  ): Promise<Buffer>;
+  sealUserKey?(id: string, key: Buffer): Promise<string>;
 }
 // Vault adapters resolve a reference only after authorization. Never persist the result.
 export interface SecretProvider {
@@ -16,6 +23,7 @@ export interface SecretProvider {
 }
 const macHelper = "/usr/local/libexec/paseo-environment-key";
 const secretTool = "/usr/bin/secret-tool";
+const creds = "/usr/bin/systemd-creds";
 const credential = "paseo-environment";
 function run(file: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -24,7 +32,7 @@ function run(file: string, args: string[], input?: string): Promise<string> {
       args,
       {
         timeout: 8000,
-        maxBuffer: 1024,
+        maxBuffer: 16384,
         encoding: "utf8",
         env: {
           PATH: "/usr/bin:/bin",
@@ -51,6 +59,13 @@ export class HostKeys implements KeyProvider {
     const dir = process.env.CREDENTIALS_DIRECTORY;
     return dir && path.isAbsolute(dir) ? path.join(dir, credential) : undefined;
   }
+  async sealUserKey(id: string, key: Buffer) {
+    return run(
+      creds,
+      ["encrypt", "--user", "--with-key=host+tpm2", "--name=" + credential + "-" + id, "-", "-"],
+      key.toString("hex"),
+    );
+  }
   async available() {
     const result: Provider[] = [];
     const can = (file: string, mode: number) =>
@@ -63,6 +78,11 @@ export class HostKeys implements KeyProvider {
     if (process.platform === "linux") {
       const file = this.credentialPath();
       if (file && (await can(file, constants.R_OK))) result.push("systemd");
+      // Discovery must not initialize a machine key. Setup checks a real round trip.
+      if (await can(creds, constants.X_OK)) {
+        const supported = await run(creds, ["--user", "--refuse-null", "has-tpm2"]).catch(() => "");
+        if (supported.split(/\s/)[0] === "yes") result.push("systemd-user");
+      }
       if (
         (process.env.DBUS_SESSION_BUS_ADDRESS || process.env.XDG_RUNTIME_DIR) &&
         (await can(secretTool, constants.X_OK))
@@ -72,7 +92,18 @@ export class HostKeys implements KeyProvider {
     result.push("passphrase");
     return result;
   }
-  async key(kind: Provider, id: string, create: boolean, passphrase?: string) {
+  async key(kind: Provider, id: string, create: boolean, passphrase?: string, sealed?: string) {
+    if (kind === "systemd-user") {
+      if (create) return randomBytes(32);
+      if (!sealed) throw new Error("Missing sealed credential");
+      return parseKey(
+        await run(
+          creds,
+          ["decrypt", "--user", "--refuse-null", "--name=" + credential + "-" + id, "-", "-"],
+          sealed,
+        ),
+      );
+    }
     if (kind === "passphrase") {
       if (!passphrase || passphrase.length < 14 || passphrase.length > 1024)
         throw new Error("Passphrase required");

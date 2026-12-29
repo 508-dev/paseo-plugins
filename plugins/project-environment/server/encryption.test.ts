@@ -117,6 +117,41 @@ test("scope binding, fresh nonces, tampering and missing header fail closed", as
   await rm(path.join(dir, "security.json"));
   await expect(open()).rejects.toThrow("Missing storage header");
 });
+test("sealed host keys survive restart and fail closed when the credential changes", async () => {
+  const dir = await root();
+  const keys: KeyProvider = {
+    available: async () => ["systemd-user", "passphrase"],
+    sealUserKey: async (id) => "sealed-" + id,
+    key: async (kind, id, create, pass, sealed) => {
+      if (kind === "systemd-user" && !create && sealed !== "sealed-" + id)
+        throw new Error("invalid blob");
+      return Buffer.alloc(32, 42);
+    },
+  };
+  const open = async () => {
+    const docs = new EncryptedDocuments(dir, () => true, keys);
+    cleanup.push(async () => docs.close());
+    await docs.initialize();
+    return docs;
+  };
+  const first = await open();
+  await first.write(path.join(dir, "broker.json"), { port: 42 });
+  const recovery = await first.prepare("systemd-user");
+  await first.confirm(recovery);
+  first.close();
+  const next = await open();
+  expect(next.locked).toBe(false);
+  next.close();
+  const file = path.join(dir, "security.json");
+  const header = JSON.parse(await readFile(file, "utf8"));
+  expect(header.sealed).toBe("sealed-" + header.keyId);
+  await writeFile(file, JSON.stringify({ ...header, sealed: "broken" }));
+  const broken = await open();
+  expect(broken.locked).toBe(true);
+  await broken.unlock(recovery, true);
+  await broken.rewrap("passphrase", "synthetic passphrase");
+  expect(JSON.parse(await readFile(file, "utf8")).sealed).toBeUndefined();
+});
 test("temporary provider buffers are cleared after setup and automatic unlock", async () => {
   const dir = await root();
   const keys = new TestKeys();

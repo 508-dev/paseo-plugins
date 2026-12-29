@@ -18,6 +18,7 @@ const labels = {
   keychain: "macOS Keychain",
   "secret-service": "Secret Service",
   systemd: "systemd",
+  "systemd-user": "TPM2 + systemd",
 };
 export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { back?: () => void }) {
   const { t } = useTranslation(messages);

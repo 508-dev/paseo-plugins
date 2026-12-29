@@ -1,7 +1,13 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
-export const providers = z.enum(["keychain", "secret-service", "systemd", "passphrase"]);
+export const providers = z.enum([
+  "keychain",
+  "secret-service",
+  "systemd",
+  "systemd-user",
+  "passphrase",
+]);
 export type Provider = z.infer<typeof providers>;
 const state = z.object({
   status: z.enum(["plaintext", "locked", "encrypted", "interrupted", "unavailable"]),

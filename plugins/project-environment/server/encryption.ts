@@ -55,6 +55,7 @@ const header = z
     provider: providers,
     keyId: z.string().uuid(),
     wrapped: box,
+    sealed: z.string().min(1).max(16384).optional(),
     recovery: box,
     journal: box.optional(),
   })
@@ -195,13 +196,16 @@ export class EncryptedDocuments implements Documents {
     const kek = await this.keys.key(provider, keyId, true, passphrase);
     const aad = wrapId({ provider, id, keyId });
     try {
+      const sealed =
+        provider === "systemd-user" ? await this.keys.sealUserKey?.(keyId, kek) : undefined;
+      if (provider === "systemd-user" && !sealed) throw new Error("Cannot seal credential");
       const wrapped = seal(kek, aad, key.toString("hex"));
-      const readback = await this.keys.key(provider, keyId, false, passphrase);
+      const readback = await this.keys.key(provider, keyId, false, passphrase, sealed);
       let verified: Buffer | undefined;
       try {
         verified = unwrap(readback, aad, wrapped);
         if (!timingSafeEqual(key, verified)) throw new Error("Key verification failed");
-        return { keyId, provider, wrapped };
+        return { keyId, provider, wrapped, sealed };
       } finally {
         verified?.fill(0);
         readback.fill(0);
@@ -324,7 +328,7 @@ export class EncryptedDocuments implements Documents {
     if (!h || !this.locked) throw new Error("Storage is not locked");
     const kek = recovery
       ? parseKey(secret)
-      : await this.keys.key(h.provider, h.keyId, false, secret);
+      : await this.keys.key(h.provider, h.keyId, false, secret, h.sealed);
     let key: Buffer | undefined;
     try {
       key = unwrap(
