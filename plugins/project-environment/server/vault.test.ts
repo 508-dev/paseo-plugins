@@ -74,6 +74,11 @@ test("a linked host default resolves after approval, redacts fresh values and re
   expect(await store.changeVault(hostScope, link)).toEqual({ status: "saved" });
   expect(await file()).not.toContain("synthetic-one");
   expect(await file()).toContain(ref);
+  expect(
+    (await store.saveMany(hostScope, [{ name, description: "", value: "replacement" }], [name]))
+      .status,
+  ).toBe("rejected");
+  expect(await file()).toContain(ref);
   cli.mockClear();
   const approvals = new CommandApprovals();
   const run = (approvalId?: string) =>

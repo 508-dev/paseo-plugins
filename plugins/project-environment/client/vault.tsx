@@ -52,6 +52,10 @@ export function VaultDialog({
   const [revision, review] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState<"failed" | "missing" | "conflict" | "uncertain">();
+  const rename = useCallback((text: string) => {
+    setName(text);
+    fail((old) => (old === "conflict" ? undefined : old));
+  }, []);
   const confirm = useCallback(() => setAsk(true), []);
   const automatic = useCallback(() => setAsk(false), []);
   const dismiss = useCallback(
@@ -153,7 +157,7 @@ export function VaultDialog({
             <Field
               label={t("variableName")}
               value={name}
-              onChangeText={setName}
+              onChangeText={rename}
               theme={theme}
               disabled={busy}
             />

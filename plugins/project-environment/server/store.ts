@@ -157,9 +157,7 @@ export class EnvironmentStore {
     return legacy;
   }
 
-  private async document(
-    scope: StorageKey,
-  ): Promise<{
+  private async document(scope: StorageKey): Promise<{
     variables: Variable[];
     allowedDefaults: Record<string, string>;
     disabledHost: string[];
@@ -553,7 +551,7 @@ export class EnvironmentStore {
       const next = new Map(variables.map((variable) => [variable.name, variable]));
       const approved = new Set(overwriteNames);
       const conflicts = additions.filter(({ name }) => next.has(name));
-      if (conflicts.some((v) => v.linked))
+      if (conflicts.some((v) => next.get(v.name)?.linked))
         return { status: "rejected", message: "Manage linked values in 1Password." } as const;
       if (conflicts.length !== approved.size || conflicts.some(({ name }) => !approved.has(name))) {
         return {
