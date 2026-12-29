@@ -33,7 +33,7 @@ The React Native Web preview uses synthetic data and mocked Paseo controls, navi
 
 ## Security and review settings
 
-The React Native Web fixture uses synthetic data with mocked host controls. Open [Settings](settings-entry.png) from the catalogue or Host defaults, [select 20 minutes](storage-settings.png), then [review encryption](storage-review.png). The fixture verifies recovery confirmation and the [encrypted state](storage-ready.png) without capturing recovery material. In [Edit](project-edit.png) change Agent access and save without modifying the value. The browser check compares the edit button position before and after opening the modal on all three scopes.
+The React Native Web fixture uses synthetic data with mocked host controls. Open [Settings](settings-entry.png) from the catalogue or Host defaults, [select 20 minutes](storage-settings.png), then [review encryption](storage-review.png). The fixture checks [recovery key copying](recovery-copy.png) with a mocked clipboard, including a denied write. The key is masked in the capture. It verifies recovery confirmation and the [encrypted state](storage-ready.png) without capturing recovery material. In [Edit](project-edit.png) change Agent access and save without modifying the value. The browser check compares the edit button position before and after opening the modal on all three scopes.
 
 ## Host defaults
 

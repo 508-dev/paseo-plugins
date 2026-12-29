@@ -2,7 +2,7 @@ import { RequestSettings } from "./request-settings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View, AppState } from "react-native";
 import { useRpc, useTranslation, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsSelect, ScrollView, Icon } from "@getpaseo/plugin/client/ui";
+import { SettingsSelect, ScrollView, Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   storageStatus,
@@ -73,6 +73,17 @@ export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { ba
     reset();
     show("recovery");
   }, [reset]);
+  const toast = useToast();
+  const copyRecovery = useCallback(async () => {
+    if (!recovery) return;
+    try {
+      await copyText(recovery);
+    } catch {
+      toast.show(t("copyError"));
+      return;
+    }
+    toast.show(t("copied"), { variant: "success" });
+  }, [recovery, t, toast]);
   const hide = useCallback(() => display(""), []);
   const pick = useCallback((value: Provider) => {
     enter("");
@@ -168,10 +179,19 @@ export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { ba
       text: { fontSize: 14, color: theme.colors.foreground },
       detail: { fontSize: 13, lineHeight: 19, color: theme.colors.foregroundMuted },
       danger: { color: theme.colors.statusDanger, fontSize: 13 },
-      key: {
-        color: theme.colors.foreground,
+      keyRow: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
         backgroundColor: theme.colors.surface0,
-        padding: 12,
+        borderRadius: 8,
+        padding: 8,
+        gap: 8,
+      },
+      key: {
+        flex: 1,
+        minWidth: 0,
+        fontFamily: "monospace",
+        color: theme.colors.foreground,
         fontSize: 15,
       },
     }),
@@ -270,9 +290,17 @@ export function StorageSettings({ host, theme, back }: PluginSurfaceProps & { ba
                 <Text style={styles.text}>{t("saveRecovery")}</Text>
                 {!!recovery && (
                   <>
-                    <Text selectable style={styles.key}>
-                      {recovery}
-                    </Text>
+                    <View style={styles.keyRow}>
+                      <Text selectable style={styles.key}>
+                        {recovery}
+                      </Text>
+                      <ActionButton
+                        label={t("copyRecovery")}
+                        icon="Copy"
+                        theme={theme}
+                        onPress={copyRecovery}
+                      />
+                    </View>
                     <ActionButton label={t("storedRecovery")} theme={theme} onPress={hide} />
                   </>
                 )}

@@ -193,11 +193,12 @@
   "lastRequestNotice": "最近的請求通知",
   "testNotice": "傳送測試",
   "noNotices": "外掛啟動後尚無請求。",
-  "delivery_sent": "Paseo 已接受通知，無法確認裝置是否顯示。請檢查系統和 Paseo 通知設定。",
+  "delivery_sent": "Paseo 已接受通知。",
   "delivery_suppressed": "目標在前景，已略過。",
   "delivery_deduplicated": "重複通知，請一分鐘後重試。",
   "delivery_rate_limited": "通知過多，請稍後重試。",
   "delivery_failed": "傳送失敗，請檢查連線和外掛通知設定。",
   "delivery_unsupported": "此主機不支援外掛通知。",
-  "manualUnlockHint": "未設定自動解鎖。每次重新啟動後必須先手動解鎖才能使用變數。"
+  "manualUnlockHint": "未設定自動解鎖。每次重新啟動後必須先手動解鎖才能使用變數。",
+  "copyRecovery": "複製復原金鑰"
 }
