@@ -1,3 +1,5 @@
+import type { RequestNotice } from "./notifications";
+import { requestDeadline } from "../shared/expiry";
 import { EventEmitter, once } from "node:events";
 import { setInterval, clearInterval } from "node:timers";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -62,7 +64,7 @@ function disposition(
 function lookup(list: Variable[], name: string) {
   return list.find((v) => v.name === name);
 }
-const lifetime = 600000;
+const receiptLifetime = 600000;
 function newestFirst(a: ExpiredProposal, b: ExpiredProposal) {
   return b.expiresAt - a.expiresAt;
 }
@@ -87,7 +89,11 @@ export class VariableProposals {
   >();
   private timer = setInterval(() => this.prune(), 30000);
   private controller = new AbortController();
-  constructor(private store: EnvironmentStore) {}
+  constructor(
+    private store: EnvironmentStore,
+    private deadline: () => number = requestDeadline,
+    private notify?: RequestNotice,
+  ) {}
   close() {
     this.controller.abort();
     clearInterval(this.timer);
@@ -184,7 +190,7 @@ export class VariableProposals {
         workspace: entry.workspace,
         names,
         scope,
-        expiresAt: Date.now() + lifetime,
+        expiresAt: Date.now() + receiptLifetime,
       });
       this.decisions.emit(id);
     } finally {
@@ -241,7 +247,8 @@ export class VariableProposals {
       )
     )
       throw new Error("Invalid sources");
-    const { workspace, defaults, overrides } = await this.store.accessSnapshot(project);
+    const { workspace, defaults, overrides, host, disabledHost } =
+      await this.store.accessSnapshot(project);
     this.prune();
     if (
       signal.aborted ||
@@ -259,12 +266,18 @@ export class VariableProposals {
     const rows = data.variables.map(({ name, description }) => {
       const base = lookup(defaults, name);
       const local = lookup(overrides, name);
-      snapshot.set(name, { base: proposalRevision(base), local: proposalRevision(local) });
+      const shared = lookup(host, name);
+      snapshot.set(name, {
+        host: proposalRevision(shared),
+        hostDisabled: disabledHost.includes(name),
+        base: proposalRevision(base),
+        local: proposalRevision(local),
+      });
       return {
         name,
         description,
-        project: disposition(base),
-        workspace: disposition(local, base),
+        project: disposition(base, shared),
+        workspace: disposition(local, base ?? (disabledHost.includes(name) ? undefined : shared)),
       };
     });
     const id = randomUUID();
@@ -275,13 +288,14 @@ export class VariableProposals {
         id,
         command: data.command,
         cwd: project.cwd,
-        expiresAt: Date.now() + lifetime,
+        expiresAt: this.deadline(),
         rows,
       },
       snapshot,
       values,
       busy: null,
     });
+    this.notify?.(workspace.id, "variable");
     return id;
   }
   register(mcp: McpServer, project: ProjectScope, lifetimeSignal: AbortSignal) {
@@ -311,9 +325,10 @@ export class VariableProposals {
                 type: "text",
                 text: JSON.stringify({
                   kind: "environment.proposal",
+                  expiresAt: this.pending.get(proposalId)?.metadata.expiresAt,
                   proposalId,
                   message:
-                    "Ask the user to review in the destination workspace chat or Project environment within 10 minutes. " +
+                    "Ask the user to review in the destination workspace chat or Project environment before the expiresAt deadline (Unix milliseconds). " +
                     (data.command
                       ? "Choose Run command & preview, then review and save separately. "
                       : "The values are ready to review and save. ") +

@@ -1,3 +1,5 @@
+import { StorageSettings } from "./client/security";
+import { RequestSettings } from "./client/request-settings";
 import { ChatProposal, WorkspaceProposals } from "./client/proposals";
 import { ChatApproval, WorkspaceApprovals } from "./client/access";
 import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
@@ -21,6 +23,18 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({
+    id: "security",
+    title: messages.message("storageTitle"),
+    icon: "ShieldCheck",
+    Component: StorageSettings,
+  });
+  client.addSettingsScreen({
+    id: "requests",
+    title: messages.message("requestExpiry"),
+    icon: "Clock",
+    Component: RequestSettings,
+  });
   // The pinned SDK predates chat footers. Older apps can approve commands in the Environment panel.
   const withFooter = client as PluginClientContext & {
     addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;
@@ -49,7 +63,7 @@ export default function contribute(client: PluginClientContext) {
 
   function CatalogueScreen(props: PluginScreenProps) {
     const hostId = props.host.id;
-    const searchKey = JSON.stringify([hostId, props.params.project]);
+    const searchKey = JSON.stringify([hostId, props.params.project, props.params.scope]);
     const openEditor = useCallback(
       (workspaceId: string) => client.openPanel("environment", { workspaceId }),
       [],
@@ -60,6 +74,9 @@ export default function contribute(client: PluginClientContext) {
       },
       [searchKey],
     );
+    const review = props.params.reviewWorkspace;
+    if (review && /^wks_[a-f0-9]{16}$/.test(review))
+      return <EnvironmentPanel {...props} workspaceId={review} />;
     return (
       <VariableCatalogueScreen
         key={searchKey}

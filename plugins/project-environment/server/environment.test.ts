@@ -1,6 +1,7 @@
+import { requestSettings, requestDeadline } from "../shared/expiry";
 import contribute from "../index.server";
 import { transformApproval } from "../client/approval-timeline";
-import { repositoryKey } from "../client/host-matching";
+import { hostWorkspaces, repositoryKey } from "../client/host-matching";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -13,13 +14,17 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
 import { EnvironmentBroker } from "./broker";
-import { EnvironmentStore, projectScope, workspaceScope } from "./store";
+import { hostScope, EnvironmentStore, projectScope, workspaceScope } from "./store";
 import { parseBulkVariables } from "../shared/bulk-paste";
 import { execute, redact } from "./execute";
 import { placedScope, refreshPlacement } from "./placement";
-import { buildVariableCatalogue } from "./catalogue";
+import { buildVariableCatalogue, PreviewDirectories } from "./catalogue";
 import {
   saveVariable,
+  promoteVariable,
+  deleteVariable,
+  hostChange,
+  listVariables,
   filterVariableCatalogue,
   variableCatalogue,
   readVariableValue,
@@ -166,7 +171,16 @@ test("Git worktrees inherit project defaults and can override them independently
     ],
     bindings: [],
   };
-  const catalogue = await buildVariableCatalogue(catalogueOptions);
+  const resolveScope = vi.fn(projectScope);
+  const directoriesForPreview = new PreviewDirectories();
+  const scan = { ...catalogueOptions, directoriesForPreview, resolveScope };
+  const catalogue = await buildVariableCatalogue(scan);
+  expect(resolveScope).toHaveBeenCalledTimes(2);
+  const review = await buildVariableCatalogue({ ...scan, preview: true, reuseDirectories: true });
+  expect(review).toEqual(catalogue);
+  expect(resolveScope).toHaveBeenCalledTimes(2);
+  await buildVariableCatalogue({ ...scan, preview: true });
+  expect(resolveScope).toHaveBeenCalledTimes(4);
   expect(catalogue.projects).toHaveLength(1);
   expect(catalogue.projects[0].variables).toHaveLength(1);
   expect(catalogue.projects[0].workspaces.map((workspace) => workspace.id)).toEqual([
@@ -185,7 +199,16 @@ test("Git worktrees inherit project defaults and can override them independently
   expect(variableCatalogue.output.safeParse(catalogue).success).toBe(true);
   expect(JSON.stringify(catalogue)).not.toContain("worktree-key-test-value");
   await store.remove(mainScope, "API_KEY");
-  const workspaceOnly = await buildVariableCatalogue(catalogueOptions);
+  const warm = await buildVariableCatalogue({ ...scan, preview: true, reuseDirectories: true });
+  expect(warm.projects[0].variables).toEqual([]);
+  expect(resolveScope).toHaveBeenCalledTimes(4);
+  directoriesForPreview.expires = 0;
+  const workspaceOnly = await buildVariableCatalogue({
+    ...scan,
+    preview: true,
+    reuseDirectories: true,
+  });
+  expect(resolveScope).toHaveBeenCalledTimes(6);
   expect(workspaceOnly.projects).toHaveLength(1);
   expect(workspaceOnly.projects[0].variables).toEqual([]);
   expect(filterVariableCatalogue(workspaceOnly.projects, "LOCAL_KEY")).toHaveLength(1);
@@ -1320,6 +1343,9 @@ test("MCP proposals expose only a reference and report the reviewed subset", asy
       ],
     },
   });
+  expect(JSON.parse(toolText(result)).expiresAt).toBe(
+    (await broker.variableProposals.list(scope))[0].expiresAt,
+  );
   expect(toolText(result)).not.toContain("Run command");
   const generated = await client.callTool({
     name,
@@ -1783,9 +1809,16 @@ test.each(["service", "hook"])(
     };
     const addHook = vi.fn();
     const handle = vi.fn();
+    const subscribe = vi.fn(
+      (_listener: (state: { status: "ready"; values: { minutes: string } }) => void) => () => {},
+    );
     const close = contribute({
       addHook,
       handle,
+      registerSettings: () => ({
+        read: async () => ({ status: "ready", values: { minutes: "5" } }),
+        subscribe,
+      }),
       ...(mode === "service" ? { dataDir, paseo } : {}),
     } as unknown as Parameters<typeof contribute>[0]);
     cleanup.push(close);
@@ -1806,6 +1839,19 @@ test.each(["service", "hook"])(
       new StreamableHTTPClientTransport(new URL(config.mcpServers.project_environment.url)),
     );
     cleanup.push(() => client.close());
+    const propose = async (minutes: number) => {
+      const before = Date.now();
+      const response = await client.callTool({
+        name: "project_environment_propose_variable",
+        arguments: { variables: [{ name: "DEMO", description: "Example", publicValue: "demo" }] },
+      });
+      const { expiresAt } = JSON.parse(toolText(response));
+      expect(expiresAt).toBeGreaterThanOrEqual(before + minutes * 60000);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + minutes * 60000);
+    };
+    await propose(5);
+    subscribe.mock.calls[0][0]({ status: "ready", values: { minutes: "15" } });
+    await propose(15);
     const list = () => client.callTool({ name: "project_environment_list", arguments: {} });
     expect(JSON.parse(toolText(await list())).variables).toEqual([
       { name: "LOCAL", description: "local" },
@@ -1827,3 +1873,377 @@ test.each(["service", "hook"])(
     await expect(list()).rejects.toMatchObject({ code: 500 });
   },
 );
+
+test("catalogue terms span a host, project, workspace and variable without leaking sibling matches", () => {
+  const variable = { name: "TOKEN", description: "deploy" };
+  const projects = [
+    {
+      scopeId: "scope",
+      name: "508 Infra",
+      directory: null,
+      variables: [variable],
+      workspaces: ["Staging", "Production"].map((name) => ({
+        id: name,
+        name,
+        directory: "private-path",
+        variables: [variable],
+      })),
+    },
+  ];
+  const search = (query: string) => filterVariableCatalogue(projects, query, "Minibox");
+  expect(search("508 infra")[0]).toEqual(projects[0]);
+  expect(search("mini 508 staging DEPLOY tok")[0]).toMatchObject({
+    variables: [],
+    workspaces: [{ id: "Staging" }],
+  });
+  expect(search("production staging")).toEqual([]);
+  expect(search("private-path")).toEqual([]);
+  expect(search("macbook")).toEqual([]);
+});
+
+test("host directory follows pages and returns only workspace labels, paths and normalized repository identity", async () => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          id: "first",
+          name: "Build",
+          projectDisplayName: "Tools",
+          workspaceDirectory: "/build",
+          gitRuntime: { remoteUrl: "https://example.org/team/tools.git?ignore=1" },
+          metadata: { unrelated: true },
+        },
+      ],
+      pageInfo: { nextCursor: "more" },
+    })
+    .mockResolvedValueOnce({
+      entries: [
+        { id: "second", name: "Scratch", projectDisplayName: null, workspaceDirectory: "/scratch" },
+      ],
+      pageInfo: {},
+    });
+  const entries = await hostWorkspaces({ workspaces: { list } } as unknown as Parameters<
+    typeof hostWorkspaces
+  >[0]);
+  expect(list.mock.calls[1][0].page.cursor).toBe("more");
+  expect(entries).toEqual([
+    {
+      id: "first",
+      name: "Build",
+      projectDisplayName: "Tools",
+      workspaceDirectory: "/build",
+      repository: "example.org/team/tools",
+    },
+    {
+      id: "second",
+      name: "Scratch",
+      projectDisplayName: null,
+      workspaceDirectory: "/scratch",
+      repository: null,
+    },
+  ]);
+});
+
+test("review settings affect only new pending requests and never extend approved grants", async () => {
+  const { scope, directory } = await fixture();
+  const workspace = (await workspaceScope(scope)).id;
+  const schema = requestSettings.schema;
+  let minutes = schema.parse({}).minutes;
+  expect(minutes).toBe("10");
+  for (const invalid of ["0", "61", "forever", null])
+    expect(schema.safeParse({ minutes: invalid }).success).toBe(false);
+  const broker = new EnvironmentBroker(path.join(directory, "broker"), undefined, () =>
+    requestDeadline(minutes),
+  );
+  cleanup.push(() => broker.close());
+  const variable = { name: "REGION", description: "", value: "test", askFirst: true };
+  const input = { variables: ["REGION"], command: "true" };
+  const issue = () =>
+    expect(() => broker.approvals.authorize(workspace, scope, input, [variable])).toThrow(
+      "approvalId",
+    );
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const now = Date.now();
+    issue();
+    minutes = schema.parse({ minutes: "20" }).minutes;
+    issue();
+    const [first, next] = broker.approvals.list(workspace);
+    expect(first.expiresAt).toBe(now + 600000);
+    expect(next.expiresAt).toBe(now + 1200000);
+    await broker.variableProposals.create(
+      scope,
+      { variables: [{ name: "NEW", description: "", publicValue: "test" }] },
+      new AbortController().signal,
+    );
+    minutes = "1";
+    expect((await broker.variableProposals.list(scope))[0].expiresAt).toBe(now + 1200000);
+    broker.approvals.decide(workspace, next.id, "timed");
+    expect(next.expiresAt).toBe(now + 600000);
+    vi.setSystemTime(now + 600001);
+    expect(broker.approvals.list(workspace)).toEqual([]);
+    expect(await broker.variableProposals.list(scope)).toHaveLength(1);
+    vi.setSystemTime(now + 1200001);
+    expect(await broker.variableProposals.list(scope)).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("host defaults are opt-in per workspace, survive rotation, and never bypass a closer scope", async () => {
+  const { store, scope } = await fixture();
+  const { scope: other } = await fixture();
+  const variable = { name: "SERVICE", value: "test-value", description: "Shared" };
+  await store.addHost({ ...variable, askFirst: false });
+  const read = async (p = scope) => (await store.readEffective(p)).variables[0];
+  expect(await read()).toMatchObject({ askFirst: true });
+  expect(await store.catalogue()).toEqual([]);
+  await expect(store.addHost(variable)).rejects.toThrow();
+  const { CommandApprovals } = await import("./approvals");
+  const approvals = new CommandApprovals();
+  const input = { variables: ["SERVICE"], command: "true" };
+  await expect(execute({ scope, store, approvals, input })).rejects.toThrow("approvalId");
+  const [request] = approvals.list((await workspaceScope(scope)).id);
+  await approvals.always(store, scope, request.id, ["SERVICE"]);
+  expect(await read()).toMatchObject({ askFirst: false });
+  expect(await read(other)).toMatchObject({ askFirst: true });
+  await store.updateExisting(hostScope, { ...variable, value: "rotated" });
+  expect(await read()).toMatchObject({ askFirst: false, value: "rotated" });
+  await store.setHostEnabled(scope, "SERVICE", false);
+  expect(await read()).toBeUndefined();
+  expect(await read(other)).toMatchObject({ askFirst: true });
+  await store.save(scope, { ...variable, value: "project" });
+  expect((await read()).value).toBe("project");
+  const local = await workspaceScope(scope);
+  await store.save(local, { ...variable, value: "local" });
+  expect((await read()).value).toBe("local");
+  await store.remove(local, "SERVICE");
+  await store.remove(scope, "SERVICE");
+  expect(await read()).toBeUndefined();
+  await store.setHostEnabled(scope, "SERVICE", true);
+  expect(await read()).toMatchObject({ askFirst: true });
+  await store.allowAlways(scope, ["SERVICE"], () => {});
+  await store.remove(hostScope, "SERVICE");
+  await store.addHost(variable);
+  expect(await read()).toMatchObject({ askFirst: true });
+  await store.setAccess(hostScope, [{ name: "SERVICE", previous: true, askFirst: false }]);
+  expect((await read(other)).askFirst).toBe(false);
+  await store.setHostEnabled(other, "SERVICE", false);
+  expect(await read(other)).toBeUndefined();
+});
+
+test("promotion rechecks source and conflicts, resets grants and preserves protected requests", async () => {
+  const { store, scope } = await fixture();
+  const other = (await fixture()).scope;
+  const local = await workspaceScope(scope);
+  const preview = async () => ({ projects: [scope.id], conflicts: ["Two"], unavailable: 0 });
+  const name = "SHARED";
+  const variable = { name, value: "synthetic", description: "Example" };
+  await store.save(local, variable);
+  const before = await store.promote(local, name, preview);
+  expect(JSON.stringify(before)).not.toContain(variable.value);
+  expect(await store.read(hostScope)).toEqual([]);
+  await expect(
+    store.promote(
+      local,
+      name,
+      async () => ({ ...(await preview()), conflicts: [] }),
+      before.revision,
+    ),
+  ).rejects.toThrow("Preview changed");
+  await store.save(local, { ...variable, value: "rotated" });
+  await expect(store.promote(local, name, preview, before.revision)).rejects.toThrow(
+    "Preview changed",
+  );
+  const fresh = await store.promote(local, name, preview);
+  await store.promote(local, name, preview, fresh.revision);
+  expect(await store.read(local)).toEqual([]);
+  expect((await store.readEffective(other)).variables[0]).toMatchObject({
+    name,
+    askFirst: true,
+    value: "rotated",
+  });
+  await store.save(scope, variable);
+  const conflict = await store.promote(scope, name, preview);
+  expect(conflict.exists).toBe(true);
+  expect(conflict.current).toMatchObject({ name, askFirst: true });
+  expect(JSON.stringify(conflict)).not.toContain("rotated");
+  expect(JSON.stringify(conflict)).not.toContain(variable.value);
+  await expect(store.promote(scope, name, preview, conflict.revision)).rejects.toThrow();
+  expect(await store.readValue(scope, name)).toBe(variable.value);
+  await store.updateExisting(hostScope, { ...variable, value: "other-change" });
+  await expect(store.promote(scope, name, preview, conflict.revision, true)).rejects.toThrow(
+    "Preview changed",
+  );
+  expect(await store.readValue(scope, name)).toBe(variable.value);
+  expect(await store.readValue(hostScope, name)).toBe("other-change");
+  const revised = await store.promote(scope, name, preview);
+  await store.promote(scope, name, preview, revised.revision, true);
+  expect(await store.read(scope)).toEqual([]);
+  expect(await store.read(hostScope)).toMatchObject([
+    { name, askFirst: true, value: variable.value },
+  ]);
+  const protectedVar = {
+    ...variable,
+    name: "PROTECTED",
+    proxyUrl: "https://api.example.org/me",
+    requests: [{ id: "status", method: "GET" as const, url: "https://api.example.org/status" }],
+  };
+  await store.save(scope, protectedVar);
+  const move = await store.promote(scope, "PROTECTED", preview);
+  await store.promote(scope, "PROTECTED", preview, move.revision);
+  await expect(store.readValue(hostScope, "PROTECTED")).rejects.toThrow("IronProxy");
+  expect(
+    (await store.readEffective(other)).variables.find((v) => v.name === "PROTECTED"),
+  ).toMatchObject(protectedVar);
+  await expect(
+    execute({ scope: other, store, input: { variables: ["PROTECTED"], command: "true" } }),
+  ).rejects.toThrow("Shell injection");
+  await store.configureProxy(
+    hostScope,
+    "PROTECTED",
+    protectedVar.proxyUrl,
+    null,
+    protectedVar.requests,
+  );
+  expect((await store.read(hostScope)).find((v) => v.name === "PROTECTED")?.askFirst).toBe(true);
+});
+
+test("host values stay out of agent listings and disabled credentials cannot be used or drafted", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  await broker.start();
+  cleanup.push(() => broker.close());
+  const client = new Client({ name: "host-test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(await broker.endpoint(scope))));
+  cleanup.push(() => client.close());
+  const name = "TOKEN";
+  const value = "synthetic-private";
+  await broker.store.addHost({
+    name,
+    value,
+    description: "Example",
+    proxyUrl: "https://api.example.org/me",
+  });
+  const list = async () =>
+    toolText(await client.callTool({ name: "project_environment_list", arguments: {} }));
+  expect(await list()).toContain(name);
+  expect(await list()).not.toContain(value);
+  const request = { id: "get_status", method: "GET", url: "https://api.example.org/status" };
+  const draft = () =>
+    client.callTool({ name: "project_environment_propose_request", arguments: { name, request } });
+  expect((await draft()).isError).not.toBe(true);
+  expect(broker.proposals(hostScope.id, "host", name)).toEqual([request]);
+  await broker.store.setHostEnabled(scope, name, false);
+  expect(await list()).not.toContain(name);
+  expect((await draft()).isError).toBe(true);
+});
+
+test("disabled host protection permits only a reviewed local proposal while still disabled", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const { store, variableProposals: p } = broker;
+  const name = "SERVICE";
+  await store.addHost({
+    name,
+    description: "Host",
+    value: "fixture",
+    proxyUrl: "https://example.org/api",
+  });
+  await store.setHostEnabled(scope, name, false);
+  const create = () =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "Local", publicValue: "local" }] },
+      new AbortController().signal,
+    );
+  const id = await create();
+  expect((await p.list(scope))[0].rows[0]).toMatchObject({
+    workspace: "new",
+    project: "protected",
+  });
+  const decide = (proposalId: string) =>
+    p.decide(scope, {
+      id: proposalId,
+      workspaceId: "w",
+      scope: "workspace",
+      selected: [{ name, description: "Local", value: "local", askFirst: true, overwrite: false }],
+    });
+  await store.setHostEnabled(scope, name, true);
+  await expect(decide(id)).rejects.toThrow();
+  await store.setHostEnabled(scope, name, false);
+  await decide(await create());
+  expect(await store.readWorkspace(scope)).toMatchObject([{ name, value: "local" }]);
+  await expect(store.readValue(hostScope, name)).rejects.toThrow("IronProxy");
+});
+
+test("host RPC previews project conflicts and keeps metadata, approvals and values separate", async () => {
+  const { directory: home } = await fixture();
+  const root = path.join(home, "app");
+  await mkdir(root);
+  const project = { projectId: "repo", projectDisplayName: "App", projectRootPath: root };
+  const workspace = { ...project, id: "main", workspaceDirectory: root, name: "Main" };
+  const paseo = {
+    projects: { list: async () => ({ projects: [project] }) },
+    workspaces: {
+      ref: () => ({ refresh: async () => workspace }),
+      list: async () => ({ entries: [workspace], pageInfo: {} }),
+    },
+  };
+  const handle = vi.fn();
+  const close = contribute({
+    dataDir: path.join(home, "plugin-data", "project-environment"),
+    paseo,
+    handle,
+    addHook: vi.fn(),
+    registerSettings: () => ({
+      read: async () => ({ status: "ready", values: { minutes: "10" } }),
+      subscribe: () => () => {},
+    }),
+  } as unknown as Parameters<typeof contribute>[0]);
+  cleanup.push(close);
+  const rpc = (contract: unknown, input: unknown) =>
+    handle.mock.calls.find(([c]) => c === contract)![1](input, { paseo });
+  const name = "SERVICE";
+  const variable = { name, value: "private-host-fixture", description: "Region" };
+  const workspaceId = "main";
+  await rpc(saveVariable, {
+    workspaceId,
+    scope: "project",
+    variable: { ...variable, value: "project-override" },
+  });
+  await rpc(saveVariable, { workspaceId, scope: "workspace", variable });
+  const source = { kind: "workspace", workspaceId };
+  const preview = await rpc(promoteVariable, { source, name });
+  expect(preview.conflicts).toEqual(["App"]);
+  expect(promoteVariable.output.parse(preview).sourceLabel).toContain("App");
+  expect(JSON.stringify(preview)).not.toContain(variable.value);
+  await rpc(promoteVariable, { source, name, confirm: preview.revision });
+  const result = variableCatalogue.output.parse(await rpc(variableCatalogue, {}));
+  expect(result.hostVariables).toEqual([{ name, description: "Region", askFirst: true }]);
+  const data = listVariables.output.parse(await rpc(listVariables, { workspaceId }));
+  expect(data.workspaceVariables).toEqual([]);
+  expect(data.variables).toHaveLength(1);
+  expect(data.hostVariables).toEqual(result.hostVariables);
+  expect(JSON.stringify(data)).not.toContain(variable.value);
+  expect(await rpc(readVariableValue, { target: { kind: "host" }, name })).toEqual({
+    value: variable.value,
+  });
+  await rpc(hostChange, { action: "enable", workspaceId, name, enabled: false });
+  expect((await rpc(listVariables, { workspaceId })).disabledHost).toEqual([name]);
+  await rpc(saveVariable, { workspaceId, scope: "workspace", variable });
+  await rpc(deleteVariable, { target: source, name });
+  const projectTarget = {
+    kind: "project",
+    scopeId: result.projects.find((p) => p.name === "App")!.scopeId,
+  };
+  expect((await rpc(listVariables, { workspaceId })).workspaceVariables).toEqual([]);
+  await rpc(deleteVariable, { target: projectTarget, name });
+  const after = await rpc(listVariables, { workspaceId });
+  expect(after.variables).toEqual([]);
+  expect(after.hostVariables).toEqual(result.hostVariables);
+  await rpc(deleteVariable, { target: { kind: "host" }, name });
+  expect((await rpc(variableCatalogue, {})).hostVariables).toEqual([]);
+});

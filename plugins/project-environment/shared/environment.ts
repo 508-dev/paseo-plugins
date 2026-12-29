@@ -127,6 +127,8 @@ export const listVariables = defineRpc({
     variables: z.array(variableMetadata),
     workspaceVariables: z.array(variableMetadata),
     allowedDefaults: z.array(variableName),
+    hostVariables: z.array(variableMetadata).default([]),
+    disabledHost: z.array(variableName).default([]),
   }),
 });
 export const saveVariable = defineRpc({
@@ -157,15 +159,58 @@ export const removeVariable = defineRpc({
   output: z.object({}),
 });
 
-export const variableTarget = z.discriminatedUnion("kind", [
+export const promotionSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workspace"), workspaceId: z.string().min(1) }),
   z.object({ kind: z.literal("project"), scopeId }),
 ]);
+export const variableTarget = z.union([promotionSource, z.object({ kind: z.literal("host") })]);
+export const hostChange = defineRpc({
+  name: "environment.host-change",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("add"), variable: variableInput }),
+    z.object({ action: z.literal("remove"), name: variableName }),
+    z.object({ action: z.literal("access"), name: variableName, askFirst: z.boolean() }),
+    workspaceInput.extend({
+      action: z.literal("enable"),
+      name: variableName,
+      enabled: z.boolean(),
+    }),
+  ]),
+  output: z.object({}),
+});
+export const promoteVariable = defineRpc({
+  name: "environment.promote",
+  input: z.object({
+    source: promotionSource,
+    name: variableName,
+    confirm: z.string().min(1).optional(),
+    overwrite: z.boolean().optional(),
+  }),
+  output: z.object({
+    revision: z.string(),
+    exists: z.boolean(),
+    sourceLabel: z.string().optional(),
+    current: variableMetadata.nullable(),
+    incoming: variableMetadata,
+    protected: z.boolean(),
+    projects: z.array(z.string()),
+    conflicts: z.array(z.string()),
+    unavailable: z.number(),
+  }),
+});
+export const deleteVariable = defineRpc({
+  name: "environment.delete",
+  input: z.object({ target: variableTarget, name: variableName }).strict(),
+  output: z.object({}),
+});
+const editAccess = z.object({ previous: z.boolean(), askFirst: z.boolean(), only: z.boolean() });
+export type EditAccess = z.infer<typeof editAccess>;
 export const updateVariable = defineRpc({
   name: "environment.update",
   input: z.object({
     target: variableTarget,
     variable: variableInput.pick({ name: true, value: true, description: true }),
+    access: editAccess.optional(),
   }),
   output: z.object({}),
 });
@@ -255,25 +300,35 @@ export const variableCatalogue = defineRpc({
   output: z
     .object({
       projects: z.array(catalogueProject),
+      hostVariables: z.array(variableMetadata.strict()).default([]),
       unavailableDirectories: z.number().int().nonnegative(),
     })
     .strict(),
 });
 
+export function catalogueMatcher(query: string) {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return (...fields: string[]) => {
+    const text = fields.join("\n").toLocaleLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
+}
+
 export function filterVariableCatalogue(
   projects: CatalogueProject[],
   query: string,
+  host = "",
 ): CatalogueProject[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return projects;
-  function matches({ name, description }: z.infer<typeof variableMetadata>) {
-    const text = `${name}\n${description}`.toLocaleLowerCase();
-    return terms.every((term) => text.includes(term));
-  }
+  if (!query.trim()) return projects;
+  const matches = catalogueMatcher(query);
   return projects.flatMap((project) => {
-    const variables = project.variables.filter(matches);
+    const variables = project.variables.filter((v) =>
+      matches(host, project.name, v.name, v.description),
+    );
     const workspaces = project.workspaces.flatMap((workspace) => {
-      const localVariables = workspace.variables.filter(matches);
+      const localVariables = workspace.variables.filter((v) =>
+        matches(host, project.name, workspace.name, v.name, v.description),
+      );
       return localVariables.length ? [{ ...workspace, variables: localVariables }] : [];
     });
     return variables.length || workspaces.length ? [{ ...project, variables, workspaces }] : [];

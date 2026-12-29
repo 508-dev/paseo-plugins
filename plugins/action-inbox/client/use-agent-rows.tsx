@@ -50,7 +50,8 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
   const showSubagents = readReady && preferences.values.showSubagents;
   const visibility = { showFailures, showSubagents };
   async function setRead(cards: InboxCard[], value: boolean) {
-    if (preferences.status !== "ready" || preferences.saving) return;
+    cards = cards.filter((c) => !inbox.stale.has(c.hostId));
+    if (!cards.length || preferences.status !== "ready" || preferences.saving) return;
     const next = value
       ? markRead(preferences.values.readTokens, cards)
       : { ...preferences.values.readTokens };
@@ -59,7 +60,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
   }
 
   function openAgent(card: InboxCard) {
-    if (!navigation?.openAgent) return;
+    if (!navigation?.openAgent || inbox.stale.has(card.hostId)) return;
     void setRead([card], true);
     navigation.openAgent({ agentId: card.agentId, serverId: card.hostId });
   }
@@ -75,7 +76,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
             );
             confirm(card, action.behavior === "allow" ? "didAllow" : "didDeny");
           } finally {
-            await inbox.refresh();
+            await inbox.refreshHost(card.hostId);
           }
         }),
     };
@@ -93,6 +94,10 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
       />
     ) : null;
   }
+  async function toggleRead(card: InboxCard) {
+    const value = isUnread(card, read);
+    if (await setRead([card], value)) confirm(card, value ? "didRead" : "didUnread");
+  }
   function renderAgent(card: InboxCard) {
     return (
       <InboxRow
@@ -102,10 +107,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
         tapToOpen={layout.compact || layout.platform === "ios" || layout.platform === "android"}
         unread={readReady ? isUnread(card, read) : null}
         readDisabled={!readReady || preferences.saving}
-        onToggleRead={async () => {
-          const value = isUnread(card, read);
-          if (await setRead([card], value)) confirm(card, value ? "didRead" : "didUnread");
-        }}
+        onToggleRead={() => toggleRead(card)}
         onOpen={navigation?.openAgent ? () => openAgent(card) : undefined}
         {...approvalProps(card)}
       />
@@ -121,6 +123,7 @@ export function useAgentRows({ theme, layout, navigation }: PluginScreenProps) {
     showFailures,
     showSubagents,
     setRead,
+    toggleRead,
     openAgent: navigation?.openAgent ? openAgent : undefined,
     renderApproval,
     renderAgent,

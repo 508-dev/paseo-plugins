@@ -14,6 +14,7 @@ import {
   readVariableValue,
   type AllowedRequest,
   type variableInput,
+  type EditAccess,
   type VariableTarget,
 } from "../shared/environment";
 import type { z } from "zod";
@@ -30,7 +31,7 @@ interface VariableCardProps {
   name: string;
   description: string;
   theme: PluginTheme;
-  save(variable: z.infer<typeof variableInput>): Promise<void>;
+  save(variable: z.infer<typeof variableInput>, access?: EditAccess): Promise<void>;
   remove?(name: string): Promise<void>;
 }
 export function VariableCard({
@@ -56,8 +57,11 @@ export function VariableCard({
     void editor.beginEdit(
       description,
       proxyUrl ? undefined : async () => (await read({ target, name })).value,
+      proxyUrl ? undefined : !!askFirst,
     );
-  }, [editor, description, proxyUrl, read, target, name]);
+  }, [editor, description, proxyUrl, read, target, name, askFirst]);
+  const ask = useCallback(() => editor.setAccess(true), [editor]);
+  const automatic = useCallback(() => editor.setAccess(false), [editor]);
   const dismiss = useCallback(
     (open: boolean) => {
       if (!open) editor.cancel();
@@ -107,16 +111,17 @@ export function VariableCard({
   if (state.status === "success") messageStyle = styles.success;
   return (
     <View style={compact ? undefined : styles.card}>
-      {askFirst && !proxyUrl && <Text style={styles.description}>Ask first</Text>}
-      {state.mode !== "view" ? (
+      {state.mode !== "view" && state.mode !== "edit" ? (
         <Text selectable style={styles.title}>
           {name}
         </Text>
       ) : null}
-      {state.mode === "view" ? (
+      {state.mode === "view" || state.mode === "edit" ? (
         <ValueControls
+          askFirst={askFirst}
           compact={compact}
           onEdit={begin}
+          onDelete={editor.confirmRemove}
           requests={requests}
           proxyUrl={proxyUrl}
           proxyMethod={proxyMethod}
@@ -138,6 +143,36 @@ export function VariableCard({
           onOpenChange={dismiss}
         >
           <Modal.Content>
+            {proxyUrl ? (
+              <Text style={styles.description}>{t("keepProtected")}</Text>
+            ) : (
+              <>
+                <Text style={styles.description}>{t("hostAccess")}</Text>
+                <View style={styles.actions}>
+                  <ActionButton
+                    label={t("askHost")}
+                    selected={state.askFirst}
+                    variant={state.askFirst ? "primary" : "outline"}
+                    onPress={ask}
+                    theme={theme}
+                    disabled={pending || state.status === "loading" || unavailable}
+                  />
+                  <ActionButton
+                    label={t("hostAutomatic")}
+                    selected={!state.askFirst}
+                    variant={!state.askFirst ? "primary" : "outline"}
+                    onPress={automatic}
+                    theme={theme}
+                    disabled={pending || state.status === "loading" || unavailable}
+                  />
+                </View>
+                {!state.askFirst && (
+                  <Text style={styles.description}>
+                    {t(target.kind === "workspace" ? "automaticLocal" : "automaticWarning")}
+                  </Text>
+                )}
+              </>
+            )}
             {state.status === "loading" ? (
               <Text style={styles.description}>{t("loading")}</Text>
             ) : unavailable ? (
@@ -194,7 +229,16 @@ export function VariableCard({
       )}
       {state.mode === "confirm-remove" ? (
         <View style={styles.confirmation}>
-          <Text style={styles.description}>{t("confirmRemoveHint")}</Text>
+          <Text style={styles.description}>
+            {t(
+              target.kind === "host"
+                ? "hostDefaults"
+                : target.kind === "project"
+                  ? "projectDefaults"
+                  : "workspaceVariables",
+            )}{" "}
+            · {t(target.kind === "host" ? "removeHostHint" : "confirmRemoveHint")}
+          </Text>
           <View style={styles.actions}>
             <ActionButton
               label={t("cancel")}

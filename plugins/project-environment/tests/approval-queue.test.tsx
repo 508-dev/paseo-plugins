@@ -8,6 +8,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { ApprovalQueue } from "../client/access";
+import { ProposalQueue } from "../client/proposals";
 import { ActionButton } from "../client/action-button";
 
 const { read, decide } = vi.hoisted(() => ({ read: vi.fn(), decide: vi.fn() }));
@@ -19,13 +20,16 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({}));
 vi.mock("@getpaseo/plugin/client", () => ({
+  defineTranslations: () => ({}),
+  useTranslation: () => ({ t: (key: string) => key }),
   useRpc: (rpc: unknown) => (rpc === read ? read : decide),
 }));
+vi.mock("../shared/proposals", () => ({ pendingVariables: read }));
 vi.mock("../shared/environment", () => ({ commandApprovals: read, decideApproval: decide }));
 vi.mock("../client/action-button", () => ({ ActionButton: () => null }));
 
 const theme = { colors: {} } as PluginTheme;
-const warning = "Could not check command approvals";
+const warning = "Project Environment can’t show pending command requests";
 const request = {
   id: "abcd1234",
   command: "npm run build",
@@ -183,4 +187,81 @@ test("a failed refresh cannot offer stale approval actions during grace", async 
   await advance(250);
   expect(text()).not.toContain(request.command);
   expect(decide).not.toHaveBeenCalled();
+});
+
+function proposals(hostId = "host", timeline = false) {
+  return (
+    <QueryClientProvider client={client}>
+      <ProposalQueue
+        theme={theme}
+        hostId={hostId}
+        workspaceId="workspace"
+        proposalId={timeline ? request.id : undefined}
+        footer={!timeline}
+      />
+    </QueryClientProvider>
+  );
+}
+const proposalWarning = "Project Environment can’t show proposed variable changes";
+test.each([true, false])(
+  "a brief proposal failure recovers silently (timeline=%s)",
+  async (timeline) => {
+    read.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ entries: [] });
+    await act(async () => {
+      root = create(proposals("host", timeline));
+    });
+    await advance(249);
+    expect(text()).not.toContain("closed or expired");
+    await advance(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    await advance(1000);
+    expect(text()).not.toContain(proposalWarning);
+    expect(decide).not.toHaveBeenCalled();
+  },
+);
+test("proposal warnings reset on host switch, persist through polls and clear on success", async () => {
+  await act(async () => {
+    root = create(proposals());
+  });
+  await advance(800);
+  await act(async () => root?.update(proposals("other")));
+  await advance(999);
+  expect(text()).not.toContain(proposalWarning);
+  await advance(1);
+  expect(text()).toContain(proposalWarning);
+  await advance(3250);
+  expect(text()).toContain(proposalWarning);
+  read.mockResolvedValue({ entries: [] });
+  await advance(250);
+  expect(text()).not.toContain(proposalWarning);
+});
+test("late timeline shares the footer failure clock", async () => {
+  await mount();
+  await advance(1100);
+  await act(async () =>
+    root?.update(
+      <>
+        {ui()}
+        {ui("host", "workspace", true)}
+      </>,
+    ),
+  );
+  expect(text().split(warning)).toHaveLength(3);
+});
+test("decision error survives a failed refresh and its retry", async () => {
+  read.mockResolvedValueOnce({ entries: [request] });
+  decide.mockRejectedValue(new Error("offline"));
+  await mount();
+  await act(async () =>
+    root?.root
+      .findAllByType(ActionButton)
+      .find((b) => b.props.label === "Deny")
+      ?.props.onPress(),
+  );
+  expect(text()).toContain("Could not confirm this decision");
+  expect(root?.root.findAllByType(ActionButton)).toHaveLength(0);
+  read.mockResolvedValue({ entries: [request] });
+  await advance(250);
+  expect(text()).toContain("Could not confirm this decision");
+  expect(decide).toHaveBeenCalledTimes(1);
 });

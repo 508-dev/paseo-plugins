@@ -1,3 +1,5 @@
+import { buildQueue, highlights, decisions, readSteps } from "./queue";
+import { createLoopStore } from "./loop-store";
 import type { PaseoAgent, PaseoAgentHandle } from "@getpaseo/client";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { describe, expect, it, vi } from "vitest";
@@ -697,4 +699,206 @@ it("never defaults a lost delivery to a replacement agent, workspace or host", (
   ]) {
     expect(matchesFixRetry({ ...a, ...changed }, "home", original)).toBe(false);
   }
+});
+
+describe("Needs you queue", () => {
+  it("keeps read and delegated requests, deduplicates, and separates failed and finished runs", () => {
+    const [approval] = cardsForAgent(agent({ pendingPermissions: [permission()] }), location);
+    const delegated = { ...approval, isSubagent: true };
+    const earlier = {
+      ...approval,
+      key: "early",
+      kind: "question" as const,
+      updatedAt: "2020-01-01T00:00:00Z",
+    };
+    const cards = [
+      delegated,
+      delegated,
+      earlier,
+      { ...approval, key: "failed", kind: "failed" as const },
+      { ...approval, key: "review", kind: "review" as const },
+    ];
+    const read = markRead({}, cards);
+    expect(isUnread(delegated, read)).toBe(false);
+    expect(decisions(cards)).toEqual([earlier, delegated]);
+    const { results } = buildQueue(cards, [], [], [], null, null, false);
+    expect(results.needsYou.map((r) => r.key)).toEqual(["early", approval.key]);
+    expect(results.blocked.map((r) => r.key)).toEqual(["failed"]);
+    expect(results.toReview.map((r) => r.key)).toEqual(["review"]);
+  });
+  it("validates Loop tuples, never interprets prose and removes cleared actions", () => {
+    const tuple = ["Storefront", "Approve in the original thread", "https://example.com/1"];
+    const steps = readSteps(
+      {
+        items: [
+          tuple,
+          tuple,
+          ["x", "y", "javascript:alert()"],
+          null,
+          {},
+          ["a", "b", "https://name@example.com"],
+          [1, 2, 3],
+        ],
+      },
+      "a",
+      "Host",
+      "w",
+    );
+    expect(steps).toHaveLength(1);
+    expect(readSteps({ items: [] }, "a", "Host", "w")).toEqual([]);
+    expect(readSteps({ items: "invalid" }, "a", "Host", "w")).toBeNull();
+    expect(buildQueue([], [], steps!, [], null, null, false).results.needsYou[0]).toHaveProperty(
+      "step",
+    );
+  });
+  it("groups workers by host-qualified project and only labels actual parents as managers", () => {
+    const manager = {
+      hostId: "a",
+      hostLabel: "A",
+      agentId: "boss",
+      workspaceId: "w",
+      projectKey: "a:p",
+      projectName: "Shop",
+      title: "Lead",
+      running: false,
+      parent: null,
+    };
+    const worker = { ...manager, agentId: "worker", parent: "boss", running: true };
+    const remote = { ...worker, hostId: "b", hostLabel: "B", projectKey: "b:p" };
+    const { projects, results } = buildQueue(
+      [],
+      [manager, worker, remote],
+      [],
+      [],
+      null,
+      "a:p",
+      false,
+    );
+    expect(projects).toHaveLength(2);
+    expect(projects[0].managers).toEqual([manager]);
+    expect(projects[0].counts.running).toBe(1);
+    expect(projects[1].managers).toEqual([]);
+    expect(results.running).toHaveLength(1);
+  });
+});
+
+it("shares Loop reads, preserves offline steps and reconciles on reconnect", async () => {
+  const steps = readSteps(
+    { items: [["Shop", "Check report", "https://example.com"]] },
+    "host",
+    "Studio",
+    "id",
+  )!;
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce(steps)
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockResolvedValue([]);
+  const store = createLoopStore(load);
+  const badge = store.subscribe(() => {});
+  const screen = store.subscribe(() => {});
+  await Promise.resolve();
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(store.snapshot()).toMatchObject({ steps, stale: false });
+  badge();
+  await store.refresh();
+  expect(store.snapshot()).toMatchObject({ steps, stale: true, failed: true });
+  screen();
+  const stop = store.subscribe(() => {});
+  expect(store.snapshot()).toMatchObject({ steps, stale: true });
+  await Promise.resolve();
+  expect(store.snapshot()).toMatchObject({ steps: [], stale: false });
+  stop();
+});
+
+it("maps a paused watch to its host's workspace without counting a blocked worker as running", () => {
+  const [card] = cardsForAgent(agent({ pendingPermissions: [permission()] }), location);
+  const worker = { ...card, workspaceId: "same", parent: null, title: "Runner", running: true };
+  const watch = {
+    id: "w",
+    status: "paused" as const,
+    agentId: worker.agentId,
+    workspaceId: "same",
+    lastError: null,
+  };
+  const pr = {
+    hostId: card.hostId,
+    hostLabel: card.hostLabel,
+    targets: [],
+    repository: "example/shop",
+    number: 1,
+    url: "https://github.com/example/shop/pull/1",
+    title: "Cart",
+    status: "open" as const,
+    issues: [],
+    watches: [watch],
+  };
+  const remote = { ...pr, hostId: "other" };
+  const scoped = buildQueue([card], [worker], [], [pr, remote], null, card.projectKey, false);
+  expect(scoped.filteredPrs).toEqual([pr]);
+  expect(scoped.results.blocked).toHaveLength(1);
+  expect(scoped.projects[0].counts).toMatchObject({ blocked: 1, needsYou: 1, running: 0 });
+  expect(scoped.projects[0].workers[0].running).toBe(false);
+  const recovered = buildQueue([], [worker], [], [{ ...pr, watches: [] }], null, null, false);
+  expect(recovered.results.blocked).toEqual([]);
+  expect(recovered.projects[0].counts.running).toBe(1);
+});
+
+it("lists just active workers in Running and retains idle projects in the directory", () => {
+  const worker = {
+    agentId: "a",
+    hostId: "h",
+    hostLabel: "A",
+    projectKey: "shop",
+    projectName: "Shop",
+    title: "A",
+    parent: null,
+    running: true,
+    workspaceId: "w",
+  };
+  const idle = { ...worker, agentId: "b", running: false };
+  const queue = buildQueue(
+    [],
+    [worker, idle, { ...idle, agentId: "c", projectKey: "idle" }],
+    [],
+    [],
+    null,
+    null,
+    false,
+  );
+  expect(queue.results.running).toMatchObject([{ project: { workers: [worker] } }]);
+  expect(queue.directory.map((r) => r.project.workers.length)).toEqual([2, 1]);
+});
+
+it("surfaces up to three live blockers with unhealthy watches first, skipping covered issues", () => {
+  const blocked = {
+    hostId: "host",
+    hostLabel: "Host",
+    targets: [],
+    repository: "org/shop",
+    number: 1,
+    url: "https://github.com/org/shop/pull/1",
+    title: "Test",
+    status: "open" as const,
+    issues: ["conflict" as const],
+    watches: [],
+  };
+  const watch = { agentId: "a", id: "id", lastError: null, status: "watching" as const };
+  const items = ["stale", "watched", "first", "second", "third", "paused"].map((key) => ({
+    key,
+    pr: {
+      ...blocked,
+      watches:
+        key === "watched"
+          ? [watch]
+          : key === "paused"
+            ? [{ ...watch, status: "paused" as const }]
+            : [],
+    },
+  }));
+  expect(highlights(items, (row) => row.key === "stale").map((row) => row.key)).toEqual([
+    "paused",
+    "first",
+    "second",
+  ]);
 });

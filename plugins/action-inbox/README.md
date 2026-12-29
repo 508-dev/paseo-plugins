@@ -1,8 +1,17 @@
 # Paseo action inbox
 
-The inbox opens on **Needs attention**, with questions and approvals first, followed by blocked pull requests and finished work. Use the view picker to focus on **Agents** for project and unread filters, or **Pull requests** to browse healthy and blocked PRs together. The host filter applies across views.
+**Needs you** keeps unanswered questions, approvals and permission requests in one queue across your connected hosts. The sidebar counts live requests, including those from subagents. Reading or opening a request leaves it in the queue until its owner clears it.
 
-The sidebar shows the unread count across online hosts. Reading an item keeps it in the inbox until its underlying request or attention state is resolved.
+- **Needs you** shows the longest-waiting requests first. Use **Context** on desktop for recent messages, or open the agent for the full thread. A single question shows its choices on mobile. When the queue clears, **Worth a look** surfaces up to three live blockers, starting with unhealthy watches. Issues covered by a healthy watch stay in Blocked. Running agents and a review shortcut follow.
+- **Blocked** lists failed runs, PR issues and unhealthy watches. **Watching** identifies issues already covered by automation.
+- **Running** shows active workers grouped by project. Tap a worker to open the thread. Use **Queue → Projects** for idle projects, managers and the full worker list.
+- **Review** lists finished work awaiting review.
+
+Use **Queue** to switch to **Agents** or **Pull requests**. Host and project filters apply throughout. When a host disconnects, cached rows stay visible with their last refresh time. The counts exclude these read-only rows until a successful refresh.
+
+### Optional Loop tasks
+
+Open the settings dropdown on **Needs you** and select a Loop workspace. Eligible workspaces expose `pendingHumanActions.items` as a list of `[label, description, HTTPS source link]` tuples. Each distinct step opens its original source. Clearing the source entry removes the step on refresh. The selection is device-local and off by default. The plugin never turns a message or a stalled run into an approval.
 
 ## Install
 
@@ -35,19 +44,24 @@ Open **Action Inbox** and choose **Pull requests** in the view picker. Cross-hos
 
 ## Screenshots
 
-### Approval read receipt
+### Needs you
 
-After marking a pending approval as read, the inbox shows a receipt with its workspace and request. This isolated fixture uses a synthetic request and omits PR Watcher.
+Each request starts with the project badge and workspace name. The host, age and agent sit underneath. These synthetic examples show the same long question on desktop and mobile.
 
-<img src="docs/screenshots/approval-read-receipt.png" alt="Action Inbox approval marked read with a workspace receipt" width="850">
+<img src="docs/screenshots/queue-identity-desktop.png" alt="Project badge and workspace above a long editorial question on desktop" width="850">
 
-### Needs attention
+<img src="docs/screenshots/queue-identity-compact.png" alt="A wrapped workspace heading, complete question and two inline approvals" width="340">
+<img src="docs/screenshots/queue-mobile.png" alt="A single question with choices and a native answer action" width="340">
 
-These browser fixtures show a question from Review host and a failing PR from Build host. The finished agent’s update appears alongside its PR when the host, workspace, and branch match uniquely.
+### When the queue clears
 
-<img src="docs/screenshots/next-actions-desktop.png" alt="Needs attention on desktop showing a decision and a failing PR from different hosts" width="850">
+<img src="docs/screenshots/queue-home.png" alt="Caught up with one paused watch and three active workers" width="850">
 
-<img src="docs/screenshots/next-actions-compact.png" alt="Needs attention on mobile with the owning host and a Fix this PR action" width="390">
+A plus sign marks a partial count. A dash means the total is unknown. If PR status fails on one host, use **Retry** to refresh it or **Details** for diagnostics. A PR lookup failure leaves the decision queue available.
+
+### Project drill-down
+
+<img src="docs/screenshots/queue-directory.png" alt="Running workers and their manager in an expanded project" width="850">
 
 ### Agents
 
@@ -77,11 +91,11 @@ The desktop preview shows PRs from two hosts. The compact preview filters to the
 - **Unread** is local to this device and plugin installation ID. New items start unread. Open an agent, mark an item read or unread, or mark the currently filtered items read together. Viewing the inbox alone does not mark items read. A revised permission or later completion becomes unread again. Read markers survive app reloads and retain the most recent 5,000 items; they contain identifiers and content fingerprints, not request bodies. They do not sync between devices.
 - **Host and project filters** combine with the Unread filter. Projects with the same name on different hosts remain separate; each project option names its host. The sidebar count always covers all online hosts.
 - **Show failures** is off by default and remembers your choice on this device. The switch counts unread failures for the selected host and project in either position. Hidden failures are excluded from the sidebar badge and **Mark all read**.
-- **Show subagents** is off by default and remembers your choice on this device. Subagents hidden by the switch stay unread and are excluded from the sidebar badge and **Mark all read**.
+- **Show subagents** is off by default and remembers your choice on this device. The switch filters routine work in Agents, Blocked and Review. All pending subagent permissions still appear in Needs you and the sidebar count.
 - A **question** shows the question text and a short preview of its choices. **Answer question** opens Paseo's native form for the full structured or freeform answer.
 - A **tool approval** starts with a short summary. Review the diff or exact shell command and working directory directly on the card, then choose **Allow** or **Deny**. **Show raw request** opens the provider payload. Other request shapes show the full payload directly. Unread rows have an accent stripe, and a short confirmation identifies each successful response or read toggle. As before, direct provider actions appear only when the entire detail fits within 4,000 characters. The plugin rechecks the pending request and rejects changed payloads before sending a response. Long tool requests, plans, modes, and other permission kinds open in the native agent view for review.
 - **Ready to review** means Paseo marked a finished agent as needing attention. It does not mean a pull request or CI check is ready to merge.
-- Marking an item read does not clear workspace attention or answer a request. The plugin does not resume failed runs or queue actions for offline hosts. Its unread count is an inbox indicator, not an OS push notification badge.
+- Marking an item read does not clear workspace attention or answer a request. The plugin does not resume failed runs or queue actions for offline hosts. The sidebar count tracks unresolved human requests.
 
 ## Show failures screenshots
 
@@ -113,7 +127,7 @@ The lockfile pins development dependencies. The plugin has no daemon-side networ
 
 ### Priority briefing
 
-**Needs attention** generates one AI briefing by default when the foreground view loads or you change the host filter. Pending decisions come first, followed by paused, uncertain or errored watches. PR issues with a healthy watch come last. Tap a priority to open its agent or PR directly. Eligible approvals show the request and response buttons inline. PRs offer the same fix and watch controls as the list. Open **AI picks** or **AI settings** to see the model used or the next eligible model. Checking the model does not generate a briefing. **What’s shared?** shows the destination and the host’s last recorded generation error. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
+**Needs you** can add short AI notes on foreground open or after switching hosts. Notes never change the waiting order, actions or counts. Loop entries and offline snapshots are excluded. Open **AI picks** or **Queue settings** to see the model used or the next eligible model. Checking the model does not generate a briefing. **What’s shared?** shows the destination and the host’s last recorded generation error. Turn off **Prioritize with AI on open** to stop automatic sharing for every host on this device. Earlier opt-outs carry forward. **Find priorities** still requests a single briefing. Background polling and sidebar badges never start generation.
 
 With one host selected, its visible items go to that host for generation. With **All hosts**, up to twelve visible items from connected hosts go to the host shown in the screen header. That host sends workspace or repository names, titles and status categories to a model provider. Provider quota applies. Clients without remote RPC support cannot generate on a different host.
 
@@ -122,7 +136,3 @@ The host uses Paseo’s catalog and metadata-generation preferences to select an
 The host keeps the most recent generation failure in `$PASEO_HOME/plugins/action-inbox-last-failure.json` (default `~/.paseo/plugins/`). It contains only the UTC timestamp, model ID if known, and error category. The record is shared across that host’s clients and survives successful calls until replaced or deleted. Client connection failures may never reach the host. Distinct filters can generate concurrently, and matching results are reused for five minutes.
 
 Open **Host status** to check which hosts are offline or need a client update for cross-host PRs. The details appear automatically when the list is empty or you select an affected host.
-
-<img src="docs/screenshots/priority-briefing.png" alt="Three priorities with direct Review work links" width="880">
-
-<img src="docs/screenshots/priority-actions.png" alt="Mobile priorities with approval, PR, and review actions" width="390">

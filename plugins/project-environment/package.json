@@ -18,12 +18,13 @@
     "index.server.tsx",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "tools/"
   ],
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts tests/approval-queue.test.tsx --bail=1",
+    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts server/encryption.test.ts tests/approval-queue.test.tsx --bail=1",
     "lint": "oxlint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check ."

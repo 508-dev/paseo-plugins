@@ -1,29 +1,18 @@
 import { messages } from "./client/messages";
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { useTranslation, useSettings } from "@getpaseo/plugin/client";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Text } from "react-native";
 import { ActionInboxScreen } from "./client/action-inbox-screen";
 import { useInbox } from "./client/use-inbox";
-import { filterCards } from "./shared/inbox-model";
-import { inboxPreferences } from "./shared/preferences";
+import { decisions } from "./client/queue";
 
 export function InboxItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
   const { t, locale } = useTranslation(messages);
   const inbox = useInbox();
-  const preferences = useSettings(inboxPreferences);
   const count =
-    preferences.status === "ready"
-      ? filterCards(
-          inbox.cards,
-          {
-            showFailures: preferences.values.showFailures,
-            showSubagents: preferences.values.showSubagents,
-            unreadOnly: true,
-          },
-          preferences.values.readTokens,
-        ).length
-      : 0;
+    decisions(inbox.cards.filter((c) => !inbox.stale.has(c.hostId))).length +
+    (inbox.stepsStale ? 0 : inbox.steps.length);
   return (
     <SidebarRow
       icon="Inbox"
@@ -32,7 +21,7 @@ export function InboxItem({ currentScreen, openScreen, theme }: PluginSidebarIte
       trailing={
         count > 0 ? (
           <Text
-            accessibilityLabel={t("unreadItems", { count })}
+            accessibilityLabel={t("needsYou") + " " + count}
             style={{ color: theme.colors.accent, fontSize: 12, paddingHorizontal: 6 }}
           >
             {count > 99 ? "99+" : new Intl.NumberFormat(locale).format(count)}

@@ -8,7 +8,8 @@ import {
   type PluginTimelineItemProps,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueueRead } from "./queue-read";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   pendingVariables,
   decideVariables,
@@ -118,41 +119,48 @@ export function ChatProposal({
     />
   ) : null;
 }
-export function ProposalQueue({
-  proposalId,
-  footer,
-  ...ctx
-}: Context & { proposalId?: string; footer?: boolean }) {
+type ProposalQueueProps = Context & { proposalId?: string; footer?: boolean };
+export function ProposalQueue(props: ProposalQueueProps) {
+  return <ScopedProposalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
+}
+function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps) {
   const { workspaceId, hostId, theme } = ctx;
   const styles = useStyles(theme);
   const list = useRpc(pendingVariables);
-  const query = useQuery({
+  const { query, failing, showWarning } = useQueueRead({
     queryKey: ["environment-proposals", hostId, workspaceId],
     queryFn: () => list({ workspaceId }),
     refetchInterval: ({ state }) =>
       proposalId && state.data && !state.data.entries.some((p) => p.id === proposalId)
         ? false
         : 4000,
-    gcTime: 0,
-    retry: false,
   });
   const [receipt, setReceipt] = useState("");
-  if (query.isError && !query.data)
-    return <Text style={styles.danger}>Could not load variable proposals. Retrying…</Text>;
+  if (showWarning && !query.data?.entries.length)
+    return (
+      <Text style={styles.danger}>
+        Project Environment can’t show proposed variable changes. It will check again automatically.
+      </Text>
+    );
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
   const expired = query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
   if (!entries?.length && !expired?.length)
     return proposalId ? (
       <Text style={styles.detail}>
-        {query.isPending ? "Checking proposal…" : receipt || "Variable proposal closed or expired"}
+        {query.isPending || failing
+          ? "Checking proposal…"
+          : receipt || "Variable proposal closed or expired"}
       </Text>
     ) : footer && receipt ? (
       <Text style={styles.detail}>{receipt}</Text>
     ) : null;
   return (
     <View style={group}>
-      {query.isError && (
-        <Text style={styles.danger}>Refresh failed. Keeping your edits while retrying…</Text>
+      {showWarning && (
+        <Text style={styles.danger}>
+          Project Environment couldn’t refresh these changes. Your edits are here while it checks
+          again.
+        </Text>
       )}
       {entries?.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
