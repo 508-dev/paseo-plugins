@@ -62,7 +62,7 @@ New host defaults require approval. In a pending command, **Always allow…** re
 
 In the catalogue, use **… → Delete variable** and confirm the scope to remove a host, project or workspace entry. Removing an override can expose an inherited value again. Use **… → Agent access** on a host variable to mark it non-sensitive. Automatic access applies to every inheriting workspace without approval, including after rotation. Use this only for public configuration. Protected host credentials allow their approved requests in every inheriting workspace. Disable inheritance in any workspace that should not use them.
 
-Choose **Move to host defaults** on a project or workspace variable to preview known projects and overrides. The move removes the source, preserves the description and protected request policy, and resets ordinary access to Ask first. A project default may then take precedence in the original workspace. If the name exists, **Overwrite host default and move** replaces the host entry and its policy with the incoming one. Changes since preview require a new review. No values move automatically when updating the plugin.
+Choose **Move to host defaults** on a project or workspace variable to preview known projects and overrides. The move removes the source, preserves the description and protected request policy, and resets ordinary access to Ask first. A project default may then take precedence in the original workspace. If the name exists, **Replace host default** replaces the host entry and its policy with the incoming one. Changes since preview require a new review. No values move automatically when updating the plugin.
 
 ## Agent access
 

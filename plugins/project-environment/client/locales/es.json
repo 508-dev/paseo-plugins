@@ -1,15 +1,15 @@
 {
   "hostDefaults": "Valores del host",
-  "hostHint": "Compartidos con todos los espacios del host. Los nuevos requieren aprobación. Los valores de proyecto y espacio tienen prioridad.",
+  "hostHint": "Se comparte salvo que se reemplace localmente.",
   "hostUpdated": "Acceso actualizado",
   "hostError": "No se pudo guardar. Comprueba el nombre y actualiza.",
   "promoteHost": "Mover al host",
-  "hostExists": "Se sustituirán el valor y la descripción en todos los espacios que los heredan.",
-  "promotionHint": "Elimina el original y lo comparte con todos los espacios presentes y futuros, incluso sin proyecto. Se conservan reemplazos y exclusiones. Los permisos no se transfieren.",
+  "hostExists": "Reemplaza el valor y restablece los permisos.",
+  "promotionHint": "Compartir en este host y quitar de {{source}}.",
   "keepProtected": "Protegida · solo solicitudes permitidas",
   "askHost": "Preguntar primero",
-  "affectedHost": "Proyectos que heredan",
-  "hostOverrides": "Reemplazos conservados",
+  "affectedHost": "Proyectos",
+  "hostOverrides": "Excepciones",
   "automaticWarning": "Los comandos podrán usar variables no sensibles sin aprobación en todos los espacios que las hereden, incluso tras rotarlas.",
   "nonSensitive": "No sensible · permitir siempre",
   "removeHostHint": "¿Quitar de todos los espacios que heredan? Los reemplazos se conservan.",
@@ -153,6 +153,9 @@
   "bulkSaved": "Variables guardadas. Añadidas: {{added, number}}. Actualizadas: {{updated, number}}.",
   "hostAccess": "Acceso de agentes",
   "deleteVariable": "Eliminar variable",
-  "overwriteHost": "Sobrescribir y mover",
-  "replaceProtection": "Se eliminarán las reglas de protección actuales del host."
+  "overwriteHost": "Reemplazar valor del host",
+  "replaceProtection": "Los comandos podrán leer el valor tras la aprobación.",
+  "hostAddHint": "Los nuevos valores requieren aprobación.",
+  "hostAutomatic": "Automático",
+  "moveHost": "Mover"
 }

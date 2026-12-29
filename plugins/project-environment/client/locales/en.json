@@ -1,15 +1,15 @@
 {
   "hostDefaults": "Host defaults",
-  "hostHint": "Shared with every workspace on this host. New variables require approval. Project and workspace values take priority.",
+  "hostHint": "Shared across workspaces unless overridden.",
   "hostUpdated": "Host access updated",
   "hostError": "Could not save. Check the name and refresh before retrying.",
   "promoteHost": "Move to host defaults",
-  "hostExists": "This replaces the existing host value and description for every inheriting workspace.",
-  "promotionHint": "Removes the original and shares this variable with current and future workspaces on this host, including those without projects. Project overrides still win, even in the original workspace. Exclusions remain. Workspace approvals do not transfer.",
+  "hostExists": "Replaces the host value and resets approvals.",
+  "promotionHint": "Share across this host and remove from {{source}}.",
   "keepProtected": "Protected · allowed requests only",
   "askHost": "Ask first",
-  "affectedHost": "Inheriting projects",
-  "hostOverrides": "Overrides kept",
+  "affectedHost": "Projects",
+  "hostOverrides": "Overrides",
   "automaticWarning": "Non-sensitive variables are available to commands without approval in every inheriting workspace, including after rotation.",
   "nonSensitive": "Non-sensitive · allow automatically",
   "removeHostHint": "Remove this default from all inheriting workspaces? Overrides stay in place.",
@@ -151,6 +151,9 @@
   "bulkSaved": "Variables saved. {{added, number}} added, {{updated, number}} updated.",
   "hostAccess": "Agent access",
   "deleteVariable": "Delete variable",
-  "overwriteHost": "Overwrite host default and move",
-  "replaceProtection": "The existing host protection rules will be removed."
+  "overwriteHost": "Replace host default",
+  "replaceProtection": "After approval, commands can read the value directly.",
+  "hostAddHint": "New host defaults require approval.",
+  "hostAutomatic": "Automatic",
+  "moveHost": "Move"
 }

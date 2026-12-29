@@ -1,15 +1,15 @@
 {
   "hostDefaults": "主机默认值",
-  "hostHint": "此主机所有工作区共享。新变量需要批准。项目和工作区值优先。",
+  "hostHint": "所有工作区共享，除非已覆盖。",
   "hostUpdated": "已更新权限",
   "hostError": "保存失败。请检查名称并刷新。",
   "promoteHost": "移至主机默认值",
-  "hostExists": "这会替换所有继承此默认值的工作区中的主机值和描述。",
-  "promotionHint": "删除原变量并共享给此主机当前和未来的所有工作区，包括无项目的工作区。保留覆盖和排除设置，不转移批准。",
+  "hostExists": "替换主机值并重置批准。",
+  "promotionHint": "在此主机上共享，并从 {{source}} 删除。",
   "keepProtected": "受保护 · 仅允许指定请求",
   "askHost": "先询问",
-  "affectedHost": "继承的项目",
-  "hostOverrides": "保留的覆盖",
+  "affectedHost": "项目",
+  "hostOverrides": "覆盖",
   "automaticWarning": "所有继承的工作区无需批准即可使用非敏感变量，包括轮换之后。",
   "nonSensitive": "非敏感 · 自动允许",
   "removeHostHint": "从所有继承的工作区删除？覆盖值将保留。",
@@ -149,6 +149,9 @@
   "bulkSaved": "变量已保存。已添加 {{added, number}} 项，已更新 {{updated, number}} 项。",
   "hostAccess": "代理访问权限",
   "deleteVariable": "删除变量",
-  "overwriteHost": "覆盖主机默认值并移动",
-  "replaceProtection": "现有的主机保护规则将被移除。"
+  "overwriteHost": "替换主机默认值",
+  "replaceProtection": "批准后命令可以直接读取此值。",
+  "hostAddHint": "新默认值需要批准。",
+  "hostAutomatic": "自动",
+  "moveHost": "移动"
 }

@@ -1,15 +1,15 @@
 {
   "hostDefaults": "主機預設值",
-  "hostHint": "此主機所有工作區共享。新變數需要核准。專案和工作區值優先。",
+  "hostHint": "所有工作區共用，除非已覆寫。",
   "hostUpdated": "已更新權限",
   "hostError": "儲存失敗。請檢查名稱並重新整理。",
   "promoteHost": "移至主機預設值",
-  "hostExists": "這將取代所有繼承此預設值的工作區中的主機值和說明。",
-  "promotionHint": "刪除原變數並分享給此主機目前和未來的所有工作區，包括無專案的工作區。保留覆寫和排除設定，不轉移核准。",
+  "hostExists": "取代主機值並重設核准。",
+  "promotionHint": "在此主機上共用，並從 {{source}} 刪除。",
   "keepProtected": "受保護 · 僅允許指定請求",
   "askHost": "先詢問",
-  "affectedHost": "繼承的專案",
-  "hostOverrides": "保留的覆寫",
+  "affectedHost": "專案",
+  "hostOverrides": "覆寫",
   "automaticWarning": "所有繼承的工作區無需核准即可使用非敏感變數，包括輪替之後。",
   "nonSensitive": "非敏感 · 自動允許",
   "removeHostHint": "從所有繼承的工作區刪除？覆寫值將保留。",
@@ -149,6 +149,9 @@
   "bulkSaved": "變數已儲存。已新增 {{added, number}} 項，已更新 {{updated, number}} 項。",
   "hostAccess": "代理存取權限",
   "deleteVariable": "刪除變數",
-  "overwriteHost": "覆寫主機預設值並移動",
-  "replaceProtection": "現有的主機保護規則將被移除。"
+  "overwriteHost": "取代主機預設值",
+  "replaceProtection": "核准後指令可直接讀取此值。",
+  "hostAddHint": "新預設值需要核准。",
+  "hostAutomatic": "自動",
+  "moveHost": "移動"
 }

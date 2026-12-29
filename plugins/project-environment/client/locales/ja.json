@@ -1,15 +1,15 @@
 {
   "hostDefaults": "ホストの既定値",
-  "hostHint": "このホストの全ワークスペースで共有します。新規変数は承認が必要です。プロジェクトとワークスペースの値が優先されます。",
+  "hostHint": "上書きしない限り全ワークスペースで共有します。",
   "hostUpdated": "設定を更新しました",
   "hostError": "保存できません。名前を確認して再読み込みしてください。",
   "promoteHost": "ホストの既定値に移動",
-  "hostExists": "このホストの既定値と説明が、継承するすべてのワークスペースで置き換わります。",
-  "promotionHint": "元の変数を削除し、プロジェクトなしを含む現在と今後の全ワークスペースで共有します。上書きと除外は維持し、承認は引き継ぎません。",
+  "hostExists": "既定値を置き換え、承認をリセットします。",
+  "promotionHint": "このホストで共有し、{{source}} から削除します。",
   "keepProtected": "保護済み・許可済みリクエストのみ",
   "askHost": "事前に確認",
-  "affectedHost": "継承するプロジェクト",
-  "hostOverrides": "維持する上書き",
+  "affectedHost": "プロジェクト",
+  "hostOverrides": "上書き",
   "automaticWarning": "機密でない変数は更新後も継承先で承認なしに使用できます。",
   "nonSensitive": "機密でない・自動許可",
   "removeHostHint": "継承先から削除しますか？上書きは残ります。",
@@ -149,6 +149,9 @@
   "bulkSaved": "変数を保存しました。追加 {{added, number}} 件、更新 {{updated, number}} 件。",
   "hostAccess": "エージェントのアクセス",
   "deleteVariable": "変数を削除",
-  "overwriteHost": "既定値を上書きして移動",
-  "replaceProtection": "ホストの既存の保護ルールは削除されます。"
+  "overwriteHost": "既定値を置き換える",
+  "replaceProtection": "承認後、コマンドが値を直接読み取れます。",
+  "hostAddHint": "新しい既定値の使用には承認が必要です。",
+  "hostAutomatic": "自動",
+  "moveHost": "移動"
 }

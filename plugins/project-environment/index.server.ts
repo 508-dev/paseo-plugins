@@ -168,14 +168,19 @@ export default function contribute(server: PluginServerContext) {
       name,
       async () => {
         const { projects, unavailableDirectories } = await catalogue(paseo, true);
+        let sourceLabel: string | undefined;
         const affected: string[] = [];
         const conflicts: string[] = [];
         for (const project of projects) {
+          if (source.kind === "project" && source.scopeId === project.scopeId)
+            sourceLabel = project.name;
           const shadow =
             project.variables.some((v) => v.name === name) &&
             !(source.kind === "project" && source.scopeId === project.scopeId);
           (shadow ? conflicts : affected).push(project.name);
           for (const workspace of project.workspaces) {
+            if (source.kind === "workspace" && source.workspaceId === workspace.id)
+              sourceLabel = project.name + " · " + workspace.name;
             if (
               workspace.variables.some((v) => v.name === name) &&
               !(source.kind === "workspace" && source.workspaceId === workspace.id)
@@ -183,7 +188,7 @@ export default function contribute(server: PluginServerContext) {
               conflicts.push(project.name + " · " + workspace.name);
           }
         }
-        return { projects: affected, conflicts, unavailable: unavailableDirectories };
+        return { sourceLabel, projects: affected, conflicts, unavailable: unavailableDirectories };
       },
       confirm,
       overwrite,

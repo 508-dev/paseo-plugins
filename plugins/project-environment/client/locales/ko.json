@@ -1,15 +1,15 @@
 {
   "hostDefaults": "호스트 기본값",
-  "hostHint": "모든 워크스페이스에서 공유합니다. 새 변수는 승인이 필요하며 프로젝트와 워크스페이스 값이 우선합니다.",
+  "hostHint": "재정의하지 않는 한 모든 작업 공간에서 공유됩니다.",
   "hostUpdated": "접근 설정 저장됨",
   "hostError": "이름을 확인하고 새로 고친 후 다시 시도하세요.",
   "promoteHost": "호스트 기본값으로 이동",
-  "hostExists": "상속하는 모든 작업 공간에서 기존 호스트 값과 설명이 바뀝니다.",
-  "promotionHint": "원본을 삭제하고 프로젝트 없는 곳을 포함해 현재 및 향후 모든 워크스페이스에 공유합니다. 재정의와 제외는 유지되며 승인은 이전되지 않습니다.",
+  "hostExists": "호스트 값을 교체하고 승인을 초기화합니다.",
+  "promotionHint": "호스트에서 공유하고 {{source}}에서 삭제합니다.",
   "keepProtected": "보호됨 · 허용 요청만",
   "askHost": "먼저 묻기",
-  "affectedHost": "상속 프로젝트",
-  "hostOverrides": "유지되는 재정의",
+  "affectedHost": "프로젝트",
+  "hostOverrides": "재정의",
   "automaticWarning": "민감하지 않은 변수는 변경 후에도 상속된 모든 곳에서 승인 없이 사용됩니다.",
   "nonSensitive": "민감하지 않음 · 자동 허용",
   "removeHostHint": "상속된 모든 곳에서 삭제할까요? 재정의는 유지됩니다.",
@@ -149,6 +149,9 @@
   "bulkSaved": "변수를 저장했습니다. {{added, number}}개 추가, {{updated, number}}개 수정.",
   "hostAccess": "에이전트 접근",
   "deleteVariable": "변수 삭제",
-  "overwriteHost": "호스트 기본값 덮어쓰기 및 이동",
-  "replaceProtection": "기존 호스트 보호 규칙이 삭제됩니다."
+  "overwriteHost": "호스트 기본값 교체",
+  "replaceProtection": "승인 후 명령이 값을 직접 읽을 수 있습니다.",
+  "hostAddHint": "새 기본값 사용에는 승인이 필요합니다.",
+  "hostAutomatic": "자동",
+  "moveHost": "이동"
 }

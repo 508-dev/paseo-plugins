@@ -189,7 +189,9 @@ export const promoteVariable = defineRpc({
   output: z.object({
     revision: z.string(),
     exists: z.boolean(),
-    replacingProtected: z.boolean(),
+    sourceLabel: z.string().optional(),
+    current: variableMetadata.nullable(),
+    incoming: variableMetadata,
     protected: z.boolean(),
     projects: z.array(z.string()),
     conflicts: z.array(z.string()),

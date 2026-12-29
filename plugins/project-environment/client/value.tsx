@@ -210,7 +210,14 @@ export function ValueControls({
           Protected · {proxyMethod ?? "GET"} {proxyUrl}
         </Text>
       )}
-      {description ? <Text style={styles.detail}>{description}</Text> : null}
+      {!proxyUrl && (askFirst || target.kind === "host") ? (
+        <Text style={styles.detail}>
+          {t(askFirst ? "askHost" : "hostAutomatic")}
+          {description ? " · " + description : ""}
+        </Text>
+      ) : description ? (
+        <Text style={styles.detail}>{description}</Text>
+      ) : null}
       {!proxyUrl && state.revealed !== null ? (
         <Text selectable style={styles.value}>
           {state.revealed}

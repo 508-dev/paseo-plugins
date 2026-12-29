@@ -107,10 +107,6 @@ export function VariableCard({
   if (state.status === "success") messageStyle = styles.success;
   return (
     <View style={compact ? undefined : styles.card}>
-      {target.kind === "host" && !askFirst && !proxyUrl && (
-        <Text style={styles.description}>{t("nonSensitive")}</Text>
-      )}
-      {askFirst && !proxyUrl && <Text style={styles.description}>Ask first</Text>}
       {state.mode !== "view" ? (
         <Text selectable style={styles.title}>
           {name}

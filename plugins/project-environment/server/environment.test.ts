@@ -2049,6 +2049,9 @@ test("promotion rechecks source and conflicts, resets grants and preserves prote
   await store.save(scope, variable);
   const conflict = await store.promote(scope, name, preview);
   expect(conflict.exists).toBe(true);
+  expect(conflict.current).toMatchObject({ name, askFirst: true });
+  expect(JSON.stringify(conflict)).not.toContain("rotated");
+  expect(JSON.stringify(conflict)).not.toContain(variable.value);
   await expect(store.promote(scope, name, preview, conflict.revision)).rejects.toThrow();
   expect(await store.readValue(scope, name)).toBe(variable.value);
   await store.updateExisting(hostScope, { ...variable, value: "other-change" });
@@ -2119,6 +2122,45 @@ test("host values stay out of agent listings and disabled credentials cannot be 
   expect((await draft()).isError).toBe(true);
 });
 
+test("disabled host protection permits only a reviewed local proposal while still disabled", async () => {
+  const { scope, directory } = await fixture();
+  const broker = new EnvironmentBroker(path.join(directory, "broker"));
+  cleanup.push(() => broker.close());
+  const { store, variableProposals: p } = broker;
+  const name = "SERVICE";
+  await store.addHost({
+    name,
+    description: "Host",
+    value: "fixture",
+    proxyUrl: "https://example.org/api",
+  });
+  await store.setHostEnabled(scope, name, false);
+  const create = () =>
+    p.create(
+      scope,
+      { variables: [{ name, description: "Local", publicValue: "local" }] },
+      new AbortController().signal,
+    );
+  const id = await create();
+  expect((await p.list(scope))[0].rows[0]).toMatchObject({
+    workspace: "new",
+    project: "protected",
+  });
+  const decide = (proposalId: string) =>
+    p.decide(scope, {
+      id: proposalId,
+      workspaceId: "w",
+      scope: "workspace",
+      selected: [{ name, description: "Local", value: "local", askFirst: true, overwrite: false }],
+    });
+  await store.setHostEnabled(scope, name, true);
+  await expect(decide(id)).rejects.toThrow();
+  await store.setHostEnabled(scope, name, false);
+  await decide(await create());
+  expect(await store.readWorkspace(scope)).toMatchObject([{ name, value: "local" }]);
+  await expect(store.readValue(hostScope, name)).rejects.toThrow("IronProxy");
+});
+
 test("host RPC previews project conflicts and keeps metadata, approvals and values separate", async () => {
   const { directory: home } = await fixture();
   const root = path.join(home, "app");
@@ -2158,6 +2200,7 @@ test("host RPC previews project conflicts and keeps metadata, approvals and valu
   const source = { kind: "workspace", workspaceId };
   const preview = await rpc(promoteVariable, { source, name });
   expect(preview.conflicts).toEqual(["App"]);
+  expect(promoteVariable.output.parse(preview).sourceLabel).toContain("App");
   expect(JSON.stringify(preview)).not.toContain(variable.value);
   await rpc(promoteVariable, { source, name, confirm: preview.revision });
   const result = variableCatalogue.output.parse(await rpc(variableCatalogue, {}));

@@ -57,7 +57,10 @@ export type Variable = z.infer<typeof variableInput> & { accessId?: string };
 export function proposalRevision(variable: Variable | undefined) {
   return variable && createHash("sha256").update(JSON.stringify(variable)).digest("hex");
 }
-export type ProposalSnapshot = Map<string, { base?: string; local?: string; host?: string }>;
+export type ProposalSnapshot = Map<
+  string,
+  { base?: string; local?: string; host?: string; hostDisabled?: boolean }
+>;
 export function directoryId(directory: string) {
   return createHash("sha256").update(directory).digest("hex");
 }
@@ -310,7 +313,12 @@ export class EnvironmentStore {
   async promote(
     source: StorageKey,
     name: string,
-    impact: () => Promise<{ projects: string[]; conflicts: string[]; unavailable: number }>,
+    impact: () => Promise<{
+      sourceLabel?: string;
+      projects: string[];
+      conflicts: string[];
+      unavailable: number;
+    }>,
     confirm?: string,
     overwrite = false,
   ) {
@@ -348,7 +356,8 @@ export class EnvironmentStore {
       return {
         revision,
         exists,
-        replacingProtected: !!destination?.proxyUrl,
+        current: destination ? variableMetadata.parse(destination) : null,
+        incoming: variableMetadata.parse(variable),
         ...preview,
         protected: Boolean(variable.proxyUrl),
       };
@@ -411,7 +420,8 @@ export class EnvironmentStore {
     workspaceId: string,
   ) {
     return this.enqueue(async () => {
-      const { workspace, defaults, overrides, host } = await this.accessSnapshot(project);
+      const { workspace, defaults, overrides, host, disabledHost } =
+        await this.accessSnapshot(project);
       const local = scope === "workspace";
       const next = new Map((local ? overrides : defaults).map((v) => [v.name, v]));
       for (const addition of additions) {
@@ -423,11 +433,19 @@ export class EnvironmentStore {
           workspace.id !== workspaceId ||
           proposalRevision(find(defaults)) !== expected.base ||
           proposalRevision(find(host)) !== expected.host ||
-          (local && proposalRevision(find(overrides)) !== expected.local)
+          (local &&
+            (disabledHost.includes(name) !== !!expected.hostDisabled ||
+              proposalRevision(find(overrides)) !== expected.local))
         )
           throw new Error("Destination changed");
         const previous = next.get(name);
-        if ((previous ?? find(defaults) ?? find(host))?.proxyUrl)
+        if (
+          (
+            previous ??
+            find(defaults) ??
+            (local && disabledHost.includes(name) ? undefined : find(host))
+          )?.proxyUrl
+        )
           throw new Error("Protected credential");
         // Replacing a project secret must not carry over workspace auto-access exceptions.
         next.set(name, variableInput.parse(addition));

@@ -3,7 +3,7 @@ import { HostNavigation } from "./host-directory";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useHosts, useTranslation, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
+import { useTranslation, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -373,7 +373,7 @@ export function VariableCatalogueScreen({
   onSearchChange,
 }: CatalogueScreenProps) {
   const { t } = useTranslation(messages);
-  const otherHosts = useHosts().some((other) => other.serverId !== host.id);
+
   const read = useRpc(variableCatalogue);
   const catalogue = useQuery({
     queryKey: ["project-environment-catalogue", host.id],
@@ -414,6 +414,11 @@ export function VariableCatalogueScreen({
     void refetch();
   }, [refetch]);
   const projectId = params.project;
+  const hostOnly = !projectId && params.scope === "host";
+  const openHost = useCallback(
+    () => openScreen({ screenId: "variables", params: { scope: "host" } }),
+    [openScreen],
+  );
   const openProject = useCallback(
     (id: string) => openScreen({ screenId: "variables", params: { project: id } }),
     [openScreen],
@@ -421,7 +426,7 @@ export function VariableCatalogueScreen({
   const back = useCallback(() => openScreen({ screenId: "variables" }), [openScreen]);
   const all = catalogue.data?.projects ?? [];
   const projects = filterVariableCatalogue(
-    projectId ? all.filter((p) => p.scopeId === projectId) : all,
+    hostOnly ? [] : projectId ? all.filter((p) => p.scopeId === projectId) : all,
     query,
     host.label,
   );
@@ -451,33 +456,50 @@ export function VariableCatalogueScreen({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.introduction}>
-          {projectId && (
-            <ActionButton label={t("variables")} icon="ArrowLeft" onPress={back} theme={theme} />
+          {(projectId || hostOnly) && (
+            <View style={workspaceHeading}>
+              <ActionButton
+                compact
+                label={t("variables")}
+                icon="ArrowLeft"
+                onPress={back}
+                theme={theme}
+              />
+              <Text style={styles.detail} onPress={back}>
+                {t("variables")}
+              </Text>
+            </View>
           )}
           <Text style={styles.title}>
-            {projectId ? all.find((p) => p.scopeId === projectId)?.name : t("variables")}
+            {hostOnly
+              ? t("hostDefaults")
+              : projectId
+                ? all.find((p) => p.scopeId === projectId)?.name
+                : t("variables")}
           </Text>
           <View style={workspaceHeading}>
             <Icon name="Server" size={15} color={theme.colors.foregroundMuted} />
             <Text style={styles.detail}>{host.label}</Text>
           </View>
-          {otherHosts && <Text style={styles.detail}>{t("switchHostHint")}</Text>}
+          {hostOnly && <Text style={styles.detail}>{t("hostHint")}</Text>}
         </View>
 
         <Field
           label={t("searchVariables")}
           value={query}
-          placeholder={t("catalogueSearch")}
+          placeholder={hostOnly ? undefined : t("catalogueSearch")}
           onChangeText={changeQuery}
           theme={theme}
         />
-        <ProxyStatus theme={theme} hostId={host.id} />
+        {!hostOnly && <ProxyStatus theme={theme} hostId={host.id} />}
         <View style={styles.toolbar}>
           <Text style={styles.detail}>
-            {t("catalogueCount", {
-              variables: t("variableCount", { count }),
-              projects: t("projectCount", { count: projects.length }),
-            })}
+            {hostOnly
+              ? t("variableCount", { count: hostRows.length })
+              : t("catalogueCount", {
+                  variables: t("variableCount", { count }),
+                  projects: t("projectCount", { count: projects.length }),
+                })}
           </Text>
           <ActionButton
             label={catalogue.isFetching ? t("refreshing") : t("refresh")}
@@ -492,17 +514,34 @@ export function VariableCatalogueScreen({
             {t("catalogueError")}
           </Text>
         ) : null}
-        {catalogue.isSuccess && !projects.length && !hostRows.length ? (
+        {catalogue.isSuccess &&
+        (!hostOnly || !!query.trim()) &&
+        !projects.length &&
+        !hostRows.length ? (
           <Text style={styles.detail}>{emptyText}</Text>
         ) : null}
         {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
           <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
         ) : null}
-        {!projectId && catalogue.isSuccess && (
-          <HostDefaults count={hostRows.length} theme={theme} hostId={host.id}>
-            <VariableRows variables={hostRows} theme={theme} hostId={host.id} target={hostTarget} />
-          </HostDefaults>
-        )}
+        {!projectId &&
+          catalogue.isSuccess &&
+          (hostOnly || !query.trim() || hostRows.length > 0) && (
+            <HostDefaults
+              count={hostRows.length}
+              theme={theme}
+              hostId={host.id}
+              dedicated={hostOnly}
+              searching={!!query.trim()}
+              openHost={openHost}
+            >
+              <VariableRows
+                variables={hostRows}
+                theme={theme}
+                hostId={host.id}
+                target={hostTarget}
+              />
+            </HostDefaults>
+          )}
         {projects.map((project) => (
           <ProjectResults
             key={project.scopeId}

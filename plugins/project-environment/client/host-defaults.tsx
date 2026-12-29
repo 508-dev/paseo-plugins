@@ -1,8 +1,8 @@
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
-import { View, Text } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
-import { Modal, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { Modal, Icon, useToast, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -45,6 +45,14 @@ function useStyles(theme: PluginTheme) {
         gap: 8,
       },
       space: { flex: 1 },
+      disclosure: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        minHeight: 40,
+        flexWrap: "wrap" as const,
+      },
+      details: { maxHeight: 144 },
     }),
     [theme],
   );
@@ -81,23 +89,52 @@ export function HostDefaults({
   hostId,
   children,
   count,
-}: Common & { children: React.ReactNode; count: number }) {
+  dedicated,
+  searching,
+  openHost,
+}: Common & {
+  children: React.ReactNode;
+  count: number;
+  dedicated: boolean;
+  searching: boolean;
+  openHost(): void;
+}) {
   const { t } = useTranslation(messages);
   const [open, setOpen] = useState(false);
   const show = useCallback(() => setOpen(true), []);
   const close = useCallback(() => setOpen(false), []);
   const styles = useStyles(theme);
+  const heading = (
+    <View style={styles.row}>
+      <Icon name="Server" size={16} color={theme.colors.accent} />
+      <Text style={styles.heading}>{t("hostDefaults")}</Text>
+      <Text style={styles.detail}>{t("variableCount", { count })}</Text>
+      <View style={styles.space} />
+      <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} />
+    </View>
+  );
+  if (!dedicated && !searching)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("hostDefaults")}
+        onPress={openHost}
+        style={styles.box}
+      >
+        {heading}
+      </Pressable>
+    );
   return (
     <View style={styles.box}>
-      <View style={styles.row}>
-        <Icon name="Server" size={16} color={theme.colors.accent} />
-        <Text style={styles.heading}>
-          {t("hostDefaults")} · {count}
-        </Text>
-        <View style={styles.space} />
-        <ActionButton theme={theme} label={t("addVariable")} onPress={show} />
-      </View>
-      <Text style={styles.detail}>{t("hostHint")}</Text>
+      {dedicated ? (
+        <View style={styles.row}>
+          <ActionButton theme={theme} label={t("addVariable")} onPress={show} />
+        </View>
+      ) : (
+        <Pressable accessibilityRole="button" onPress={openHost}>
+          {heading}
+        </Pressable>
+      )}
       {children}
       {open && <HostForm {...{ theme, hostId, close }} />}
     </View>
@@ -126,7 +163,7 @@ function HostForm({ theme, hostId, close }: Common & { close(): void }) {
     <Modal open title={t("hostDefaults")} onOpenChange={dismiss}>
       <Modal.Content>
         <View style={styles.group}>
-          <Text style={styles.detail}>{t("hostHint")}</Text>
+          <Text style={styles.detail}>{t("hostAddHint")}</Text>
           <Field
             theme={theme}
             label={t("variableName")}
@@ -197,6 +234,15 @@ export function HostAction({
     queryFn: () => promote({ source: source!, name }),
   });
   const info = preview.data;
+  const [expanded, setExpanded] = useState(false);
+  const disclosureState = useMemo(() => ({ expanded }), [expanded]);
+  const toggleDetails = useCallback(() => setExpanded((old) => !old), []);
+  const policy = (v: Variable, incoming = false) =>
+    v.proxyUrl
+      ? [v.proxyMethod ?? "GET", v.proxyUrl, v.requests?.length ? "+" + v.requests.length : ""]
+          .join(" ")
+          .trim()
+      : t(incoming || v.askFirst ? "askHost" : "hostAutomatic");
   const dismiss = useCallback(
     (next: boolean) => {
       if (!next && !busy) close();
@@ -212,7 +258,11 @@ export function HostAction({
     [submit, change, name, askFirst],
   );
   return (
-    <Modal open title={t(source ? "promoteHost" : "hostAccess")} onOpenChange={dismiss}>
+    <Modal
+      open
+      title={t(source ? (info?.exists ? "overwriteHost" : "promoteHost") : "hostAccess")}
+      onOpenChange={dismiss}
+    >
       <Modal.Content>
         <View style={styles.group}>
           <Text style={styles.heading}>{name}</Text>
@@ -223,30 +273,72 @@ export function HostAction({
               <Text style={styles.detail}>{t("loading")}</Text>
             ) : (
               <>
+                <Text style={styles.detail}>
+                  {t("promotionHint", {
+                    source:
+                      info.sourceLabel ||
+                      t(source.kind === "project" ? "projectDefaults" : "workspaceVariables"),
+                  })}
+                </Text>
                 {info.exists && <Text style={styles.error}>{t("hostExists")}</Text>}
-                {info.replacingProtected && (
+                <Text style={styles.heading}>
+                  {t("hostAccess")} · {info.current ? policy(info.current) + " → " : ""}
+                  {policy(info.incoming, true)}
+                </Text>
+                {info.current?.proxyUrl && !info.incoming.proxyUrl && (
                   <Text style={styles.error}>{t("replaceProtection")}</Text>
                 )}
-                <Text style={styles.detail}>{t("promotionHint")}</Text>
-                <Text style={styles.heading}>
-                  {t(info.protected ? "keepProtected" : "askHost")}
-                </Text>
-                <Text style={styles.heading}>
-                  {t("affectedHost")} · {info.projects.length}
-                </Text>
-                <Text style={styles.detail}>{info.projects.join(", ")}</Text>
-                <Text style={styles.heading}>
-                  {t("hostOverrides")} · {info.conflicts.length}
-                </Text>
-                {!!info.conflicts.length && (
-                  <Text style={styles.detail}>{info.conflicts.join("\n")}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={disclosureState}
+                  style={styles.disclosure}
+                  onPress={toggleDetails}
+                >
+                  <Text style={styles.detail}>
+                    {t("affectedHost")} · {info.projects.length}
+                    {info.conflicts.length
+                      ? "   " + t("hostOverrides") + " · " + info.conflicts.length
+                      : ""}
+                  </Text>
+                  <Icon
+                    name={expanded ? "ChevronUp" : "ChevronDown"}
+                    size={16}
+                    color={theme.colors.foregroundMuted}
+                  />
+                </Pressable>
+                {expanded && (
+                  <ScrollView style={styles.details}>
+                    <Text style={styles.detail}>{info.projects.join(", ")}</Text>
+                    {!!info.conflicts.length && (
+                      <Text style={styles.detail}>
+                        {t("hostOverrides")} · {info.conflicts.join(", ")}
+                      </Text>
+                    )}
+                    {info.current && info.current.description !== info.incoming.description && (
+                      <Text style={styles.detail}>
+                        {t("description")} · {info.current.description || "—"} →{" "}
+                        {info.incoming.description || "—"}
+                      </Text>
+                    )}
+                    {[info.current, info.incoming].map((v, i) =>
+                      v?.requests?.length ? (
+                        <Text
+                          key={v === info.current ? "current" : "incoming"}
+                          style={styles.detail}
+                        >
+                          {i ? "→ " : ""}
+                          {v.requests.map((r) => r.method + " " + r.url).join("\n")}
+                        </Text>
+                      ) : null,
+                    )}
+                  </ScrollView>
                 )}
                 {!!info.unavailable && (
                   <Text style={styles.error}>{t("unavailableDirectories")}</Text>
                 )}
                 <ActionButton
                   theme={theme}
-                  label={t(info.exists ? "overwriteHost" : "promoteHost")}
+                  label={t(info.exists ? "overwriteHost" : "moveHost")}
                   onPress={move}
                   variant={info.exists ? "destructive" : "primary"}
                   disabled={busy || preview.isFetching || failed}
