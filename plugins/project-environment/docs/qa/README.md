@@ -1,5 +1,9 @@
 # Variable management browser checks
 
+## 1Password
+
+Synthetic React Native Web fixtures with a simulated CLI response cover [linking an existing field](vault-link.png) and [confirming a new item](vault-move.png). The test checks that reviewing a move never creates an item. No real vault is involved.
+
 The scope, search, and inline editing captures use synthetic variables on an isolated Paseo 0.15.3 daemon. The browser preview renders the plugin's React Native components through React Native Web and forwards requests to real plugin RPCs. Native iOS and Android rendering and the full desktop shell are outside this browser check.
 
 ## Project defaults and workspace overrides

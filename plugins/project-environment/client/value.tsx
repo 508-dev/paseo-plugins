@@ -1,3 +1,4 @@
+import { VaultDialog } from "./vault";
 import { HostAction } from "./host-defaults";
 import { messages } from "./messages";
 import {
@@ -23,6 +24,7 @@ interface ValueControlsProps {
   target: VariableTarget;
   hostId: string;
   askFirst?: boolean;
+  linked?: boolean;
   proxyUrl?: string;
   proxyMethod?: AllowedRequest["method"];
   requests?: AllowedRequest[];
@@ -38,6 +40,7 @@ export function ValueControls({
   target,
   hostId,
   askFirst,
+  linked,
   proxyUrl,
   proxyMethod,
   requests,
@@ -65,6 +68,7 @@ export function ValueControls({
     (selected: VariableAction) => (selected === "delete" ? onDelete() : setAction(selected)),
     [onDelete],
   );
+  const migrate = useCallback(() => setAction("vault"), []);
   const promote = useCallback(() => setAction("host"), []);
   const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
@@ -142,7 +146,7 @@ export function ValueControls({
           theme={theme}
         />
         <View style={styles.spacer} />
-        {!proxyUrl && (
+        {!linked && !proxyUrl && (
           <>
             <ActionButton
               label={t(revealed ? "hideValueFor" : "revealValueFor", { name })}
@@ -173,6 +177,7 @@ export function ValueControls({
         )}
         {compact && (
           <VariableMenu
+            linked={linked}
             hostDefault={target.kind === "host"}
             theme={theme}
             protectedCredential={Boolean(proxyUrl)}
@@ -180,6 +185,10 @@ export function ValueControls({
           />
         )}
       </View>
+      {linked && <Text style={styles.detail}>1Password</Text>}
+      {action === "vault" && (
+        <VaultDialog {...{ target, hostId, theme }} existing={name} close={closeAction} />
+      )}
       {action === "host" && (
         <HostAction
           {...{ theme, hostId, target, name, askFirst }}
@@ -218,7 +227,7 @@ export function ValueControls({
       ) : description ? (
         <Text style={styles.detail}>{description}</Text>
       ) : null}
-      {!proxyUrl && state.revealed !== null ? (
+      {!linked && !proxyUrl && state.revealed !== null ? (
         <Text selectable style={styles.value}>
           {state.revealed}
         </Text>
@@ -239,6 +248,7 @@ export function ValueControls({
           {target.kind !== "host" && (
             <ActionButton theme={theme} onPress={promote} label={t("promoteHost")} />
           )}
+          {!linked && <ActionButton theme={theme} onPress={migrate} label={t("vaultMove")} />}
           {children}
         </CopyDestination>
       )}

@@ -200,5 +200,19 @@
   "delivery_failed": "发送失败，请检查连接和插件通知设置。",
   "delivery_unsupported": "此主机不支持插件通知。",
   "manualUnlockHint": "未配置自动解锁。每次重启后必须先手动解锁才能使用变量。",
-  "copyRecovery": "复制恢复密钥"
+  "copyRecovery": "复制恢复密钥",
+  "vaultLink": "关联 1Password 字段",
+  "vaultName": "目标保险库",
+  "vaultReference": "密钥引用",
+  "vaultManaged": "请在 1Password 编辑值。取消关联不会删除保险库项目。",
+  "vaultConfirm": "在主机当前账户的 {{vault}} 中创建 {{name}}？有权限的人可读取。验证后将用链接替换本地值，原备份保留。",
+  "vaultMoveHint": "创建密码项目，保留作用域及权限。",
+  "vaultHint": "输入 op:// 引用，切勿输入值。验证后将启用先询问。",
+  "vaultMove": "移至 1Password",
+  "vaultReview": "检查迁移",
+  "vaultSaved": "已关联 {{name}} 至 1Password。",
+  "vault_failed": "请检查引用、登录和权限。",
+  "vault_missing": "请在主机安装 1Password CLI。",
+  "vault_conflict": "变量已更改或已存在，请刷新。",
+  "vault_uncertain": "可能已创建项目。重试前请检查保险库并刷新。"
 }

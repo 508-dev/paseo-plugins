@@ -7,6 +7,7 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { ProtectControl } from "./protect-control";
 import { ActionButton } from "./action-button";
 
+import { VaultDialog } from "./vault";
 import { Field } from "./field";
 import { SavedVariableEditor } from "./saved-variable-editor";
 import { ValueControls } from "./value";
@@ -24,6 +25,7 @@ interface VariableCardProps {
   hostId: string;
   compact?: boolean;
   askFirst?: boolean;
+  linked?: boolean;
 
   requests?: AllowedRequest[];
   proxyUrl?: string;
@@ -39,6 +41,7 @@ export function VariableCard({
   hostId,
   compact,
   askFirst,
+  linked,
   requests,
   proxyUrl,
   proxyMethod,
@@ -53,13 +56,19 @@ export function VariableCard({
   const state = useSyncExternalStore(editor.subscribe, editor.getState);
   const pending = state.status === "pending";
   const read = useRpc(readVariableValue);
+  const [vaultOpen, showVault] = useState(false);
+  const closeVault = useCallback(() => showVault(false), []);
   const begin = useCallback(() => {
+    if (linked) {
+      showVault(true);
+      return;
+    }
     void editor.beginEdit(
       description,
       proxyUrl ? undefined : async () => (await read({ target, name })).value,
       proxyUrl ? undefined : !!askFirst,
     );
-  }, [editor, description, proxyUrl, read, target, name, askFirst]);
+  }, [editor, description, proxyUrl, read, target, name, askFirst, linked]);
   const ask = useCallback(() => editor.setAccess(true), [editor]);
   const automatic = useCallback(() => editor.setAccess(false), [editor]);
   const dismiss = useCallback(
@@ -118,6 +127,7 @@ export function VariableCard({
       ) : null}
       {state.mode === "view" || state.mode === "edit" ? (
         <ValueControls
+          linked={linked}
           askFirst={askFirst}
           compact={compact}
           onEdit={begin}
@@ -136,6 +146,14 @@ export function VariableCard({
           <ActionButton label={t("remove")} onPress={editor.confirmRemove} theme={theme} />
         </ValueControls>
       ) : null}
+      {vaultOpen && (
+        <VaultDialog
+          {...{ theme, hostId, target, description, askFirst, linked }}
+          existing={name}
+          protectedValue={!!proxyUrl}
+          close={closeVault}
+        />
+      )}
       {state.mode === "edit" && (
         <Modal
           open

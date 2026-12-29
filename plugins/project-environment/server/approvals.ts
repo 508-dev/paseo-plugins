@@ -32,6 +32,7 @@ function fingerprint(
   const inputs = variables.map((v) => [
     v.name,
     v.value,
+    v.reference,
     v.description,
     Boolean(v.askFirst),
     v.accessId,

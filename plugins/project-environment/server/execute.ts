@@ -65,7 +65,6 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
       throw new ProxyOnlyError(
         "Use project_environment_request for " + name + ". Shell injection is disabled.",
       );
-    env[name] = variable.value;
     return variable;
   });
   if (input.approvalId || requested.some((v) => v.askFirst)) {
@@ -74,6 +73,12 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
     options.approvals.authorize(workspace.id, options.scope, input, requested);
   }
   if (options.signal?.aborted) throw new Error("Canceled");
+  for (const v of new Set(requested)) {
+    const value = await options.store.resolve(v, options.signal);
+    env[v.name] = value;
+    if (v.linked) secrets.push(value);
+  }
+  await options.store.recheckLinks(options.scope, requested);
   return run(options.scope.cwd, input, env, options.signal, secrets);
 }
 

@@ -58,7 +58,12 @@ function disposition(
   existing?: Variable,
   inherited?: Variable,
 ): Proposal["rows"][number]["workspace"] {
-  if (existing?.proxyUrl || (!existing && inherited?.proxyUrl)) return "protected";
+  if (
+    existing?.linked ||
+    existing?.proxyUrl ||
+    (!existing && (inherited?.proxyUrl || inherited?.linked))
+  )
+    return "protected";
   return existing ? "overwrite" : inherited ? "override" : "new";
 }
 function lookup(list: Variable[], name: string) {

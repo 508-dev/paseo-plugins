@@ -354,7 +354,10 @@ function VariableRows({
     [theme],
   );
   return variables.map((variable) => (
-    <View key={JSON.stringify([target, variable.name, variable.proxyUrl])} style={row}>
+    <View
+      key={JSON.stringify([target, variable.name, variable.proxyUrl, variable.linked])}
+      style={row}
+    >
       <VariableCard
         remove={remove}
         save={save}

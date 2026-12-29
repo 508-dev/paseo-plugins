@@ -204,5 +204,19 @@
   "delivery_failed": "Error de envío. Revisa la conexión y las notificaciones del complemento.",
   "delivery_unsupported": "Este host no admite notificaciones de complementos.",
   "manualUnlockHint": "Sin desbloqueo automático. Tras reiniciar, desbloquea el almacenamiento para usar variables.",
-  "copyRecovery": "Copiar clave de recuperación"
+  "copyRecovery": "Copiar clave de recuperación",
+  "vaultLink": "Vincular campo de 1Password",
+  "vaultName": "Bóveda de destino",
+  "vaultReference": "Referencia secreta",
+  "vaultManaged": "Edita el valor en 1Password. Quitar el vínculo conserva el elemento.",
+  "vaultConfirm": "¿Crear {{name}} en {{vault}} en la cuenta activa del host? Quienes tengan acceso podrán leerlo. Tras verificarlo, el vínculo sustituye el valor local. Se conservan las copias anteriores.",
+  "vaultMoveHint": "Crea una contraseña sin cambiar el ámbito ni el acceso.",
+  "vaultHint": "Usa una referencia op://, nunca el valor. Se verifica y activa Preguntar primero.",
+  "vaultMove": "Mover a 1Password",
+  "vaultReview": "Revisar traslado",
+  "vaultSaved": "{{name}} vinculado a 1Password.",
+  "vault_failed": "Comprueba la referencia, la sesión y los permisos.",
+  "vault_missing": "Instala 1Password CLI en el host.",
+  "vault_conflict": "La variable cambió o ya existe. Actualiza y revisa.",
+  "vault_uncertain": "Comprueba la bóveda y actualiza antes de reintentar. Puede que ya exista."
 }

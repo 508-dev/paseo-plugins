@@ -4,6 +4,16 @@ Save environment variables in Paseo and let your agents use them in commands and
 
 The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
 
+## 1Password
+
+Install and authorize [1Password CLI 2](https://www.1password.dev/cli/get-started) for the account running the Paseo daemon. Check the active account on that host. The plugin looks for `op` in `/usr/bin` or `/usr/local/bin` on Linux and `/opt/homebrew/bin` or `/usr/local/bin` on macOS. Desktop app integration can prompt on the daemon host. For unattended use, give the daemon a dedicated service account scoped to the necessary vaults. Keep its token outside Project Environment. The CLI subprocess uses the daemon’s account settings, including `OP_ACCOUNT` and `OP_SERVICE_ACCOUNT_TOKEN` if configured, with the CLI cache disabled.
+
+- **Link a field** from Host defaults, Project defaults or Workspace variables. Choose **1Password** and enter a variable name and a [secret reference](https://www.1password.dev/cli/secret-reference-syntax) such as `op://Engineering/Deployment/password`. Names and IDs work, with an optional section before the field. Prefer IDs for stable links. Templates, query parameters, empty values and binary secrets are unsupported. Linking checks the field and starts with **Ask first**.
+- **Move a local value** using **Move to 1Password** on the variable. In compact rows open **⋯** first. Review the destination vault and ID. Confirm within two minutes to create a new Password item. Anyone with vault access may be able to read the value. The plugin verifies the field before replacing the local value with a reference. Scope, access rules and protected operations stay in place. If a move times out, check both the vault and the variable before retrying. A remote item may already exist. Previous backups can still contain the original.
+- **Manage a link** with **Edit** for its description and access policy. Change the value in 1Password. Removing the link leaves the vault item intact. Copying within this host copies the reference. Reveal, clipboard transfer and local replacement are unavailable for linked values.
+
+Listing variables and requesting approval do not read the vault. Authorized commands and approved IronProxy operations resolve the field on each use. An existing grant covers new versions of that field. The plugin stores only the reference and metadata locally, so enable local encryption to protect those too. Reference names may be visible in CLI arguments. Authorized shell commands receive the actual value and processes running as the daemon user may have independent access to the CLI. Use Protected mode for supported API requests.
+
 ## Approval notifications
 
 On supported hosts, a new command approval or save proposal triggers a generic Paseo notification. A tap opens the Environment view when the workspace can be identified uniquely. Opening a notification never grants access. The message omits commands, variable names, values, descriptions and paths.

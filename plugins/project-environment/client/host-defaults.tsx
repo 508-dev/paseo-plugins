@@ -12,6 +12,7 @@ import {
   type VariableTarget,
   type CatalogueProject,
 } from "../shared/environment";
+import { LinkButton } from "./vault";
 import { ActionButton } from "./action-button";
 import { Field } from "./field";
 import { messages } from "./messages";
@@ -84,6 +85,7 @@ function useSave(hostId: string, close: () => void) {
   );
   return { busy, failed, submit };
 }
+const defaultTarget = { kind: "host" } as const;
 export function HostDefaults({
   theme,
   hostId,
@@ -129,6 +131,7 @@ export function HostDefaults({
       {dedicated ? (
         <View style={styles.row}>
           <ActionButton theme={theme} label={t("addVariable")} onPress={show} />
+          <LinkButton theme={theme} hostId={hostId} target={defaultTarget} />
         </View>
       ) : (
         <Pressable accessibilityRole="button" onPress={openHost}>

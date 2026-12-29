@@ -5,6 +5,7 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { vaultChange } from "./shared/vault";
 import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
@@ -274,6 +275,14 @@ export default function contribute(server: PluginServerContext) {
       overwrite,
     );
   });
+  handle(vaultChange, async (input, { paseo }) => {
+    await start();
+    try {
+      return await broker.store.changeVault(await resolveSource(paseo, input.target), input);
+    } catch {
+      return { status: "failed" as const };
+    }
+  });
   handle(deleteVariable, async ({ target, name }, { paseo }) => {
     await start();
     await broker.store.remove(await resolveSource(paseo, target), name);
@@ -396,7 +405,8 @@ export default function contribute(server: PluginServerContext) {
       disabledHost,
       allowedDefaults: Object.keys(allowedDefaults),
       variables: variables.map(
-        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst, linked }) => ({
+          linked,
           askFirst,
           name,
           description,
@@ -406,7 +416,8 @@ export default function contribute(server: PluginServerContext) {
         }),
       ),
       workspaceVariables: workspaceVariables.map(
-        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst, linked }) => ({
+          linked,
           askFirst,
           name,
           description,

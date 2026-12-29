@@ -25,6 +25,7 @@ import {
   updateVariable,
 } from "../shared/environment";
 import { VariableCard } from "./variable-card";
+import { LinkButton } from "./vault";
 import { ActionButton } from "./action-button";
 import { ApprovalQueue, AccessSettings } from "./access";
 import { HostPicker } from "./host-picker";
@@ -241,7 +242,7 @@ function ScopedEnvironment({
       name.toLowerCase().includes(query) || description.toLowerCase().includes(query),
   );
   const transferableNames = useMemo(
-    () => savedVariables?.filter((v) => !v.proxyUrl).map((v) => v.name) ?? [],
+    () => savedVariables?.filter((v) => !v.proxyUrl && !v.linked).map((v) => v.name) ?? [],
     [savedVariables],
   );
   const inherited = isProject
@@ -290,6 +291,14 @@ function ScopedEnvironment({
               names={transferableNames}
             />
           </View>
+          {target && (
+            <LinkButton
+              key={JSON.stringify(target)}
+              target={target}
+              hostId={host.id}
+              theme={theme}
+            />
+          )}
           <ActionButton
             label={t("addVariable")}
             onPress={openAdd}
@@ -473,8 +482,9 @@ function ScopedEnvironment({
         {target &&
           matches?.map((variable) => (
             <VariableCard
-              key={JSON.stringify([target, variable.name, variable.proxyUrl])}
+              key={JSON.stringify([target, variable.name, variable.proxyUrl, variable.linked])}
               askFirst={variable.askFirst}
+              linked={variable.linked}
               requests={variable.requests}
               proxyUrl={variable.proxyUrl}
               proxyMethod={variable.proxyMethod}
