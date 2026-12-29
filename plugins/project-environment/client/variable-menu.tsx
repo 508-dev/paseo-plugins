@@ -5,20 +5,22 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { ActionButton } from "./action-button";
 import { messages } from "./messages";
 
-export type VariableAction = "copy" | "protect";
+export type VariableAction = "copy" | "protect" | "host" | "delete";
 const edge = 8;
 const spacing = 4;
 const itemHeight = 44;
-const menuHeight = itemHeight * 2 + 2;
+
 const backdrop = { position: "absolute", inset: 0 } as const;
 
 export function VariableMenu({
   theme,
   protectedCredential,
+  hostDefault,
   onSelect,
 }: {
   theme: PluginTheme;
   protectedCredential: boolean;
+  hostDefault: boolean;
   onSelect(action: VariableAction): void;
 }) {
   const { t } = useTranslation(messages);
@@ -29,9 +31,11 @@ export function VariableMenu({
     null,
   );
   const close = useCallback(() => setPosition(null), []);
+  const showHostAction = !hostDefault || !protectedCredential;
+  const menuHeight = itemHeight * (showHostAction ? 4 : 3) + 2;
   const open = useCallback(() => {
     anchor.current?.measureInWindow((x, y, w, h) => {
-      const menuWidth = Math.min(208, width - edge * 2);
+      const menuWidth = Math.min(240, width - edge * 2);
       const left = Math.max(edge, Math.min(width - menuWidth - edge, x + w - menuWidth));
       const top =
         y + h + spacing + menuHeight <= height - edge
@@ -39,7 +43,7 @@ export function VariableMenu({
           : Math.max(edge, y - menuHeight - spacing);
       setPosition({ top, left, width: menuWidth });
     });
-  }, [height, width]);
+  }, [height, width, menuHeight]);
   const afterDismiss = useCallback(() => {
     if (pending.current) {
       const action = pending.current;
@@ -60,7 +64,9 @@ export function VariableMenu({
     },
     [close, onSelect],
   );
+  const remove = useCallback(() => select("delete"), [select]);
   const copy = useCallback(() => select("copy"), [select]);
+  const host = useCallback(() => select("host"), [select]);
   const protect = useCallback(() => select("protect"), [select]);
   const styles = useMemo(
     () => ({
@@ -74,6 +80,7 @@ export function VariableMenu({
         borderRadius: 8,
       },
       item: { minHeight: itemHeight, justifyContent: "center" as const, paddingHorizontal: 12 },
+      danger: { fontSize: 13, color: theme.colors.statusDanger },
       label: { fontSize: 13, color: theme.colors.foreground },
     }),
     [position, theme],
@@ -110,10 +117,18 @@ export function VariableMenu({
               <Pressable style={styles.item} onPress={copy} accessibilityRole="menuitem">
                 <Text style={styles.label}>{t("copyTo")}</Text>
               </Pressable>
+              {showHostAction && (
+                <Pressable style={styles.item} onPress={host} accessibilityRole="menuitem">
+                  <Text style={styles.label}>{t(hostDefault ? "hostAccess" : "promoteHost")}</Text>
+                </Pressable>
+              )}
               <Pressable style={styles.item} onPress={protect} accessibilityRole="menuitem">
                 <Text style={styles.label}>
                   {protectedCredential ? "Protected settings" : "Protect"}
                 </Text>
+              </Pressable>
+              <Pressable style={styles.item} onPress={remove} accessibilityRole="menuitem">
+                <Text style={styles.danger}>{t("deleteVariable")}</Text>
               </Pressable>
             </View>
           </View>

@@ -1,3 +1,4 @@
+import { describe, describeReads, queryRead, summarize } from "./server/reads.js";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { WatchStore } from "./server/state.js";
@@ -24,7 +25,11 @@ export default function contribute(server: PluginServerContext) {
   const readSnapshot = createPullRequestReader();
   const watcher = new Watcher(new WatchStore(), readSnapshot);
   const ready = watcher.start();
-  let inboxPaseo: PaseoApi | null = null;
+  // The authenticated bridge and timer outlive RPCs. Modern handler clients
+  // expire on return. Only legacy daemons lack the plugin service client.
+  const service = (server as PluginServerContext & { paseo?: PaseoApi }).paseo;
+  if (service) watcher.attachPaseo(service);
+  let inboxPaseo: PaseoApi | null = service ?? null;
   const stopInboxBridge = startInboxBridge(
     () => inboxPaseo,
     watcher,
@@ -37,9 +42,15 @@ export default function contribute(server: PluginServerContext) {
     console.error("PR watcher could not load its state file. Restore it and reload the plugin."),
   );
 
+  server.handle(describeReads, describe);
+  server.handle(queryRead, async ({ id, input }) => {
+    await ready;
+    return { id, data: summarize(watcher.list(), input.workspaceId) };
+  });
+
   server.handle(addWatch, async ({ agentId, pullRequest }, { paseo }) => {
     await ready;
-    watcher.attachPaseo(paseo);
+    if (!service) watcher.attachPaseo(paseo);
     const watch = await watcher.add(agentId, pullRequest);
     return { watch };
   });
@@ -59,7 +70,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(addWorkspaceWatch, async (input, { paseo }) => {
     await ready;
     await validateWorkspaceWatch(input, workspaceWatchAccess(paseo));
-    watcher.attachPaseo(paseo);
+    if (!service) watcher.attachPaseo(paseo);
     return {
       watch: await watcher.add(input.agentId, input.pullRequest, {
         workspaceId: input.workspaceId,
@@ -68,25 +79,27 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(listWatches, async (_input, { paseo }) => {
     await ready;
-    inboxPaseo = paseo;
-    watcher.attachPaseo(paseo);
+    if (!service) {
+      inboxPaseo = paseo;
+      watcher.attachPaseo(paseo);
+    }
     return { watches: watcher.list() };
   });
   server.handle(resumeWatch, async ({ id }, { paseo }) => {
     await ready;
-    watcher.attachPaseo(paseo);
+    if (!service) watcher.attachPaseo(paseo);
     return { watch: await watcher.resume(id) };
   });
   server.handle(removeWatch, async ({ id }, { paseo }) => {
     await ready;
-    watcher.attachPaseo(paseo);
+    if (!service) watcher.attachPaseo(paseo);
     await watcher.remove(id);
     return {};
   });
   server.handle(resolveUncertain, async ({ id, action }, { paseo }) => {
     await ready;
-    watcher.attachPaseo(paseo);
-    await watcher.resolveUncertain(id, action);
+    if (!service) watcher.attachPaseo(paseo);
+    await watcher.resolveUncertain(id, action, paseo);
     return {};
   });
 

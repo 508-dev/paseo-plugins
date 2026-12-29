@@ -1,7 +1,11 @@
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
-import { sortCards, type InboxCard } from "./inbox-model";
+import { sortCards, type InboxCard } from "../shared/inbox-model";
 
+import type { Worker } from "./queue";
 export interface InboxSnapshot {
+  workers: Worker[];
+  stale: Map<string, number>;
+
   cards: InboxCard[];
   errors: { hostId: string; host: string; detail: string }[];
   truncatedHosts: string[];
@@ -11,7 +15,7 @@ export interface InboxSnapshot {
 
 export type LoadHost = (
   host: PluginHostSummary,
-) => Promise<{ cards: InboxCard[]; truncated: boolean }>;
+) => Promise<{ workers?: Worker[]; cards: InboxCard[]; truncated: boolean }>;
 
 type WatchHost = (hostId: string, invalidate: () => void) => (() => void) | undefined;
 
@@ -28,11 +32,14 @@ type HostFeed = {
 export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
   let snapshot: InboxSnapshot = {
     cards: [],
+    workers: [],
+    stale: new Map(),
     errors: [],
     truncatedHosts: [],
     loading: true,
     refreshing: false,
   };
+  const saved = new Map<string, { at: number; data: Awaited<ReturnType<LoadHost>> }>();
   const feeds = new Map<string, HostFeed>();
   const listeners = new Set<() => void>();
   let consumers = 0;
@@ -41,6 +48,8 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
   function publish() {
     const next: InboxSnapshot = {
       cards: [],
+      workers: [],
+      stale: new Map(),
       errors: [],
       truncatedHosts: [],
       loading: false,
@@ -57,8 +66,15 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
         });
       } else if (result) {
         next.cards.push(...result.value.cards);
+        next.workers.push(...(result.value.workers ?? []));
         if (result.value.truncated) next.truncatedHosts.push(host.label);
       }
+    }
+    for (const [id, { at, data }] of saved) {
+      if (feeds.get(id)?.result?.status === "fulfilled") continue;
+      next.stale.set(id, at);
+      next.cards.push(...data.cards);
+      next.workers.push(...(data.workers ?? []));
     }
     next.cards = sortCards(next.cards);
     snapshot = next;
@@ -81,6 +97,8 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
       const [result] = await Promise.allSettled([request]);
       if (!retained() || feed.revision !== revision) return;
       const reread = feed.invalidated;
+      if (result.status === "fulfilled")
+        saved.set(feed.host.serverId, { at: Date.now(), data: result.value });
       feed.result = result;
       feed.pending = undefined;
       publish();
@@ -108,10 +126,19 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
       };
     },
     refresh,
+    refreshHost: (id: string) => {
+      const feed = feeds.get(id);
+      return feed ? refreshHost(feed, "force") : Promise.resolve();
+    },
     retain(hosts: readonly PluginHostSummary[]) {
       consumers += 1;
       const online = hosts.filter((host) => host.status === "online");
       let changed = false;
+      for (const id of saved.keys())
+        if (!hosts.some((h) => h.serverId === id)) {
+          saved.delete(id);
+          changed = true;
+        }
       for (const [id, feed] of feeds) {
         if (online.some((host) => host.serverId === id && host.label === feed.host.label)) continue;
         feeds.delete(id);
@@ -134,6 +161,7 @@ export function createInboxStore(loadHost: LoadHost, watchHost?: WatchHost) {
           timer = undefined;
           const stopped = [...feeds.values()];
           feeds.clear();
+          publish();
           for (const feed of stopped) feed.unwatch?.();
         }
       };

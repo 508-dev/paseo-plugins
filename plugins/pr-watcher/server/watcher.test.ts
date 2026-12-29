@@ -215,6 +215,30 @@ describe("watcher delivery", () => {
     restarted.stop();
   });
 
+  it("uses the current caller for an explicit retry without replacing the timer client", async () => {
+    let snapshot = base;
+    const timerSend = vi.fn(async () => {
+      throw new Error("lost response");
+    });
+    const retrySend = vi.fn(async () => {});
+    const api = (send: () => Promise<void>) =>
+      ({ agents: { ref: () => ({ send }) } }) as unknown as PaseoApi;
+    const watcher = new Watcher(new WatchStore(file), async () => snapshot);
+    await watcher.start();
+    try {
+      watcher.attachPaseo(api(timerSend));
+      const watch = await watcher.add("agent-1", "owner/repo#12");
+      snapshot = { ...base, mergeStateStatus: "DIRTY" };
+      await watcher.poll();
+      await watcher.resolveUncertain(watch.id, "retry", api(retrySend));
+      expect(timerSend).toHaveBeenCalledOnce();
+      expect(retrySend).toHaveBeenCalledOnce();
+      expect(watcher.list()[0]?.status).toBe("watching");
+    } finally {
+      watcher.stop();
+    }
+  });
+
   it("resumes a persisted capped watch in place and retains its delivery history", async () => {
     const store = new WatchStore(file);
     let snapshot: PullRequestSnapshot = {

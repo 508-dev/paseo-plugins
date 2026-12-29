@@ -1,5 +1,15 @@
 import type { InboxCard } from "./inbox-model";
-import type { InboxPullRequest } from "../shared/pull-requests";
+import type { InboxPullRequest } from "./pull-requests";
+
+export function watchNeedsAttention(watch: InboxPullRequest["watches"][number]) {
+  return watch.status === "paused" || watch.status === "uncertain" || Boolean(watch.lastError);
+}
+
+export function needsAttention(pr: InboxPullRequest) {
+  return (
+    pr.issues.length > 0 || pr.status === "unavailable" || pr.watches.some(watchNeedsAttention)
+  );
+}
 
 export type HostedPr = InboxPullRequest & { hostId: string; hostLabel: string };
 export type ActionRow =

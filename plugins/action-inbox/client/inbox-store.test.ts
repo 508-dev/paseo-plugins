@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createInboxStore, type LoadHost } from "./inbox-store";
-import type { InboxCard } from "./inbox-model";
+import type { InboxCard } from "../shared/inbox-model";
 
 const alpha = { serverId: "alpha", label: "Alpha", status: "online" as const };
 const bravo = { serverId: "bravo", label: "Bravo", status: "online" as const };
@@ -116,4 +116,26 @@ it("recreates only the disconnected host's observation and ignores the retired c
     offline();
     reconnected();
   }
+});
+
+it("retains disconnected decisions as read-only until a successful reconnect", async () => {
+  const load = vi.fn<LoadHost>().mockResolvedValue({ ...empty, cards: [decision] });
+  const store = createInboxStore(load);
+  const first = store.retain([alpha]);
+  await store.refresh();
+  const offline = store.retain([{ ...alpha, status: "offline" }]);
+  expect(store.getSnapshot().stale.has(alpha.serverId)).toBe(true);
+  expect(store.getSnapshot().cards).toEqual([decision]);
+  load.mockRejectedValueOnce(new Error("offline"));
+  const second = store.retain([alpha]);
+  await store.refresh();
+  expect(store.getSnapshot().stale.has(alpha.serverId)).toBe(true);
+  expect(store.getSnapshot().cards).toEqual([decision]);
+  load.mockResolvedValue(empty);
+  await store.refreshHost(alpha.serverId);
+  expect(store.getSnapshot().stale.size).toBe(0);
+  expect(store.getSnapshot().cards).toEqual([]);
+  first();
+  offline();
+  second();
 });

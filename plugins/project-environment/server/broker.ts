@@ -1,18 +1,20 @@
+import type { RequestNotice } from "./notifications";
+import { VariableProposals } from "./proposals";
+import { ApprovalError, ApprovalRequired, CommandApprovals } from "./approvals";
 import { EventEmitter, once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import {
+  CancelledNotificationSchema,
+  JSONRPCNotificationSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import path from "node:path";
 import { z } from "zod";
 import { execute, executionInput, ProxyOnlyError } from "./execute";
-import {
-  EnvironmentStore,
-  workspaceScope,
-  privateWrite,
-  readJson,
-  type ProjectScope,
-} from "./store";
+import { EncryptedDocuments } from "./encryption";
+import { EnvironmentStore, hostScope, type ProjectScope } from "./store";
 
 import { proxyRequest, ProxySetupError } from "./ironproxy";
 import { allowedRequest, type AllowedRequest, variableName } from "../shared/environment";
@@ -30,7 +32,25 @@ const brokerState = z.object({
 });
 type BrokerState = z.infer<typeof brokerState>;
 export const toolInstructions =
-  "Use project_environment_list to discover available variable names and descriptions. For credentials marked IronProxy, use project_environment_request with the name. For commands needing ordinary variables, use project_environment_run and request only the variable names needed. Reference values through environment variables in code; never put values in tool arguments, source files, chat, or logs. Do not print or encode credentials. Commands have host filesystem/network access and can perform actions allowed by the credentials. Values are read fresh on every execution.";
+  "Use project_environment_list to discover available variable names and descriptions. For credentials marked IronProxy, use project_environment_request with the name. For commands needing ordinary variables, use project_environment_run and request only the variable names needed. Reference values through environment variables in code; never put values in tool arguments, source files, chat, or logs. Do not print or encode credentials. Commands have host filesystem/network access and can perform actions allowed by the credentials. Values are read fresh on every execution. To save generated variables, use project_environment_propose_variable with randomBytes or a generator command. Ask the user to review and check project_environment_proposal_status.";
+
+// A cancellation is a separate HTTP POST. When the four execution slots are
+// busy, accept only a small, validated notification on the overflow path.
+async function readCancellation(request: IncomingMessage) {
+  if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json")
+    return;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 8192) return;
+    chunks.push(chunk);
+  }
+  const notification = JSONRPCNotificationSchema.safeParse(
+    JSON.parse(Buffer.concat(chunks).toString("utf8")),
+  );
+  if (notification.success) return CancelledNotificationSchema.safeParse(notification.data).data;
+}
 
 export class EnvironmentBroker {
   private server: Server | null = null;
@@ -38,11 +58,39 @@ export class EnvironmentBroker {
   private changes: Promise<unknown> = Promise.resolve();
   private lifetime = new AbortController();
   private active = 0;
+  private controlRequests = 0;
+  private slots = new EventEmitter().setMaxListeners(128);
+  private pendingCalls = new Map<
+    AbortController,
+    { binding: BrokerState["bindings"][number]; id: string | number }
+  >();
   private transports = new Set<StreamableHTTPServerTransport>();
+  readonly documents: EncryptedDocuments;
+  paused = false;
+  get busy() {
+    return !!(this.transports.size || this.active || this.pendingCalls.size);
+  }
+  get running() {
+    return !!this.server;
+  }
   readonly store: EnvironmentStore;
+  readonly variableProposals: VariableProposals;
+  readonly approvals: CommandApprovals;
 
-  constructor(private directory: string) {
-    this.store = new EnvironmentStore(path.join(directory, "projects"));
+  constructor(
+    private directory: string,
+    private resolvePlacement: (scope: ProjectScope) => Promise<ProjectScope> = async (scope) =>
+      scope,
+    deadline?: () => number,
+    notify?: RequestNotice,
+  ) {
+    this.approvals = new CommandApprovals(deadline, notify);
+    this.documents = new EncryptedDocuments(
+      directory,
+      (value) => brokerState.safeParse(value).success,
+    );
+    this.store = new EnvironmentStore(path.join(directory, "projects"), this.documents);
+    this.variableProposals = new VariableProposals(this.store, deadline, notify);
   }
 
   private drafts = new Map<string, AllowedRequest[]>();
@@ -66,13 +114,19 @@ export class EnvironmentBroker {
   async start(): Promise<void> {
     if (process.platform === "win32")
       throw new Error("Project environment requires a macOS or Linux daemon");
-    const stored = await readJson(path.join(this.directory, "broker.json"));
+    await this.documents.initialize();
+    if (this.documents.locked || this.server) return;
+    const stored = await this.documents.read(path.join(this.directory, "broker.json"));
     const parsed = brokerState.safeParse(stored);
     if (stored !== null && !parsed.success)
       throw new Error("Environment broker storage is invalid");
     if (parsed.success) this.state = parsed.data;
     const port = stored === null ? 0 : this.state.port;
     const server = createServer((request, response) => {
+      if (this.paused || this.documents.locked) {
+        response.writeHead(503).end("Unlock Project Environment in Storage & security");
+        return;
+      }
       const binding = this.state.bindings.find((entry) => request.url === `/mcp/${entry.token}`);
       const validHost = request.headers.host === `127.0.0.1:${this.state.port}`;
       if (!binding || !validHost || request.headers.origin) {
@@ -83,11 +137,43 @@ export class EnvironmentBroker {
         response.writeHead(405, { Allow: "POST" }).end();
         return;
       }
+      const cancelWait = (id: string | number | undefined) => {
+        for (const [controller, call] of this.pendingCalls) {
+          if (call.binding === binding && call.id === id) controller.abort();
+        }
+      };
       if (this.active >= 4) {
-        response.writeHead(429).end();
+        if (this.controlRequests >= 4 || !this.pendingCalls.size) {
+          response.writeHead(429).end();
+          return;
+        }
+        this.controlRequests++;
+        request.setTimeout(5000, () => request.destroy());
+        void readCancellation(request)
+          .then((notification) => {
+            if (!notification) {
+              response.writeHead(429, { Connection: "close" }).end();
+              return;
+            }
+            cancelWait(notification.params.requestId);
+            return response.writeHead(202).end();
+          })
+          .catch(() => response.writeHead(400).end())
+          .finally(() => {
+            this.controlRequests--;
+          });
         return;
       }
       this.active += 1;
+      let placement = binding.scope;
+      let holdsSlot = true;
+      const releaseSlot = () => {
+        if (!holdsSlot) return;
+        holdsSlot = false;
+        this.active -= 1;
+        this.slots.emit("available");
+      };
+      const disconnected = new AbortController();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -97,6 +183,11 @@ export class EnvironmentBroker {
         { name: "project-environment", version: "0.1.0" },
         { instructions: toolInstructions },
       );
+      // Stateless HTTP delivers cancellation on a separate POST. IDs may overlap
+      // across clients, so fail closed for matching waits in this workspace only.
+      mcp.server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
+        cancelWait(params.requestId);
+      });
       mcp.registerTool(
         "project_environment_list",
         {
@@ -107,9 +198,9 @@ export class EnvironmentBroker {
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async () => {
-          const { variables } = await this.store.readEffective(binding.scope);
+          const { variables } = await this.store.readEffective(placement);
           const metadata = variables.map(
-            ({ name, description, proxyUrl, proxyMethod, requests }) =>
+            ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) =>
               proxyUrl
                 ? {
                     name,
@@ -124,7 +215,15 @@ export class EnvironmentBroker {
                     usage:
                       "Use project_environment_request with this name and operation ID. To suggest another operation use project_environment_propose_request, then ask the user to approve it in Protected settings. IronProxy supplies the Authorization header.",
                   }
-                : { name, description },
+                : askFirst
+                  ? {
+                      name,
+                      description,
+                      mode: "ask-first",
+                      usage:
+                        "Use project_environment_run. The call waits for approval in chat or Environment and continues automatically. Do not submit a duplicate command.",
+                    }
+                  : { name, description },
           );
           return { content: [{ type: "text", text: JSON.stringify({ variables: metadata }) }] };
         },
@@ -133,7 +232,7 @@ export class EnvironmentBroker {
         "project_environment_run",
         {
           description:
-            "Run a shell command in this workspace with named environment variables injected from current storage. Use for API calls and SDK scripts requiring credentials. " +
+            "Run a shell command in this workspace with named environment variables injected from current storage. Ask first commands wait for approval and run automatically. Only reuse a returned approvalId for an identical command during a timed grant. " +
             toolInstructions,
           inputSchema: executionInput,
           annotations: {
@@ -144,20 +243,50 @@ export class EnvironmentBroker {
           },
         },
         async (input, extra) => {
-          const controller = new AbortController();
-          function cancel() {
-            controller.abort();
-          }
-          this.lifetime.signal.addEventListener("abort", cancel, { once: true });
-          extra.signal.addEventListener("abort", cancel, { once: true });
-          if (this.lifetime.signal.aborted || extra.signal.aborted) cancel();
+          const signal = AbortSignal.any([this.lifetime.signal, extra.signal, disconnected.signal]);
+          const options = {
+            approvals: this.approvals,
+            store: this.store,
+            scope: placement,
+            input,
+            signal,
+          };
           try {
-            const signal = controller.signal;
-            const result = await execute({
-              store: this.store,
-              scope: binding.scope,
-              input,
-              signal,
+            const result = await execute(options).catch(async (error: unknown) => {
+              if (!(error instanceof ApprovalRequired)) throw error;
+              const { approvalId } = error;
+              // Human review must not occupy one of the four execution slots.
+              releaseSlot();
+              this.pendingCalls.set(disconnected, { binding, id: extra.requestId });
+              try {
+                const grant = await this.approvals.wait(approvalId, signal);
+                // Several decisions can arrive together. Queue behind running commands
+                // without exceeding the normal broker limit or reviving a canceled call.
+                if (this.active >= 4) {
+                  const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
+                  while (this.active >= 4)
+                    await once(this.slots, "available", { signal: deadline });
+                }
+                if (signal.aborted) throw new ApprovalError("Command canceled before execution.");
+                // Request IDs are only unique within a client. Once execution
+                // starts, only its own connection can cancel the process.
+                this.pendingCalls.delete(disconnected);
+                holdsSlot = true;
+                this.active += 1;
+                // Re-read storage and consume the exact grant before spawning.
+                const scope = await this.resolvePlacement(binding.scope);
+                const completed = await execute({
+                  ...options,
+                  scope,
+                  input: { ...input, approvalId },
+                });
+                return grant === "timed" ? { ...completed, approvalId } : completed;
+              } catch (failure) {
+                this.approvals.discard(approvalId);
+                throw failure;
+              } finally {
+                this.pendingCalls.delete(disconnected);
+              }
             });
             const isError = result.exitCode !== 0 || result.stopped !== null;
             return { content: [{ type: "text", text: JSON.stringify(result) }], isError };
@@ -167,16 +296,13 @@ export class EnvironmentBroker {
                 {
                   type: "text",
                   text:
-                    error instanceof ProxyOnlyError
+                    error instanceof ApprovalError || error instanceof ProxyOnlyError
                       ? error.message
                       : "Environment command failed. Check the selected variable names and workspace availability.",
                 },
               ],
               isError: true,
             };
-          } finally {
-            this.lifetime.signal.removeEventListener("abort", cancel);
-            extra.signal.removeEventListener("abort", cancel);
           }
         },
       );
@@ -195,7 +321,7 @@ export class EnvironmentBroker {
         },
         async ({ name, operation, body }, extra) => {
           try {
-            const { variables, secrets } = await this.store.readEffective(binding.scope);
+            const { variables, secrets } = await this.store.readEffective(placement);
             const credential = variables.find((v) => v.name === name);
             if (!credential?.proxyUrl)
               return {
@@ -253,18 +379,17 @@ export class EnvironmentBroker {
           inputSchema: z.object({ name: variableName, request: allowedRequest }).strict(),
         },
         async ({ name, request: draft }) => {
-          const local = (await this.store.readWorkspace(binding.scope)).find(
-            (v) => v.name === name,
-          );
-          const credential =
-            local ?? (await this.store.read(binding.scope)).find((v) => v.name === name);
+          const snapshot = await this.store.accessSnapshot(placement);
+          const credential = snapshot.effective.get(name);
           if (!credential?.proxyUrl)
             return {
               isError: true,
               content: [{ type: "text", text: "Choose an existing protected credential." }],
             };
-          const id = local ? (await workspaceScope(binding.scope)).id : binding.scope.id;
-          const key = JSON.stringify([id, local ? "workspace" : "project", name]);
+          const local = snapshot.overrides.includes(credential);
+          const shared = snapshot.host.includes(credential);
+          const id = local ? snapshot.workspace.id : shared ? hostScope.id : placement.id;
+          const key = JSON.stringify([id, local ? "workspace" : shared ? "host" : "project", name]);
           const drafts = (this.drafts.get(key) ?? []).filter((d) => d.id !== draft.id);
           if (drafts.length >= 32 || (!this.drafts.has(key) && this.drafts.size >= 1024))
             return { isError: true, content: [{ type: "text", text: "Proposal limit reached." }] };
@@ -281,13 +406,20 @@ export class EnvironmentBroker {
           };
         },
       );
+
       response.on("close", () => {
-        this.active -= 1;
+        this.pendingCalls.delete(disconnected);
+        disconnected.abort();
+        releaseSlot();
         this.transports.delete(transport);
         void mcp.close();
       });
-      void mcp
-        .connect(transport)
+      void this.resolvePlacement(binding.scope)
+        .then((scope) => {
+          placement = scope;
+          this.variableProposals.register(mcp, scope, this.lifetime.signal);
+          return mcp.connect(transport);
+        })
         .then(() => transport.handleRequest(request, response))
         .catch(() => {
           if (!response.headersSent) response.writeHead(500).end();
@@ -344,11 +476,12 @@ export class EnvironmentBroker {
   }
 
   private persist(): Promise<void> {
-    return privateWrite(path.join(this.directory, "broker.json"), this.state);
+    return this.documents.write(path.join(this.directory, "broker.json"), this.state);
   }
 
   async close(): Promise<void> {
     this.lifetime.abort();
+    this.variableProposals.close();
     await Promise.all([...this.transports].map((transport) => transport.close()));
     const server = this.server;
     if (server) {
@@ -365,5 +498,6 @@ export class EnvironmentBroker {
       await closed;
       this.server = null;
     }
+    this.documents.close();
   }
 }

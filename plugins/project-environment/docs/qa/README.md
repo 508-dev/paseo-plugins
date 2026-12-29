@@ -22,3 +22,27 @@ Earlier browser checks covered replacing a value inside its card, saving and can
 ## IronProxy protection
 
 The [endpoint setup](ironproxy-protect.png) and [request review](ironproxy-requests.png) captures render the plugin’s protection components through React Native Web in an isolated browser preview. The preview supplies stand-ins for Paseo’s dialog and form primitives and uses synthetic request data.
+
+## Connected hosts
+
+The React Native Web preview uses synthetic data and mocked Paseo controls, navigation, clipboard and host APIs. It checks multi-field search, a single host indicator, copying ordinary and protected names without reading values, changing a copy destination without reading the value, and confirming a single clipboard handoff. It does not perform a remote write.
+
+- [Current host search](host-search.png)
+- [Compact name copy](host-compact.png)
+- [Compact copy confirmation](host-copy.png)
+
+## Security and review settings
+
+The React Native Web fixture uses synthetic data with mocked host controls. Open [Settings](settings-entry.png) from the catalogue or Host defaults, [select 20 minutes](storage-settings.png), then [review encryption](storage-review.png). The fixture checks [recovery key copying](recovery-copy.png) with a mocked clipboard, including a denied write. The key is masked in the capture. It verifies recovery confirmation and the [encrypted state](storage-ready.png) without capturing recovery material. In [Edit](project-edit.png) change Agent access and save without modifying the value. The browser check compares the edit button position before and after opening the modal on all three scopes.
+
+## Host defaults
+
+The synthetic React Native Web preview exercises adding a host default, disabling inheritance, starting an override, and previewing and confirming a promotion. The preview uses mocked Paseo controls and RPCs. Server tests exercise the actual store and MCP broker.
+
+- [Catalogue entry](host-catalogue.png)
+- [Dedicated host view](host-defaults.png)
+- [Host actions](host-menu.png)
+- [Agent access in Edit](host-edit.png)
+- [Overwrite preview](host-overwrite.png)
+- [Inherited workspace controls](host-inherited.png)
+- [Move preview with conflicting scopes](host-promotion.png)

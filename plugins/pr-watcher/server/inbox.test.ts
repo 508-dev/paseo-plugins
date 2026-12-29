@@ -35,14 +35,16 @@ const base = {
 };
 const failure = { name: "CI", conclusion: "FAILURE", completedAt: null, detailsUrl: null };
 
-function setup(status = "idle") {
+function setup(status = "idle", pendingPermissions: object[] = []) {
   const send = vi.fn(async (_message: string, _options: { messageId: string }) => {});
   const workspaces = {
     list: vi.fn(async () => ({
       entries: [{ id: "work", name: "Retries", workspaceDirectory: "/work" }],
       pageInfo: { nextCursor: "next" },
     })),
-    ref: () => ({ refresh: async () => ({ workspaceDirectory: "/work" }) }),
+    ref: (id: string) => ({
+      refresh: async () => ({ id, name: "Retries", workspaceDirectory: "/work" }),
+    }),
   };
   const paseo = {
     workspaces,
@@ -50,7 +52,7 @@ function setup(status = "idle") {
       ref: () => ({
         send,
         refresh: async () => ({
-          agent: { workspaceId: "work", status, pendingPermissions: [] },
+          agent: { workspaceId: "work", status, pendingPermissions },
         }),
       }),
     },
@@ -102,11 +104,34 @@ it("lists actionable workspace PRs before any watch is created", async () => {
   expect(watcher.add).not.toHaveBeenCalled();
 });
 
+it("discovers a selected workspace directly and keeps unrelated watches out", async () => {
+  const { paseo, watcher } = setup();
+  const unrelated = {
+    id: "other",
+    agentId: "other-agent",
+    workspaceId: "other-workspace",
+    status: "paused",
+    url: pr.url,
+  };
+  const read = createInboxReader();
+  const result = await read({ operation: "list", workspaceId: "work" }, paseo, {
+    list: () => [unrelated] as ReturnType<Parameters<typeof read>[2]["list"]>,
+  });
+  expect(paseo.workspaces.list).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    workspaceId: "work",
+    nextCursor: null,
+    pullRequests: [{ targets: [{ workspaceId: "work" }], watches: [] }],
+  });
+  expect(watcher.add).not.toHaveBeenCalled();
+});
+
 it("sends a one-time message with the confirmed recipient, verified URL and stable message ID", async () => {
   const { paseo, watcher, send } = setup();
   await runCommand({ ...selection, operation: "fix", messageId: "fix-1" }, paseo, watcher);
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
     messageId: "fix-1",
+    activeTurnBehavior: "steer",
   });
   expect(send.mock.calls[0]?.[0]).toContain("Do not merge");
   expect(watcher.add).not.toHaveBeenCalled();
@@ -115,14 +140,39 @@ it("sends a one-time message with the confirmed recipient, verified URL and stab
 it("rejects a stale or already resolved pull request and a busy recipient", async () => {
   const { paseo, watcher, send } = setup("running");
   const fix = { ...selection, operation: "fix", messageId: "fix-1" } as const;
-  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("idle agent");
+  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("Steer agent");
   vi.mocked(readPullRequest).mockResolvedValue(base);
   await expect(runCommand(fix, paseo, watcher)).rejects.toThrow(
     "no longer has an actionable issue",
   );
-  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "fix-retries", pullRequests: [] });
-  await expect(runCommand(fix, paseo, watcher)).rejects.toThrow("no longer matches");
   expect(send).not.toHaveBeenCalled();
+});
+
+it("sends a fix for the selected PR after the workspace changes branch", async () => {
+  const { paseo, watcher, send } = setup();
+  vi.mocked(readBranch).mockResolvedValue("other");
+  vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "other", pullRequests: [] });
+  await runCommand({ ...selection, operation: "fix", messageId: "fix-2" }, paseo, watcher);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
+    messageId: "fix-2",
+    activeTurnBehavior: "steer",
+  });
+  expect(readBranch).not.toHaveBeenCalled();
+  expect(discoverPullRequests).not.toHaveBeenCalled();
+});
+
+it("steers only when confirmed and keeps pending decisions intact", async () => {
+  const { paseo, watcher, send } = setup("running");
+  const fix = { ...selection, operation: "fix", steer: true, messageId: "steer-1" } as const;
+  await runCommand(fix, paseo, watcher);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(pr.url), {
+    messageId: "steer-1",
+    activeTurnBehavior: "steer",
+  });
+
+  const blocked = setup("running", [{ id: "permission" }]);
+  await expect(runCommand(fix, blocked.paseo, blocked.watcher)).rejects.toThrow("pending decision");
+  expect(blocked.send).not.toHaveBeenCalled();
 });
 
 it("delegates watch enrollment, resume and removal to the existing watcher", async () => {
@@ -220,4 +270,38 @@ it("does not cache a failed GitHub read or block a subsequent fresh retry", asyn
   await expect(readSnapshot(pr)).rejects.toThrow("temporarily unavailable");
   await expect(readSnapshot(pr, 90_000)).resolves.toMatchObject({ state: "OPEN" });
   expect(readPullRequest).toHaveBeenCalledTimes(2);
+});
+
+const direct = { ...selection, operation: "directFix", messageId: "direct-1" } as const;
+it("confirms live membership before returning a direct send receipt", async () => {
+  const { paseo, watcher, send } = setup();
+  expect(await runCommand(direct, paseo, watcher)).toEqual({ delivery: "sent" });
+  expect(discoverPullRequests).toHaveBeenCalledWith("/work");
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining(pr.url),
+    expect.objectContaining({ messageId: "direct-1" }),
+  );
+});
+it.each(["different branch", "different PR", "branch moved during discovery", "busy agent"])(
+  "refuses direct delivery for %s",
+  async (reason) => {
+    const { paseo, watcher, send } = setup(reason === "busy agent" ? "running" : "idle");
+    if (reason === "different branch")
+      vi.mocked(discoverPullRequests).mockResolvedValue({ branch: "other", pullRequests: [pr] });
+    if (reason === "different PR")
+      vi.mocked(discoverPullRequests).mockResolvedValue({
+        branch: selection.expectedBranch,
+        pullRequests: [],
+      });
+    if (reason === "branch moved during discovery")
+      vi.mocked(readBranch).mockResolvedValue("other");
+    expect(await runCommand(direct, paseo, watcher)).toMatchObject({ delivery: "refused" });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+it("reports lost acknowledgement as unknown after attempting delivery", async () => {
+  const { paseo, watcher, send } = setup();
+  send.mockRejectedValueOnce(new Error("response lost"));
+  expect(await runCommand(direct, paseo, watcher)).toEqual({ delivery: "unknown" });
+  expect(send).toHaveBeenCalledTimes(1);
 });

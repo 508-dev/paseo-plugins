@@ -1,3 +1,5 @@
+import { ApprovalError, type CommandApprovals } from "./approvals";
+import { workspaceScope } from "./store";
 import { spawn } from "node:child_process";
 import { z } from "zod";
 import { variableName } from "../shared/environment";
@@ -5,6 +7,7 @@ import type { EnvironmentStore, ProjectScope } from "./store";
 
 export const executionInput = z
   .object({
+    approvalId: z.string().uuid().optional(),
     command: z.string().min(1).max(32768),
     variables: z.array(variableName).min(1).max(256),
     timeoutMs: z.number().int().min(100).max(120000).default(30000),
@@ -22,6 +25,7 @@ export interface ExecutionOptions {
   scope: ProjectScope;
   input: ExecutionInput;
   signal?: AbortSignal;
+  approvals?: CommandApprovals;
 }
 const OUTPUT_LIMIT = 1024 * 1024;
 const BASE_ENVIRONMENT = [
@@ -52,11 +56,8 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
   const input = executionInput.parse(options.input);
   if (options.signal?.aborted) throw new Error("Environment command canceled");
   const { variables, secrets } = await options.store.readEffective(options.scope);
-  const env: NodeJS.ProcessEnv = {};
-  for (const name of BASE_ENVIRONMENT) {
-    if (process.env[name] !== undefined) env[name] = process.env[name];
-  }
-  for (const name of input.variables) {
+  const env = baseEnvironment();
+  const requested = input.variables.map((name) => {
     const variable = variables.find((entry) => entry.name === name);
     if (!variable)
       throw new Error(`Variable ${name} is unavailable. List available variables first.`);
@@ -65,10 +66,43 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
         "Use project_environment_request for " + name + ". Shell injection is disabled.",
       );
     env[name] = variable.value;
+    return variable;
+  });
+  if (input.approvalId || requested.some((v) => v.askFirst)) {
+    if (!options.approvals) throw new ApprovalError("Command requires approval");
+    const workspace = await workspaceScope(options.scope);
+    options.approvals.authorize(workspace.id, options.scope, input, requested);
   }
+  if (options.signal?.aborted) throw new Error("Canceled");
+  return run(options.scope.cwd, input, env, options.signal, secrets);
+}
+
+function baseEnvironment() {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of BASE_ENVIRONMENT) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
+  return env;
+}
+
+export async function capture(cwd: string, command: string, signal: AbortSignal) {
+  const result = await run(cwd, { command, timeoutMs: 30000 }, baseEnvironment(), signal, null);
+  if (result.stopped || result.exitCode !== 0) throw new Error("Generation failed");
+  return result.output;
+}
+
+// A null redaction list is internal capture mode. Never merge stderr into a proposed value.
+function run(
+  cwd: string,
+  input: { command: string; timeoutMs: number },
+  env: NodeJS.ProcessEnv,
+  abort: AbortSignal | undefined,
+  secrets: string[] | null,
+): Promise<ExecutionResult> {
+  if (abort?.aborted) throw new Error("Canceled");
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", input.command], {
-      cwd: options.scope.cwd,
+      cwd,
       env,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -80,6 +114,9 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
     function stop(reason: NonNullable<ExecutionResult["stopped"]>) {
       if (stopped) return;
       stopped = reason;
+      // Detached descendants can keep inherited pipe descriptors open after the shell exits.
+      child.stdout.destroy();
+      child.stderr.destroy();
       if (child.pid) {
         try {
           process.kill(-child.pid, "SIGKILL");
@@ -104,11 +141,11 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
       stop("canceled");
     }
     const timer = setTimeout(() => stop("timeout"), input.timeoutMs);
-    options.signal?.addEventListener("abort", cancel, { once: true });
-    if (options.signal?.aborted) cancel();
+    abort?.addEventListener("abort", cancel, { once: true });
+    if (abort?.aborted) cancel();
     function cleanup() {
       clearTimeout(timer);
-      options.signal?.removeEventListener("abort", cancel);
+      abort?.removeEventListener("abort", cancel);
     }
     child.stdout.on("data", (chunk: Buffer) => collect(stdout, chunk));
     child.stderr.on("data", (chunk: Buffer) => collect(stderr, chunk));
@@ -121,9 +158,11 @@ export async function execute(options: ExecutionOptions): Promise<ExecutionResul
       // A killed command may have printed only a prefix of a credential.
       const output = stopped
         ? "Command stopped; output withheld."
-        : [stdout, stderr]
-            .map((chunks) => redact(Buffer.concat(chunks).toString("utf8"), secrets))
-            .join("");
+        : secrets === null
+          ? Buffer.concat(stdout).toString("utf8")
+          : [stdout, stderr]
+              .map((chunks) => redact(Buffer.concat(chunks).toString("utf8"), secrets))
+              .join("");
       resolve({ output, exitCode, signal, stopped });
     });
   });

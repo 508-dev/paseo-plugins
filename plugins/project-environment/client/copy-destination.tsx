@@ -1,7 +1,9 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { HostNavigation, useDestinationHost } from "./host-directory";
+import { RemoteCopy } from "./remote-copy";
+import { type ReactNode, useContext, useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
-import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
@@ -29,6 +31,7 @@ export function CopyDestination({
   theme,
   children,
   compact = false,
+  protectedValue,
   onClose,
 }: {
   name: string;
@@ -37,6 +40,7 @@ export function CopyDestination({
   theme: PluginTheme;
   children?: ReactNode;
   compact?: boolean;
+  protectedValue: boolean;
   onClose?(): void;
 }) {
   const { t } = useTranslation(messages);
@@ -45,6 +49,9 @@ export function CopyDestination({
   const copy = useRpc(copyVariable);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(compact);
+  const navigation = useContext(HostNavigation);
+  const { selector, remote, select } = useDestinationHost(hostId);
+  const other = navigation && !protectedValue ? remote : undefined;
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Destination["target"]["kind"]>("project");
   const [destination, setDestination] = useState<Destination | null>(null);
@@ -52,7 +59,7 @@ export function CopyDestination({
   const destinations = useQuery({
     queryKey: ["project-environment-destinations", hostId],
     queryFn: () => list({}),
-    enabled: open,
+    enabled: open && !other,
     staleTime: 15_000,
   });
   const transfer = useMutation({
@@ -81,8 +88,9 @@ export function CopyDestination({
     setScope("project");
     setRequiresOverwrite(false);
     setDestination(null);
+    select(hostId);
     setOpen(true);
-  }, [reset]);
+  }, [reset, select, hostId]);
   const cancel = useCallback(() => {
     reset();
     setOpen(false);
@@ -130,8 +138,6 @@ export function CopyDestination({
       title: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
       detail: { color: theme.colors.foregroundMuted, fontSize: 13 },
       results: {
-        maxHeight: 320,
-        flexGrow: 0,
         backgroundColor: theme.colors.surface0,
         borderColor: theme.colors.border,
         borderWidth: 1,
@@ -198,7 +204,15 @@ export function CopyDestination({
           />
         </View>
       )}
-      {destination ? (
+      {navigation && !protectedValue && !destination && selector}
+      {other ? (
+        <RemoteCopy
+          key={JSON.stringify([other.serverId, source, name, other.status])}
+          host={other}
+          {...{ source, name, theme, hostId }}
+          close={cancel}
+        />
+      ) : destination ? (
         <>
           <View style={styles.selection}>
             <Text style={styles.title}>{destination.label}</Text>
@@ -269,12 +283,7 @@ export function CopyDestination({
             <Text style={styles.detail}>{t("noDestinations")}</Text>
           ) : null}
           {matches.length ? (
-            <ScrollView
-              key={scope}
-              style={styles.results}
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-            >
+            <View style={styles.results}>
               {matches.map((option, index) => (
                 <DestinationRow
                   key={
@@ -288,7 +297,7 @@ export function CopyDestination({
                   divider={index > 0}
                 />
               ))}
-            </ScrollView>
+            </View>
           ) : null}
         </>
       )}

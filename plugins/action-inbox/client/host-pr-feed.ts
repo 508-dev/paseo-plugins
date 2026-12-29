@@ -4,7 +4,7 @@ import {
   replacePullRequestPage,
   updatePagedPullRequests,
   type PullRequestPages,
-} from "./pull-request-pages";
+} from "../shared/pull-request-pages";
 
 type List = (
   hostId: string,

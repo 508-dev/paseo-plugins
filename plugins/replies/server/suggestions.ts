@@ -12,7 +12,8 @@ import {
 
 import type { GenerationOptions } from "../shared/preferences";
 
-const TIMEOUT_MS = 30_000;
+// Leave room for settings and the response inside Paseo's 30-second RPC deadline.
+const TIMEOUT_MS = 25_000;
 /** Answers per message, so a reconnecting app does not ask again. */
 const CACHE_SIZE = 100;
 const cache = new Map<string, string[]>();
@@ -67,15 +68,19 @@ export async function suggestReplies(
   if (!request) {
     if (pending.size >= 4) throw new Error("Reply generation is busy. Try again shortly.");
     request = new Promise<string>((resolve, reject) => {
-      execFile(
+      const child = execFile(
         findClaude(options.executable),
         args,
-        { cwd: tmpdir(), timeout: TIMEOUT_MS },
+        { cwd: tmpdir(), timeout: TIMEOUT_MS, killSignal: "SIGKILL" },
         (error, stdout, stderr) => {
-          if (error) reject(new Error(stderr.trim() || error.message));
+          if (error?.killed) {
+            reject(new Error("Claude timed out after 25 seconds. Try again."));
+          } else if (error) reject(new Error(stderr.trim() || error.message));
           else resolve(stdout);
         },
       );
+      // The full prompt is in argv. Claude otherwise waits for piped input.
+      child.stdin?.end();
     });
     pending.set(key, request);
   }

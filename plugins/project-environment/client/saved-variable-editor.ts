@@ -1,13 +1,14 @@
-import { variableInput } from "../shared/environment";
+import { variableInput, type EditAccess } from "../shared/environment";
 import type { z } from "zod";
 interface SavedVariableActions {
-  save(variable: z.infer<typeof variableInput>): Promise<void>;
+  save(variable: z.infer<typeof variableInput>, access?: EditAccess): Promise<void>;
   remove?(name: string): Promise<void>;
 }
 interface SavedVariableState {
   mode: "view" | "edit" | "confirm-remove" | "removed";
   status: "idle" | "loading" | "pending" | "success" | "error";
   canSave: boolean;
+  askFirst?: boolean;
   description: string;
   value: string;
   message:
@@ -47,16 +48,19 @@ export class SavedVariableEditor {
     for (const listener of this.listeners) listener();
   }
   private loadId = 0;
+  private initialAccess?: boolean;
   private initialValue = "";
   private initialDescription = "";
 
-  async beginEdit(description: string, read?: () => Promise<string>) {
+  async beginEdit(description: string, read?: () => Promise<string>, askFirst?: boolean) {
     if (this.state.status === "pending") return;
     const loadId = ++this.loadId;
     this.initialDescription = description;
+    this.initialAccess = askFirst;
     this.initialValue = "";
     this.publish({
       mode: "edit",
+      askFirst,
       status: read ? "loading" : "idle",
       description,
       value: "",
@@ -74,6 +78,12 @@ export class SavedVariableEditor {
     }
   }
   set(field: "description" | "value", text: string) {
+    this.change({ [field]: text });
+  }
+  setAccess = (askFirst: boolean) => {
+    if (this.initialAccess !== undefined) this.change({ askFirst });
+  };
+  private change(patch: Partial<Pick<SavedVariableState, "description" | "value" | "askFirst">>) {
     if (
       this.state.mode !== "edit" ||
       this.state.status === "pending" ||
@@ -81,11 +91,13 @@ export class SavedVariableEditor {
       this.state.message === "revealError"
     )
       return;
-    const draft = { ...this.state, [field]: text };
+    const draft = { ...this.state, ...patch };
     const changed =
-      draft.value !== this.initialValue || draft.description !== this.initialDescription;
+      draft.askFirst !== this.initialAccess ||
+      draft.value !== this.initialValue ||
+      draft.description !== this.initialDescription;
     this.publish({
-      [field]: text,
+      ...patch,
       canSave: changed && variableInput.safeParse({ ...draft, name: this.name }).success,
       status: "idle",
       message: "",
@@ -118,7 +130,18 @@ export class SavedVariableEditor {
     });
     this.publish({ status: "pending", message: "saving" });
     try {
-      await this.actions.save(parsed);
+      await this.actions.save(
+        parsed,
+        this.initialAccess === undefined
+          ? undefined
+          : {
+              previous: this.initialAccess,
+              askFirst: !!this.state.askFirst,
+              only:
+                parsed.value === this.initialValue &&
+                parsed.description === this.initialDescription,
+            },
+      );
       this.initialValue = "";
       this.initialDescription = "";
       this.publish({

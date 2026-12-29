@@ -31,6 +31,53 @@ export interface PermissionAction {
   variant?: "primary" | "secondary" | "danger";
 }
 
+/** A running agent can have a pending question without a permission attention reason. */
+export function canReceivePrFix(
+  agent: { id: string; hostId: string; status: string; attentionReason: string | null },
+  cards: readonly InboxCard[],
+): boolean {
+  return (
+    (agent.status === "idle" || agent.status === "running") &&
+    agent.attentionReason !== "permission" &&
+    !cards.some(
+      (card) =>
+        card.hostId === agent.hostId && card.agentId === agent.id && card.permission !== null,
+    )
+  );
+}
+
+/** A lost acknowledgement must never transfer the original message to another agent. */
+export function matchesFixRetry(
+  agent: { id: string; hostId: string; workspaceId: string; status: string },
+  hostId: string,
+  original: { agentId: string; target: { workspaceId: string } },
+) {
+  return (
+    agent.id === original.agentId &&
+    agent.hostId === hostId &&
+    agent.workspaceId === original.target.workspaceId &&
+    agent.status === "idle"
+  );
+}
+
+export function isMainFixCandidate(
+  agent: Parameters<typeof canReceivePrFix>[0] & {
+    workspaceId: string;
+    parentAgentId: string | null;
+    labels: Readonly<Record<string, string>>;
+  },
+  pr: { hostId: string; targets: readonly { workspaceId: string }[] },
+  cards: readonly InboxCard[],
+) {
+  return (
+    agent.hostId === pr.hostId &&
+    !agent.parentAgentId &&
+    !isDelegatedAgent(agent) &&
+    pr.targets.some((target) => target.workspaceId === agent.workspaceId) &&
+    canReceivePrFix(agent, cards)
+  );
+}
+
 export function cardsForAgent(
   agent: PaseoAgent,
   location: {
@@ -197,6 +244,30 @@ export function permissionSummary(permission: Permission): string | null {
   if (permission.description) return permission.description;
   if (typeof permission.input?.command === "string") return permission.input.command;
   return permission.title || null;
+}
+
+export function approvalPreviewDetail(permission: Permission) {
+  const detail = permission.detail;
+  const edit =
+    detail?.type === "edit" &&
+    typeof detail.unifiedDiff === "string" &&
+    detail.unifiedDiff.length > 0;
+  const shell = detail?.type === "shell";
+  // Use the complete provider payload when additional execution parameters would be hidden.
+  const supported =
+    detail &&
+    (edit || shell) &&
+    Object.keys(detail).every((key) =>
+      (edit ? ["type", "filePath", "unifiedDiff"] : ["type", "command", "cwd"]).includes(key),
+    ) &&
+    Object.entries(permission.input ?? {}).every(
+      ([key, value]) => key in detail && value === Reflect.get(detail, key),
+    ) &&
+    Object.keys(permission.metadata ?? {}).every((key) =>
+      ["itemId", "threadId", "turnId"].includes(key),
+    ) &&
+    !permission.suggestions?.length;
+  return supported ? detail : null;
 }
 
 export function permissionDetails(permission: Permission): string {

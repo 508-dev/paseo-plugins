@@ -1,3 +1,8 @@
+import { StorageSettings } from "./client/security";
+import { RequestSettings } from "./client/request-settings";
+import { ChatProposal, WorkspaceProposals } from "./client/proposals";
+import { ChatApproval, WorkspaceApprovals } from "./client/access";
+import { approvalItem, proposalItem, transformApproval } from "./client/approval-timeline";
 import { messages } from "./client/messages";
 import type {
   PluginClientContext,
@@ -18,11 +23,47 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({
+    id: "security",
+    title: messages.message("storageTitle"),
+    icon: "ShieldCheck",
+    Component: StorageSettings,
+  });
+  client.addSettingsScreen({
+    id: "requests",
+    title: messages.message("requestExpiry"),
+    icon: "Clock",
+    Component: RequestSettings,
+  });
+  // The pinned SDK predates chat footers. Older apps can approve commands in the Environment panel.
+  const withFooter = client as PluginClientContext & {
+    addChatFooterItem?(item: { id: string; Component: typeof WorkspaceProposals }): () => void;
+  };
+  withFooter.addChatFooterItem?.({ id: "environment-proposals", Component: WorkspaceProposals });
+  withFooter.addChatFooterItem?.({ id: "environment-approvals", Component: WorkspaceApprovals });
+  client.addTimelineRenderer({
+    kind: "environment-approval",
+    version: 1,
+    schema: approvalItem,
+    Component: ChatApproval,
+  });
+  client.addTimelineRenderer({
+    kind: "variable-proposal",
+    version: 1,
+    schema: proposalItem,
+    Component: ChatProposal,
+  });
+  client.addTimelineTransformer({
+    id: "environment-approval",
+    query: { itemType: "tool_call" },
+    // Read-only transcripts never mount a footer, even on footer-capable clients.
+    transform: transformApproval,
+  });
   const catalogueSearches = new Map<string, string>();
 
   function CatalogueScreen(props: PluginScreenProps) {
     const hostId = props.host.id;
-    const searchKey = JSON.stringify([hostId, props.params.project]);
+    const searchKey = JSON.stringify([hostId, props.params.project, props.params.scope]);
     const openEditor = useCallback(
       (workspaceId: string) => client.openPanel("environment", { workspaceId }),
       [],
@@ -33,6 +74,9 @@ export default function contribute(client: PluginClientContext) {
       },
       [searchKey],
     );
+    const review = props.params.reviewWorkspace;
+    if (review && /^wks_[a-f0-9]{16}$/.test(review))
+      return <EnvironmentPanel {...props} workspaceId={review} />;
     return (
       <VariableCatalogueScreen
         key={searchKey}
