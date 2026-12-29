@@ -1,3 +1,4 @@
+import { InheritedHost } from "./host-defaults";
 import { HostNavigation } from "./host-directory";
 import { ProposalQueue } from "./proposals";
 import { messages } from "./messages";
@@ -176,6 +177,26 @@ function ScopedEnvironment({
     setBulk(false);
     setAdding(true);
   }, [saveExisting]);
+  const override = useCallback(
+    (v: {
+      name: string;
+      description: string;
+      proxyUrl?: string;
+      proxyMethod?: AllowedRequest["method"];
+    }) => {
+      const next = new EnvironmentEditor({ save: saveExisting });
+      next.set("name", v.name);
+      next.set("description", v.description);
+      setEditor(next);
+      setApproval(true);
+      setUseProxy(!!v.proxyUrl);
+      setUrl(v.proxyUrl ?? "");
+      setMethod(v.proxyMethod ?? "GET");
+      setBulk(false);
+      setAdding(true);
+    },
+    [saveExisting],
+  );
   const dismissAdd = useCallback(
     (open: boolean) => {
       if (!open && !pending && !bulkPending) {
@@ -223,6 +244,14 @@ function ScopedEnvironment({
     () => savedVariables?.filter((v) => !v.proxyUrl).map((v) => v.name) ?? [],
     [savedVariables],
   );
+  const inherited = isProject
+    ? []
+    : (data?.hostVariables ?? []).filter(
+        (v) =>
+          !data?.variables.some((p) => p.name === v.name) &&
+          !data?.workspaceVariables.some((w) => w.name === v.name) &&
+          [v.name, v.description].some((text) => text.toLowerCase().includes(query)),
+      );
   const target = useMemo(() => {
     if (!isProject) return { kind: "workspace" as const, workspaceId };
     return data ? { kind: "project" as const, scopeId: data.scopeId } : null;
@@ -421,10 +450,10 @@ function ScopedEnvironment({
             <ActionButton label={t("retry")} onPress={retry} theme={theme} />
           </>
         ) : null}
-        {savedVariables?.length === 0 ? (
+        {savedVariables?.length === 0 && !inherited.length ? (
           <Text style={styles.detail}>{t("noVariables")}</Text>
         ) : null}
-        {savedVariables?.length && matches?.length === 0 ? (
+        {savedVariables?.length && matches?.length === 0 && !inherited.length ? (
           <Text style={styles.detail}>{t("noSearchResults")}</Text>
         ) : null}
         {target &&
@@ -444,6 +473,15 @@ function ScopedEnvironment({
               remove={removeExisting}
             />
           ))}
+        {inherited.map((variable) => (
+          <InheritedHost
+            key={variable.name}
+            {...{ variable, theme, workspaceId, override }}
+            hostId={host.id}
+            disabled={!!data?.disabledHost?.includes(variable.name)}
+            allowed={!!data?.allowedDefaults.includes(variable.name)}
+          />
+        ))}
       </View>
       <Text style={styles.detail}>{t("environmentPrivacy")}</Text>
     </>

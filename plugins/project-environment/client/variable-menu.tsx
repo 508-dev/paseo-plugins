@@ -5,20 +5,22 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { ActionButton } from "./action-button";
 import { messages } from "./messages";
 
-export type VariableAction = "copy" | "protect";
+export type VariableAction = "copy" | "protect" | "host";
 const edge = 8;
 const spacing = 4;
 const itemHeight = 44;
-const menuHeight = itemHeight * 2 + 2;
+const menuHeight = itemHeight * 3 + 2;
 const backdrop = { position: "absolute", inset: 0 } as const;
 
 export function VariableMenu({
   theme,
   protectedCredential,
+  hostDefault,
   onSelect,
 }: {
   theme: PluginTheme;
   protectedCredential: boolean;
+  hostDefault: boolean;
   onSelect(action: VariableAction): void;
 }) {
   const { t } = useTranslation(messages);
@@ -61,6 +63,7 @@ export function VariableMenu({
     [close, onSelect],
   );
   const copy = useCallback(() => select("copy"), [select]);
+  const host = useCallback(() => select("host"), [select]);
   const protect = useCallback(() => select("protect"), [select]);
   const styles = useMemo(
     () => ({
@@ -109,6 +112,9 @@ export function VariableMenu({
             >
               <Pressable style={styles.item} onPress={copy} accessibilityRole="menuitem">
                 <Text style={styles.label}>{t("copyTo")}</Text>
+              </Pressable>
+              <Pressable style={styles.item} onPress={host} accessibilityRole="menuitem">
+                <Text style={styles.label}>{t(hostDefault ? "hostDefaults" : "promoteHost")}</Text>
               </Pressable>
               <Pressable style={styles.item} onPress={protect} accessibilityRole="menuitem">
                 <Text style={styles.label}>

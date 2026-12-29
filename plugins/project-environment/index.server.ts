@@ -9,6 +9,9 @@ import { requestSettings, requestDeadline } from "./shared/expiry";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
+  hostChange,
+  promoteVariable,
+  variableMetadata,
   configureProxy,
   setAccess,
   revokeDefaultAccess,
@@ -33,7 +36,7 @@ import { parseBulkVariables } from "./shared/bulk-paste";
 import { EnvironmentBroker, toolInstructions } from "./server/broker";
 import { buildVariableCatalogue, readWorkspaceDirectory } from "./server/catalogue";
 import { placedScope, refreshPlacement } from "./server/placement";
-import { projectScope, workspaceScope } from "./server/store";
+import { hostScope, projectScope, workspaceScope } from "./server/store";
 
 export default function contribute(server: PluginServerContext) {
   // Older SDK typings predate the host-provided data directory and service client.
@@ -57,6 +60,7 @@ export default function contribute(server: PluginServerContext) {
   }
 
   async function resolveSource(paseo: PluginHandlerContext["paseo"], target: VariableTarget) {
+    if (target.kind === "host") return hostScope;
     return target.kind === "project"
       ? { id: target.scopeId }
       : workspaceScope(await resolveProject(paseo, target.workspaceId));
@@ -111,7 +115,7 @@ export default function contribute(server: PluginServerContext) {
     agentWorkspaces ??= paseo.workspaces;
     await start();
   });
-  server.handle(variableCatalogue, async (_input, { paseo }) => {
+  async function catalogue(paseo: PluginHandlerContext["paseo"], preview = false) {
     await start();
     const [projects, workspaces] = await Promise.all([
       paseo.projects.list(),
@@ -123,7 +127,65 @@ export default function contribute(server: PluginServerContext) {
       projects: projects.projects,
       workspaces,
       bindings: broker.scopes(),
+      preview,
     });
+  }
+  server.handle(variableCatalogue, async (_input, { paseo }) => ({
+    ...(await catalogue(paseo)),
+    hostVariables: (await broker.store.read(hostScope)).map((v) => variableMetadata.parse(v)),
+  }));
+  server.handle(hostChange, async (input, { paseo }) => {
+    await start();
+    switch (input.action) {
+      case "add":
+        if (input.variable.proxyUrl) await verifyProxy();
+        await broker.store.addHost(input.variable);
+        break;
+      case "remove":
+        await broker.store.remove(hostScope, input.name);
+        break;
+      case "access":
+        await broker.store.setAccess(hostScope, [
+          { name: input.name, previous: !input.askFirst, askFirst: input.askFirst },
+        ]);
+        break;
+      case "enable":
+        await broker.store.setHostEnabled(
+          await resolveProject(paseo, input.workspaceId),
+          input.name,
+          input.enabled,
+        );
+        break;
+    }
+    return {};
+  });
+  server.handle(promoteVariable, async ({ source, name, confirm }, { paseo }) => {
+    await start();
+    const from = await resolveSource(paseo, source);
+    return broker.store.promote(
+      from,
+      name,
+      async () => {
+        const { projects, unavailableDirectories } = await catalogue(paseo, true);
+        const affected: string[] = [];
+        const conflicts: string[] = [];
+        for (const project of projects) {
+          const shadow =
+            project.variables.some((v) => v.name === name) &&
+            !(source.kind === "project" && source.scopeId === project.scopeId);
+          (shadow ? conflicts : affected).push(project.name);
+          for (const workspace of project.workspaces) {
+            if (
+              workspace.variables.some((v) => v.name === name) &&
+              !(source.kind === "workspace" && source.workspaceId === workspace.id)
+            )
+              conflicts.push(project.name + " · " + workspace.name);
+          }
+        }
+        return { projects: affected, conflicts, unavailable: unavailableDirectories };
+      },
+      confirm,
+    );
   });
   server.handle(updateVariable, async ({ target, variable }, { paseo }) => {
     await start();
@@ -230,12 +292,16 @@ export default function contribute(server: PluginServerContext) {
     await start();
     const project = await resolveProject(paseo, workspaceId);
     const {
+      host,
+      disabledHost,
       defaults: variables,
       overrides: workspaceVariables,
       allowedDefaults,
     } = await broker.store.accessSnapshot(project);
     return {
       scopeId: project.id,
+      hostVariables: host.map((v) => variableMetadata.parse(v)),
+      disabledHost,
       allowedDefaults: Object.keys(allowedDefaults),
       variables: variables.map(
         ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({

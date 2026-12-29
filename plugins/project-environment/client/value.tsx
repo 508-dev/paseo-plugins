@@ -1,3 +1,4 @@
+import { HostAction } from "./host-defaults";
 import { messages } from "./messages";
 import {
   useCallback,
@@ -21,6 +22,7 @@ import { VariableValueController } from "./value-controller";
 interface ValueControlsProps {
   target: VariableTarget;
   hostId: string;
+  askFirst?: boolean;
   proxyUrl?: string;
   proxyMethod?: AllowedRequest["method"];
   requests?: AllowedRequest[];
@@ -34,6 +36,7 @@ interface ValueControlsProps {
 export function ValueControls({
   target,
   hostId,
+  askFirst,
   proxyUrl,
   proxyMethod,
   requests,
@@ -56,6 +59,7 @@ export function ValueControls({
     toast.show(t("nameCopied", { name }), { variant: "success" });
   }, [name, t, toast]);
   const [action, setAction] = useState<VariableAction | null>(null);
+  const promote = useCallback(() => setAction("host"), []);
   const closeAction = useCallback(() => setAction(null), []);
   const read = useRpc(readVariableValue);
   const [controller] = useState(
@@ -163,12 +167,20 @@ export function ValueControls({
         )}
         {compact && (
           <VariableMenu
+            hostDefault={target.kind === "host"}
             theme={theme}
             protectedCredential={Boolean(proxyUrl)}
             onSelect={setAction}
           />
         )}
       </View>
+      {action === "host" && (
+        <HostAction
+          {...{ theme, hostId, target, name, askFirst }}
+          protectedValue={!!proxyUrl}
+          close={closeAction}
+        />
+      )}
       {action === "copy" && (
         <CopyDestination
           protectedValue={!!proxyUrl}
@@ -211,6 +223,7 @@ export function ValueControls({
           hostId={hostId}
           theme={theme}
         >
+          <ActionButton theme={theme} onPress={promote} label={t("promoteHost")} />
           {children}
         </CopyDestination>
       )}

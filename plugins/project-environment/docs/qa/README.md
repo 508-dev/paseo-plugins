@@ -30,3 +30,11 @@ The React Native Web preview uses synthetic data and mocked Paseo controls, navi
 - [Current host search](host-search.png)
 - [Compact name copy](host-compact.png)
 - [Compact copy confirmation](host-copy.png)
+
+## Host defaults
+
+The synthetic React Native Web preview exercises adding a host default, disabling inheritance, starting an override, and previewing and confirming a promotion. The preview uses mocked Paseo controls and RPCs. Server tests exercise the actual store and MCP broker.
+
+- [Host catalogue](host-defaults.png)
+- [Inherited workspace controls](host-inherited.png)
+- [Move preview with conflicting scopes](host-promotion.png)

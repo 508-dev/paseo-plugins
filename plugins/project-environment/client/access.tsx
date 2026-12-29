@@ -440,7 +440,7 @@ export function AccessSettings({
               <View style={styles.group}>
                 <Text style={styles.title}>Always allowed · Inherited defaults</Text>
                 <Text style={styles.detail}>
-                  These project values are automatic in this workspace when there is no local
+                  These inherited values are automatic in this workspace when there is no local
                   override.
                 </Text>
                 {allowedDefaults.map((name) => (

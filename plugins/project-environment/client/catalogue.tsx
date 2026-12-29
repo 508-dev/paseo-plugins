@@ -1,3 +1,4 @@
+import { HostDefaults } from "./host-defaults";
 import { HostNavigation } from "./host-directory";
 import { messages } from "./messages";
 import { useCallback, useMemo, useState } from "react";
@@ -6,6 +7,7 @@ import { useHosts, useTranslation, type PluginScreenProps, useRpc } from "@getpa
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  catalogueMatcher,
   filterVariableCatalogue,
   variableCatalogue,
   updateVariable,
@@ -17,6 +19,7 @@ import { ActionButton } from "./action-button";
 import { ProxyStatus } from "./proxy-status";
 import { Field } from "./field";
 
+const hostTarget = { kind: "host" } as const;
 type OpenEditor = (workspaceId: string) => void;
 interface CatalogueScreenProps extends PluginScreenProps {
   openScreen(input: { screenId: string; params?: Record<string, string> }): void;
@@ -406,6 +409,14 @@ export function VariableCatalogueScreen({
     query,
     host.label,
   );
+  const hostRows = useMemo(() => {
+    const match = catalogueMatcher(query);
+    return projectId
+      ? []
+      : (catalogue.data?.hostVariables ?? []).filter((v) =>
+          match(host.label, t("hostDefaults"), v.name, v.description),
+        );
+  }, [projectId, catalogue.data, host.label, t, query]);
   const count = projects.reduce(
     (total, project) =>
       total +
@@ -414,7 +425,8 @@ export function VariableCatalogueScreen({
     0,
   );
   let emptyText = t("emptyCatalogue");
-  if (catalogue.data?.projects.length) emptyText = t("noSearchResults");
+  if (catalogue.data?.projects.length || catalogue.data?.hostVariables?.length)
+    emptyText = t("noSearchResults");
   return (
     <HostNavigation.Provider value={navigation}>
       <ScrollView
@@ -464,12 +476,17 @@ export function VariableCatalogueScreen({
             {t("catalogueError")}
           </Text>
         ) : null}
-        {catalogue.isSuccess && !projects.length ? (
+        {catalogue.isSuccess && !projects.length && !hostRows.length ? (
           <Text style={styles.detail}>{emptyText}</Text>
         ) : null}
         {catalogue.data && catalogue.data.unavailableDirectories > 0 ? (
           <Text style={styles.detail}>{t("unavailableDirectories")}</Text>
         ) : null}
+        {!projectId && catalogue.isSuccess && (
+          <HostDefaults count={hostRows.length} theme={theme} hostId={host.id}>
+            <VariableRows variables={hostRows} theme={theme} hostId={host.id} target={hostTarget} />
+          </HostDefaults>
+        )}
         {projects.map((project) => (
           <ProjectResults
             key={project.scopeId}
