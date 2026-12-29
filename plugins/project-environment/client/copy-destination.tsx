@@ -31,7 +31,7 @@ export function CopyDestination({
   theme,
   children,
   compact = false,
-  protectedValue,
+  localOnly,
   onClose,
 }: {
   name: string;
@@ -40,7 +40,7 @@ export function CopyDestination({
   theme: PluginTheme;
   children?: ReactNode;
   compact?: boolean;
-  protectedValue: boolean;
+  localOnly: boolean;
   onClose?(): void;
 }) {
   const { t } = useTranslation(messages);
@@ -51,7 +51,7 @@ export function CopyDestination({
   const [open, setOpen] = useState(compact);
   const navigation = useContext(HostNavigation);
   const { selector, remote, select } = useDestinationHost(hostId);
-  const other = navigation && !protectedValue ? remote : undefined;
+  const other = navigation && !localOnly ? remote : undefined;
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Destination["target"]["kind"]>("project");
   const [destination, setDestination] = useState<Destination | null>(null);
@@ -204,7 +204,7 @@ export function CopyDestination({
           />
         </View>
       )}
-      {navigation && !protectedValue && !destination && selector}
+      {navigation && !localOnly && !destination && selector}
       {other ? (
         <RemoteCopy
           key={JSON.stringify([other.serverId, source, name, other.status])}

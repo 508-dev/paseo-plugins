@@ -1,8 +1,26 @@
-# Project environment
+# Project Environment & Secrets
 
 Save environment variables in Paseo and let your agents use them in commands and API requests. Add an API key once, describe what it is for, and ask an agent to use it without editing `.env` files or pasting the key into chat.
 
 The plugin adds a searchable **Environment variables** view, a **Project environment** workspace panel, and agent tools. Agents can discover the names and descriptions of available variables, then run commands with the variables they need. Each command reads the latest saved values, so you can change a key without reopening the agent.
+
+On supported clients, open **Secrets** above an agent’s composer. Choose an environment variable or a named protected operation to insert a reference into the draft. Review the draft before sending. This doesn’t approve a command or put the value into chat.
+
+## 1Password
+
+Open **Settings → Connections → 1Password** on each host and select **Add connection**. On a Mac, enable **Settings → Developer → Integrate with 1Password SDKs** in 1Password. Choose **Desktop app** and enter the account name from the top of the 1Password sidebar, or use **Find accounts on this host** if the 1Password CLI is installed. If discovery finds one account, it’s selected automatically. Choose **Rename** to change the suggested label for this host. Select **Connect** to authorize access. Use the UUID if two accounts have the same name. **Test connection** lists accessible vaults. Disconnecting removes the saved token and leaves links unavailable until you reconnect.
+
+- **Desktop app** uses the [1Password SDK](https://www.1password.dev/sdks). Approve access on the computer running Paseo. Authorization can expire.
+- **Service account** requires encrypted Project Environment storage. Use a dedicated token scoped to the required vaults. The account ID is an owner-supplied label for this method. The token determines actual vault access.
+- **CLI** uses [1Password CLI 2](https://www.1password.dev/cli/get-started) with an explicit account and no CLI cache. Install and authorize `op` in `/usr/bin` or `/usr/local/bin` on Linux, or `/opt/homebrew/bin` or `/usr/local/bin` on macOS.
+
+Choose **Add variable → 1Password**. Search for a vault, item and field, or enter a literal reference under **Advanced**, such as `op://Engineering/Deployment/password`. Confirm the alias, scope and access policy. New links default to **Ask first**. The workspace panel lets you choose workspace, project when available, or host. Use **Copy** to share a link within one host. Configure other hosts separately. **Linked secrets → Check link** refreshes display names. Browsing fields and checking a link can retrieve an item on the server. Only metadata goes to the picker.
+
+Rotations and renames keep existing grants when the IDs stay the same. Changing the alias leaves the vault item untouched. Use **Edit → Repair link** for a deleted or moved field, or to verify a legacy name-based reference. Review the replacement and confirm. A changed identity resets access to Ask first and invalidates old approvals. Broken links block inherited values of the same name. Deleting a link never deletes a vault item.
+
+**Writes are disabled in this build** pending dedicated test-vault verification. The isolated write flow requires creation permission for migration and update permission for existing fields. Review the target and other consumers before confirming. An agent can propose a rotation with `project_environment_propose_variable`, `vaultUpdate: true` and one generated value. Only the owner can authorize a write. A timeout can leave a remote change in place. Check 1Password before attempting a new review. Old backups can still contain migrated values.
+
+Listing environment variables and requesting approval do not read the vault. Authorized commands and approved IronProxy requests fetch the current field on each use. The plugin persists the link and access settings without the resolved value. Encryption protects local files. Processes running as the daemon user may still have independent access to 1Password.
 
 ## Approval notifications
 

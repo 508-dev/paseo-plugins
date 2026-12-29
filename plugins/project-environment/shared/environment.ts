@@ -46,7 +46,7 @@ export const requestList = z
 export function suggestApproval(name: string) {
   return /TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|DATABASE_URL/i.test(name);
 }
-export const variableMetadata = z.object({
+const localMetadata = z.object({
   name: variableName,
   description: z.string().max(500),
   askFirst: z.boolean().optional(),
@@ -54,7 +54,8 @@ export const variableMetadata = z.object({
   proxyMethod: requestMethod.optional(),
   requests: requestList.optional(),
 });
-export const variableInput = variableMetadata.extend({
+export const variableMetadata = localMetadata.extend({ linked: z.literal(true).optional() });
+export const variableInput = localMetadata.extend({
   value: z
     .string()
     .min(1)

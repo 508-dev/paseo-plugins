@@ -24,6 +24,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
   useRpc: (rpc: unknown) => (rpc === read ? read : decide),
 }));
+vi.mock("../shared/vault", () => ({ vaultChange: decide }));
 vi.mock("../shared/proposals", () => ({ pendingVariables: read }));
 vi.mock("../shared/environment", () => ({ commandApprovals: read, decideApproval: decide }));
 vi.mock("../client/action-button", () => ({ ActionButton: () => null }));

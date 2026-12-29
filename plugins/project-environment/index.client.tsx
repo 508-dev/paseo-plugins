@@ -1,3 +1,4 @@
+import { registerSecrets } from "./client/secret-picker";
 import { StorageSettings } from "./client/security";
 import { RequestSettings } from "./client/request-settings";
 import { ChatProposal, WorkspaceProposals } from "./client/proposals";
@@ -23,6 +24,7 @@ function CatalogueSidebarItem({ currentScreen, openScreen }: PluginSidebarItemPr
 }
 
 export default function contribute(client: PluginClientContext) {
+  registerSecrets(client);
   client.addSettingsScreen({
     id: "security",
     title: messages.message("storageTitle"),

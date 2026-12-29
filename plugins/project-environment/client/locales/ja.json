@@ -200,5 +200,19 @@
   "delivery_failed": "送信できません。接続とプラグイン通知設定を確認してください。",
   "delivery_unsupported": "このホストはプラグイン通知に対応していません。",
   "manualUnlockHint": "自動解除は未設定です。再起動後は変数を使う前に手動で解除してください。",
-  "copyRecovery": "復旧キーをコピー"
+  "copyRecovery": "復旧キーをコピー",
+  "vaultLink": "1Password の項目をリンク",
+  "vaultName": "保存先の保管庫",
+  "vaultReference": "シークレット参照",
+  "vaultManaged": "値は 1Password で編集します。リンクを削除しても項目は残ります。",
+  "vaultConfirm": "ホストの使用中のアカウントで {{vault}} に {{name}} を作成しますか？保管庫の利用者は値を読めます。確認後にローカル値をリンクに置き換えます。バックアップは残ります。",
+  "vaultMoveHint": "範囲とアクセス規則を維持して新しいパスワードを作成します。",
+  "vaultHint": "値ではなく op:// 参照を入力します。検証後、使用前の確認を有効にします。",
+  "vaultMove": "1Password に移動",
+  "vaultReview": "移動を確認",
+  "vaultSaved": "{{name}} を 1Password にリンクしました。",
+  "vault_failed": "参照、ログイン、権限を確認してください。",
+  "vault_missing": "ホストに 1Password CLI をインストールしてください。",
+  "vault_conflict": "変数が変更されたか既に存在します。更新してください。",
+  "vault_uncertain": "作成済みの可能性があります。再試行前に保管庫を確認してください。"
 }

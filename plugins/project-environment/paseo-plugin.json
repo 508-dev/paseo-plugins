@@ -1,11 +1,14 @@
 {
   "id": "project-environment",
-  "name": "Project environment",
-  "description": "Save project variables and use them in agent commands without reopening sessions.",
+  "name": "Project Environment & Secrets",
+  "description": "Manage environment variables, API keys and 1Password secrets across projects and workspaces. Review agent access in chat.",
   "requirements": {
     "paseo": ">=0.13.0"
   },
-  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]],
+  "build": [
+    ["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+    ["node", "tools/prepare-sdk.mjs"]
+  ],
   "media": [
     "docs/qa/project-defaults-desktop.png",
     "docs/qa/workspace-override-compact.png",
@@ -13,8 +16,8 @@
   ],
   "translations": {
     "zh-CN": {
-      "name": "项目环境",
-      "description": "保存项目变量，无需重启会话即可在代理命令中使用。"
+      "name": "项目环境与密钥",
+      "description": "管理项目和工作区的环境变量、API 密钥和 1Password 机密，并在对话中审批代理访问。"
     }
   }
 }

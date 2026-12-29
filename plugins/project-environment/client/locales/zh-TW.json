@@ -200,5 +200,19 @@
   "delivery_failed": "傳送失敗，請檢查連線和外掛通知設定。",
   "delivery_unsupported": "此主機不支援外掛通知。",
   "manualUnlockHint": "未設定自動解鎖。每次重新啟動後必須先手動解鎖才能使用變數。",
-  "copyRecovery": "複製復原金鑰"
+  "copyRecovery": "複製復原金鑰",
+  "vaultLink": "連結 1Password 欄位",
+  "vaultName": "目標保險庫",
+  "vaultReference": "密鑰參照",
+  "vaultManaged": "請在 1Password 編輯值。解除連結不會刪除保險庫項目。",
+  "vaultConfirm": "在主機目前帳戶的 {{vault}} 中建立 {{name}}？有權限的人可讀取。驗證後將以連結取代本機值，原備份保留。",
+  "vaultMoveHint": "建立密碼項目，保留範圍及權限。",
+  "vaultHint": "輸入 op:// 參照，切勿輸入值。驗證後將啟用先詢問。",
+  "vaultMove": "移至 1Password",
+  "vaultReview": "檢查移轉",
+  "vaultSaved": "已連結 {{name}} 至 1Password。",
+  "vault_failed": "請檢查參照、登入及權限。",
+  "vault_missing": "請在主機安裝 1Password CLI。",
+  "vault_conflict": "變數已變更或已存在，請重新整理。",
+  "vault_uncertain": "可能已建立項目。重試前請檢查保險庫並重新整理。"
 }

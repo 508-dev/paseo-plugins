@@ -5,7 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { ActionButton } from "./action-button";
 import { messages } from "./messages";
 
-export type VariableAction = "copy" | "protect" | "host" | "delete";
+export type VariableAction = "vault" | "copy" | "protect" | "host" | "delete";
 const edge = 8;
 const spacing = 4;
 const itemHeight = 44;
@@ -16,11 +16,13 @@ export function VariableMenu({
   theme,
   protectedCredential,
   hostDefault,
+  linked,
   onSelect,
 }: {
   theme: PluginTheme;
   protectedCredential: boolean;
   hostDefault: boolean;
+  linked?: boolean;
   onSelect(action: VariableAction): void;
 }) {
   const { t } = useTranslation(messages);
@@ -32,7 +34,7 @@ export function VariableMenu({
   );
   const close = useCallback(() => setPosition(null), []);
   const showHostAction = !hostDefault || !protectedCredential;
-  const menuHeight = itemHeight * (showHostAction ? 4 : 3) + 2;
+  const menuHeight = itemHeight * ((showHostAction ? 4 : 3) + (linked ? 0 : 1)) + 2;
   const open = useCallback(() => {
     anchor.current?.measureInWindow((x, y, w, h) => {
       const menuWidth = Math.min(240, width - edge * 2);
@@ -67,6 +69,7 @@ export function VariableMenu({
   const remove = useCallback(() => select("delete"), [select]);
   const copy = useCallback(() => select("copy"), [select]);
   const host = useCallback(() => select("host"), [select]);
+  const vault = useCallback(() => select("vault"), [select]);
   const protect = useCallback(() => select("protect"), [select]);
   const styles = useMemo(
     () => ({
@@ -127,6 +130,11 @@ export function VariableMenu({
                   {protectedCredential ? "Protected settings" : "Protect"}
                 </Text>
               </Pressable>
+              {!linked && (
+                <Pressable style={styles.item} onPress={vault} accessibilityRole="menuitem">
+                  <Text style={styles.label}>{t("vaultMove")}</Text>
+                </Pressable>
+              )}
               <Pressable style={styles.item} onPress={remove} accessibilityRole="menuitem">
                 <Text style={styles.danger}>{t("deleteVariable")}</Text>
               </Pressable>

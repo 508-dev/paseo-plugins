@@ -128,14 +128,17 @@ export async function buildVariableCatalogue({
           const variables = await store.read(local);
           localVariables.set(
             directory,
-            variables.map(({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
-              askFirst,
-              name,
-              description,
-              proxyUrl,
-              proxyMethod,
-              requests,
-            })),
+            variables.map(
+              ({ name, description, proxyUrl, proxyMethod, requests, askFirst, linked }) => ({
+                linked,
+                askFirst,
+                name,
+                description,
+                proxyUrl,
+                proxyMethod,
+                requests,
+              }),
+            ),
           );
         }
       }),

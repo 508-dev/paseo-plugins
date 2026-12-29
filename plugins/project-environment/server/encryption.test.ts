@@ -1,3 +1,4 @@
+import { Connections } from "./connections";
 import contribute from "../index.server";
 import { storageChange, storageStatus } from "../shared/security";
 import { requestNotices } from "./notifications";
@@ -408,3 +409,37 @@ test("settings RPC requires review, rejects invalid recovery and keeps agent hoo
     !!(await next.create({ request }, { paseo: {} })).config.mcpServers.project_environment,
   ).toBe(true);
 }, 20000);
+
+const fake = async () => ({
+  vaults: async () => [{ id: "demo", name: "Demo" }],
+  items: async () => [],
+  get: async () => {
+    throw new Error();
+  },
+});
+test("connection metadata migrates with the store, tokens are encrypted and withheld across restart", async () => {
+  const { dir, docs, open, value } = await sample();
+  const file = path.join(dir, "connections.json");
+  const manager = new Connections(file, docs, fake);
+  const desktop = {
+    action: "connect",
+    name: "Desktop",
+    mode: "desktop",
+    account: "demo",
+    permission: "read",
+  } as const;
+  const service = { ...desktop, name: "Service", mode: "service" as const, token: value };
+  await manager.command(desktop);
+  await expect(manager.command(service)).rejects.toThrow();
+  expect(await docs.confirm(await docs.prepare("systemd"))).toBe(true);
+  const response = await manager.command(service);
+  expect(JSON.stringify(response)).not.toContain(value);
+  const raw = await readFile(file, "utf8");
+  expect(raw).not.toContain(value);
+  expect(raw).not.toContain("Desktop");
+  const reopened = await open();
+  const next = new Connections(file, reopened, fake);
+  expect((await next.command({ action: "list" })).connections).toHaveLength(2);
+  await next.command({ action: "disconnect", id: response.connections[1].id });
+  expect(JSON.stringify(await reopened.read(file))).not.toContain(value);
+});

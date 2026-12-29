@@ -19,6 +19,9 @@ export interface KeyProvider {
 // Vault adapters resolve a reference only after authorization. Never persist the result.
 export interface SecretProvider {
   readonly id: string;
+  available(): Promise<boolean>;
+  destination(name: string, signal: AbortSignal): Promise<{ id: string; name: string }>;
+  create(vault: string, name: string, value: string, signal: AbortSignal): Promise<string>;
   resolve(reference: string, signal: AbortSignal): Promise<string>;
 }
 // Restrict the optional per-user executable to a fixed private directory.

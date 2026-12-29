@@ -16,6 +16,7 @@ import { execute, executionInput, ProxyOnlyError } from "./execute";
 import { EncryptedDocuments } from "./encryption";
 import { EnvironmentStore, hostScope, type ProjectScope } from "./store";
 
+import { VaultError } from "./vault";
 import { proxyRequest, ProxySetupError } from "./ironproxy";
 import { allowedRequest, type AllowedRequest, variableName } from "../shared/environment";
 
@@ -296,7 +297,9 @@ export class EnvironmentBroker {
                 {
                   type: "text",
                   text:
-                    error instanceof ApprovalError || error instanceof ProxyOnlyError
+                    error instanceof VaultError ||
+                    error instanceof ApprovalError ||
+                    error instanceof ProxyOnlyError
                       ? error.message
                       : "Environment command failed. Check the selected variable names and workspace availability.",
                 },
@@ -343,11 +346,14 @@ export class EnvironmentBroker {
                 content: [{ type: "text", text: "Request is outside the approved operation." }],
               };
             if (body !== undefined) JSON.parse(body);
+            const signal = AbortSignal.any([extra.signal, this.lifetime.signal]);
+            const value = await this.store.resolve(credential, signal);
+            await this.store.recheckLinks(placement, [credential]);
             const result = await proxyRequest(
               selected.url,
-              credential.value,
-              secrets,
-              AbortSignal.any([extra.signal, this.lifetime.signal]),
+              value,
+              [...secrets, value],
+              signal,
               selected.method,
               body,
             );
@@ -362,7 +368,7 @@ export class EnvironmentBroker {
                 {
                   type: "text",
                   text:
-                    error instanceof ProxySetupError
+                    error instanceof VaultError || error instanceof ProxySetupError
                       ? error.message
                       : "IronProxy request failed. Check the approved endpoint and proxy availability.",
                 },

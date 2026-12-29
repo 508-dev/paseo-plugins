@@ -1,3 +1,6 @@
+import { vaultChange } from "../shared/vault";
+import { Impact } from "./vault";
+import type { z } from "zod";
 import { useState, useMemo, useCallback } from "react";
 import { View, Text, Pressable } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -123,7 +126,7 @@ type ProposalQueueProps = Context & { proposalId?: string; footer?: boolean };
 export function ProposalQueue(props: ProposalQueueProps) {
   return <ScopedProposalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
 }
-function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps) {
+function ScopedProposalQueue({ proposalId, ...ctx }: ProposalQueueProps) {
   const { workspaceId, hostId, theme } = ctx;
   const styles = useStyles(theme);
   const list = useRpc(pendingVariables);
@@ -153,7 +156,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
           ? "Checking proposal…"
           : receipt || "Variable proposal closed or expired"}
       </Text>
-    ) : footer && receipt ? (
+    ) : receipt ? (
       <Text style={styles.detail}>{receipt}</Text>
     ) : null;
   return (
@@ -162,7 +165,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
       {entries?.map((p) => (
         <Review key={p.id} {...ctx} proposal={p} onResult={setReceipt} />
       ))}
-      {footer && !!receipt && !entries?.length && <Text style={styles.detail}>{receipt}</Text>}
+      {!!receipt && <Text style={styles.detail}>{receipt}</Text>}
       {!!expired?.length && <ExpiredRequests entries={expired} theme={theme} />}
     </View>
   );
@@ -176,6 +179,8 @@ function Review({
   onResult,
 }: Context & { proposal: Proposal; onResult(message: string): void }) {
   const { id, rows, command } = proposal;
+  const rotate = useRpc(vaultChange);
+  const [review, show] = useState<z.infer<typeof vaultChange.output>>();
   const projectless = useWorkspace(workspaceId, (w) => w.projectId === null);
   const decide = useRpc(decideVariables);
   const generate = useRpc(generateProposal);
@@ -324,6 +329,56 @@ function Review({
     () => (confirm ? setConfirm(false) : void act("reject")),
     [act, confirm],
   );
+  const approve = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    const args = {
+      target: { kind: "workspace" as const, workspaceId },
+      name: rows[0].name,
+      proposalId: id,
+    };
+    try {
+      const result = await rotate(
+        review?.revision
+          ? { ...args, action: "update", revision: review.revision }
+          : { ...args, action: "reviewUpdate" },
+      );
+      if (result.status === "review") show(result);
+      else if (result.status === "saved") onResult("1Password field updated");
+      else if (result.status === "uncertain")
+        onResult("Write unconfirmed. Check 1Password before retrying.");
+      else setError("Review expired or access changed. Request a new proposal.");
+    } catch {
+      setError("Check 1Password before requesting another update.");
+      show(undefined);
+    } finally {
+      setBusy(false);
+      void cache.invalidateQueries({ queryKey: ["environment-proposals", hostId, workspaceId] });
+    }
+  }, [workspaceId, rows, id, rotate, review, onResult, hostId, cache]);
+  if (proposal.vaultUpdate && !command)
+    return (
+      <View style={styles.card}>
+        <Text style={styles.heading}>Update 1Password · {rows[0].name}</Text>
+        <Text style={detail}>
+          {proposal.cwd} · {proposal.vaultUpdate} · Expires{" "}
+          {new Date(proposal.expiresAt).toLocaleTimeString()}
+        </Text>
+        <Text style={detail}>{rows[0].description}</Text>
+        {review && <Impact theme={theme} review={review} />}
+        {!!error && <Text style={styles.danger}>{error}</Text>}
+        <View style={line}>
+          <ActionButton theme={theme} label="Reject" onPress={dismiss} disabled={busy} />
+          <ActionButton
+            theme={theme}
+            label={review ? "Approve update" : "Review field"}
+            onPress={approve}
+            disabled={busy || !!error}
+            variant="primary"
+          />
+        </View>
+      </View>
+    );
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>

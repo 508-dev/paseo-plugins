@@ -5,6 +5,14 @@ import {
   decideVariables,
 } from "./shared/proposals";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { discoverDesktopAccounts } from "./server/connections";
+import {
+  discoverAccounts,
+  connections,
+  describeLink,
+  linkedSecrets,
+  vaultChange,
+} from "./shared/vault";
 import { notificationCheck } from "./shared/notifications";
 import { requestNotices, type NotificationSender } from "./server/notifications";
 import { storageChange, storageStatus } from "./shared/security";
@@ -274,6 +282,57 @@ export default function contribute(server: PluginServerContext) {
       overwrite,
     );
   });
+  handle(discoverAccounts, async () => {
+    await start();
+    try {
+      return { accounts: await discoverDesktopAccounts() };
+    } catch {
+      throw new Error("Account discovery unavailable");
+    }
+  });
+  handle(connections, async (input) => {
+    await start();
+    try {
+      return await broker.store.connectionCommand(input);
+    } catch {
+      throw new Error("1Password connection failed. Check account and permissions.");
+    }
+  });
+  handle(describeLink, async ({ connection, reference }) => {
+    await start();
+    try {
+      const current = await broker.store.connections.field(connection, reference);
+      const vault = (await current.api.vaults()).find((v) => v.id === current.item.vaultId);
+      if (!vault || current.path !== reference) throw new Error();
+      return {
+        label: [vault.name, current.item.title, current.field.title || current.field.id].join(
+          " / ",
+        ),
+      };
+    } catch {
+      throw new Error("Check permissions or repair this link.");
+    }
+  });
+  handle(linkedSecrets, async () => {
+    await start();
+    return { links: await broker.store.bindings() };
+  });
+  handle(vaultChange, async (input, { paseo }) => {
+    await start();
+    try {
+      if ((input.action === "reviewUpdate" || input.action === "update") && input.proposalId) {
+        if (input.target.kind !== "workspace") return { status: "failed" as const };
+        return await broker.variableProposals.rotate(
+          await resolveProject(paseo, input.target.workspaceId),
+          input,
+        );
+      }
+      if (input.action === "link" && input.proxyUrl) await verifyProxy();
+      return await broker.store.changeVault(await resolveSource(paseo, input.target), input);
+    } catch {
+      return { status: "failed" as const };
+    }
+  });
   handle(deleteVariable, async ({ target, name }, { paseo }) => {
     await start();
     await broker.store.remove(await resolveSource(paseo, target), name);
@@ -396,7 +455,8 @@ export default function contribute(server: PluginServerContext) {
       disabledHost,
       allowedDefaults: Object.keys(allowedDefaults),
       variables: variables.map(
-        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst, linked }) => ({
+          linked,
           askFirst,
           name,
           description,
@@ -406,7 +466,8 @@ export default function contribute(server: PluginServerContext) {
         }),
       ),
       workspaceVariables: workspaceVariables.map(
-        ({ name, description, proxyUrl, proxyMethod, requests, askFirst }) => ({
+        ({ name, description, proxyUrl, proxyMethod, requests, askFirst, linked }) => ({
+          linked,
           askFirst,
           name,
           description,
