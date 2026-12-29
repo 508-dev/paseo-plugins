@@ -29,7 +29,7 @@ vi.mock("../shared/environment", () => ({ commandApprovals: read, decideApproval
 vi.mock("../client/action-button", () => ({ ActionButton: () => null }));
 
 const theme = { colors: {} } as PluginTheme;
-const warning = "Project Environment can’t show pending command requests";
+const warning = "Project Environment can’t check if anything needs your permission";
 const request = {
   id: "abcd1234",
   command: "npm run build",
@@ -202,7 +202,7 @@ function proposals(hostId = "host", timeline = false) {
     </QueryClientProvider>
   );
 }
-const proposalWarning = "Project Environment can’t show proposed variable changes";
+const proposalWarning = "Project Environment can’t show suggested changes to your settings";
 test.each([true, false])(
   "a brief proposal failure recovers silently (timeline=%s)",
   async (timeline) => {
@@ -264,4 +264,17 @@ test("decision error survives a failed refresh and its retry", async () => {
   await advance(250);
   expect(text()).toContain("Could not confirm this decision");
   expect(decide).toHaveBeenCalledTimes(1);
+});
+
+test("an unrelated cached proposal cannot hide the timeline warning", async () => {
+  read.mockResolvedValueOnce({ entries: [{ id: "another" }] });
+  await act(async () => {
+    root = create(proposals("host", true));
+  });
+  expect(text()).toContain("closed or expired");
+  await act(async () => {
+    void client.refetchQueries();
+  });
+  await advance(1000);
+  expect(text()).toContain(proposalWarning);
 });

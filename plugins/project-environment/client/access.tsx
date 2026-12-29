@@ -139,7 +139,8 @@ function ScopedApprovalQueue({ theme, workspaceId, hostId, approvalId, footer }:
   }, [refetch, cache, hostId, workspaceId]);
   const warning = showWarning && (
     <Text style={styles.error}>
-      Project Environment can’t show pending command requests. It will check again automatically.
+      Project Environment can’t check if anything needs your permission. It’ll check again
+      automatically.
     </Text>
   );
   const entries = query.data?.entries.filter((entry) =>

@@ -136,14 +136,15 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
         : 4000,
   });
   const [receipt, setReceipt] = useState("");
-  if (showWarning && !query.data?.entries.length)
-    return (
-      <Text style={styles.danger}>
-        Project Environment can’t show proposed variable changes. It will check again automatically.
-      </Text>
-    );
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
   const expired = query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
+  if (showWarning && !entries?.length && !expired?.length)
+    return (
+      <Text style={styles.danger}>
+        Project Environment can’t show suggested changes to your settings. It’ll check again
+        automatically.
+      </Text>
+    );
   if (!entries?.length && !expired?.length)
     return proposalId ? (
       <Text style={styles.detail}>
@@ -156,7 +157,7 @@ function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps)
     ) : null;
   return (
     <View style={group}>
-      {showWarning && (
+      {showWarning && !!entries?.length && (
         <Text style={styles.danger}>
           Project Environment couldn’t refresh these changes. Your edits are here while it checks
           again.
