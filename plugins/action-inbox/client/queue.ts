@@ -1,3 +1,4 @@
+import { priorityTier } from "../shared/briefing-model";
 import type { InboxCard } from "../shared/inbox-model";
 import {
   actionRows,
@@ -174,12 +175,29 @@ export function buildQueue(
   for (const project of projects.values()) {
     const parents = new Set(project.workers.map((w) => w.parent).filter(Boolean));
     project.managers = project.workers.filter((w) => parents.has(w.agentId));
-    if (match(project)) results.running.push({ key: project.key, project });
+    if (match(project) && project.counts.running)
+      results.running.push({
+        key: project.key,
+        project: { ...project, workers: project.workers.filter((w) => w.running) },
+      });
   }
   results.running.sort(
     (a, b) =>
       ("project" in b ? b.project.counts.running : 0) -
       ("project" in a ? a.project.counts.running : 0),
   );
-  return { results, projects: [...projects.values()], filteredPrs };
+  const directory = [...projects.values()]
+    .filter(match)
+    .map((project) => ({ key: project.key, project }));
+  return { results, projects: [...projects.values()], directory, filteredPrs };
+}
+
+export function highlights(rows: QueueRow[], stale: (row: QueueRow) => unknown) {
+  return rows
+    .filter(
+      (row): row is ActionRow =>
+        ("agent" in row || "pr" in row) && !stale(row) && priorityTier(row) < 3,
+    )
+    .sort((a, b) => priorityTier(a) - priorityTier(b))
+    .slice(0, 3);
 }

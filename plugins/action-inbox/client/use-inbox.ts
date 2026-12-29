@@ -149,7 +149,9 @@ function useSteps(hosts: readonly PluginHostSummary[]) {
     steps: latest?.steps ?? [],
     stepsStale: !online || !!latest?.stale,
     stepsAt: latest?.at,
-    stepsFailed: online && !!latest?.failed,
+    stepsLoading:
+      preferences.status === "loading" || (online && !!feed && !latest?.at && !latest?.failed),
+    stepsFailed: (!!source && !host) || (online && !!latest?.failed),
     reloadSteps: () => {
       if (online) void feed?.refresh();
     },

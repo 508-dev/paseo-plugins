@@ -175,5 +175,10 @@
   "closeContext": "履歴を閉じる",
   "noContext": "最近のメッセージはありません",
   "stale": "前回の状態 · 読み取り専用",
-  "clearQueue": "対応待ちの判断や手動作業はありません"
+  "clearQueue": "対応待ちの判断や手動作業はありません",
+  "caughtUp": "確認が必要な項目はありません",
+  "partialQueue": "取得済みの範囲に依頼はありません",
+  "worthLook": "確認候補",
+  "prOffline": "{{host}} の PR 状況を取得できません",
+  "retryHost": "再試行"
 }

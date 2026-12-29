@@ -175,5 +175,10 @@
   "closeContext": "关闭上下文",
   "noContext": "暂无最近消息",
   "stale": "上次状态 · 只读",
-  "clearQueue": "暂无待决策或手动操作的事项"
+  "clearQueue": "暂无待决策或手动操作的事项",
+  "caughtUp": "暂无待处理事项",
+  "partialQueue": "已加载的内容中暂无请求",
+  "worthLook": "值得关注",
+  "prOffline": "无法获取 {{host}} 的 PR 状态",
+  "retryHost": "重试"
 }

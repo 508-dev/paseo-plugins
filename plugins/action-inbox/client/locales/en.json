@@ -182,5 +182,10 @@
   "closeContext": "Close context",
   "noContext": "No recent messages available",
   "stale": "Last known · read only",
-  "clearQueue": "No decisions or manual steps waiting"
+  "clearQueue": "No decisions or manual steps waiting",
+  "caughtUp": "You’re caught up",
+  "partialQueue": "No requests in loaded data",
+  "worthLook": "Worth a look",
+  "prOffline": "PR status unavailable on {{host}}",
+  "retryHost": "Retry"
 }

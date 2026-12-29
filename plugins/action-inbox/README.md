@@ -2,9 +2,9 @@
 
 **Needs you** keeps unanswered questions, approvals and permission requests in one queue across your connected hosts. The sidebar counts live requests, including those from subagents. Reading or opening a request leaves it in the queue until its owner clears it.
 
-- **Needs you** shows the longest-waiting requests first. Use **Context** on desktop for recent messages, or open the agent for the full thread. A single question shows its choices on mobile.
+- **Needs you** shows the longest-waiting requests first. Use **Context** on desktop for recent messages, or open the agent for the full thread. A single question shows its choices on mobile. When the queue clears, **Worth a look** surfaces up to three live blockers, starting with unhealthy watches. Issues covered by a healthy watch stay in Blocked. Running agents and a review shortcut follow.
 - **Blocked** lists failed runs, PR issues and unhealthy watches. **Watching** identifies issues already covered by automation.
-- **Running** counts active workers and shows project summaries. Expand a project to open a worker or see its manager when parent links are available.
+- **Running** shows active workers grouped by project. Tap a worker to open the thread. Use **Queue → Projects** for idle projects, managers and the full worker list.
 - **Review** lists finished work awaiting review.
 
 Use **Queue** to switch to **Agents** or **Pull requests**. Host and project filters apply throughout. When a host disconnects, cached rows stay visible with their last refresh time. The counts exclude these read-only rows until a successful refresh.
@@ -53,9 +53,15 @@ These synthetic examples show the context panel, a lone mobile approval and a qu
 <img src="docs/screenshots/queue-approval.png" alt="Mobile command approval with working directory and response controls" width="340">
 <img src="docs/screenshots/queue-mobile.png" alt="A single question with choices and a native answer action" width="340">
 
+### When the queue clears
+
+<img src="docs/screenshots/queue-home.png" alt="Caught up with one paused watch and three active workers" width="850">
+
+A plus sign marks a partial count. A dash means the total is unknown. If PR status fails on one host, use **Retry** to refresh it or **Details** for diagnostics. A PR lookup failure leaves the decision queue available.
+
 ### Project drill-down
 
-<img src="docs/screenshots/queue-projects.png" alt="Running workers and their manager in an expanded project" width="850">
+<img src="docs/screenshots/queue-directory.png" alt="Running workers and their manager in an expanded project" width="850">
 
 ### Agents
 
