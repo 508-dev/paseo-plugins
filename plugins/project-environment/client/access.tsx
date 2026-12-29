@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAgent, useRpc, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
@@ -86,13 +86,13 @@ export function ChatApproval({
   );
 }
 
-export function ApprovalQueue({
-  theme,
-  workspaceId,
-  hostId,
-  approvalId,
-  footer,
-}: Context & { hostId: string; approvalId?: string; footer?: boolean }) {
+type QueueProps = Context & { hostId: string; approvalId?: string; footer?: boolean };
+
+export function ApprovalQueue(props: QueueProps) {
+  return <ScopedApprovalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
+}
+
+function ScopedApprovalQueue({ theme, workspaceId, hostId, approvalId, footer }: QueueProps) {
   const read = useRpc(commandApprovals);
   const cache = useQueryClient();
   const query = useQuery({
@@ -103,7 +103,9 @@ export function ApprovalQueue({
         ? false
         : 2000,
     gcTime: 0,
-    retry: false,
+    // Give a brief outage a chance to recover before the next two-second poll.
+    retry: 1,
+    retryDelay: 250,
   });
   const styles = useStyles(theme);
   const { refetch } = query;
@@ -114,17 +116,33 @@ export function ApprovalQueue({
       cache.invalidateQueries({ queryKey: ["project-environment-catalogue", hostId] }),
     ]);
   }, [refetch, cache, hostId, workspaceId]);
-  if (query.isError)
+  // With no cached data a new poll briefly returns to pending. Only a
+  // successful read should end an ongoing failure across those polls.
+  const failing =
+    query.failureCount > 0 || query.isError || (query.isPending && query.errorUpdateCount > 0);
+  const [showWarning, setShowWarning] = useState(false);
+  useEffect(() => {
+    if (!failing) {
+      setShowWarning(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowWarning(true), 1000);
+    return () => clearTimeout(timer);
+  }, [failing]);
+  if (failing && showWarning)
     return <Text style={styles.error}>Could not check command approvals. Retrying…</Text>;
-  const entries = query.data?.entries.filter((entry) =>
-    footer ? entry.state === "pending" : !approvalId || entry.id === approvalId,
-  );
+  // A failed refresh must not offer actions from a stale approval list.
+  const entries = failing
+    ? undefined
+    : query.data?.entries.filter((entry) =>
+        footer ? entry.state === "pending" : !approvalId || entry.id === approvalId,
+      );
   if (!entries?.length) {
     if (!approvalId) return null;
     return (
       <Text style={styles.detail}>
         Environment · Request {approvalId.slice(0, 8)} ·{" "}
-        {query.isPending ? "Checking access…" : "No longer active"}
+        {query.isPending || failing ? "Checking access…" : "No longer active"}
       </Text>
     );
   }

@@ -23,7 +23,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts --bail=1",
+    "test": "vitest run --config server/vitest.config.ts server/environment.test.ts tests/approval-queue.test.tsx --bail=1",
     "lint": "oxlint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check ."
@@ -38,10 +38,12 @@
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.0.0",
     "@types/react": "~19.2.0",
+    "@types/react-test-renderer": "19.1.0",
     "oxfmt": "0.74.0",
     "oxlint": "1.61.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
+    "react-test-renderer": "19.1.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.6",
     "zod": "^4.4.3"
