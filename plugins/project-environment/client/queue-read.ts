@@ -1,9 +1,46 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore, useCallback } from "react";
 import { useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
 
 // Timeline and footer observe the same query. A late observer should inherit
 // elapsed time, even when another poll has already started.
 const failedSince = new WeakMap<object, number>();
+// Observe the existing workspace polls without starting more RPCs or retaining their data.
+export function useQueueWarning(hostId: string, workspaceId: string) {
+  const cache = useQueryClient().getQueryCache();
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      cache.subscribe((event) => {
+        const [key, host, workspace] = event.query.queryKey;
+        if (
+          host === hostId &&
+          workspace === workspaceId &&
+          (key === "environment-approvals" || key === "environment-proposals")
+        )
+          notify();
+      }),
+    [cache, hostId, workspaceId],
+  );
+  const snapshot = useCallback(() => {
+    let earliest: number | undefined;
+    for (const key of ["environment-approvals", "environment-proposals"]) {
+      const shared = cache.find({ queryKey: [key, hostId, workspaceId] });
+      const since = shared && failedSince.get(shared);
+      if (since !== undefined && (earliest === undefined || since < earliest)) earliest = since;
+    }
+    return earliest;
+  }, [cache, hostId, workspaceId]);
+  const since = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return useElapsed(since, 10000);
+}
+function useElapsed(since: number | undefined, delay: number) {
+  const [elapsed, setElapsed] = useState<number>();
+  useEffect(() => {
+    if (since === undefined) return;
+    const timer = setTimeout(() => setElapsed(since), Math.max(0, since + delay - Date.now()));
+    return () => clearTimeout(timer);
+  }, [since, delay]);
+  return since !== undefined && (elapsed === since || Date.now() >= since + delay);
+}
 export function useQueueRead<T>({
   queryKey,
   queryFn,
@@ -32,18 +69,9 @@ export function useQueueRead<T>({
   });
   const shared = cache.find({ queryKey });
   const since = shared && failedSince.get(shared);
-  const [elapsed, setElapsed] = useState<number>();
-  useEffect(() => {
-    if (since === undefined) return;
-    const remaining = since + 1000 - Date.now();
-
-    const timer = setTimeout(() => setElapsed(since), Math.max(0, remaining));
-    return () => clearTimeout(timer);
-  }, [since]);
-
   return {
     query,
     failing: since !== undefined,
-    showWarning: since !== undefined && (elapsed === since || Date.now() >= since + 1000),
+    showWarning: useElapsed(since, 1000),
   };
 }

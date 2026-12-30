@@ -6,6 +6,7 @@ import * as ui from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { listVariables } from "../shared/environment";
 import { secretChoices } from "./secret-choices";
+import { useQueueWarning } from "./queue-read";
 import { Field } from "./field";
 
 // Both APIs postdate our minimum supported host. No fallback to the focused chat.
@@ -40,19 +41,23 @@ export function registerSecrets(client: clientSDK.PluginClientContext) {
       Component: SecretPill,
     });
 }
-export function SecretPill({ agentId, workspaceId, openPopover }: PillProps) {
+const warningText =
+  "Project Environment can’t check all permissions and suggested changes. It’ll retry automatically.";
+export function SecretPill({ agentId, workspaceId, openPopover, host }: PillProps) {
+  const warning = useQueueWarning(host.id, workspaceId);
   const open = useCallback(() => openPopover(SecretPicker), [openPopover]);
   if (!ComposerPill || !agentId || !workspaceId) return null;
   return (
     <ComposerPill
-      icon="KeyRound"
+      icon={warning ? "TriangleAlert" : "KeyRound"}
       label="Secrets"
-      title="Insert a secret reference"
+      title={warning ? warningText : "Insert a secret reference"}
       onPress={open}
     />
   );
 }
 export function SecretPicker({ theme, agentId, workspaceId, host, close }: Popover) {
+  const warning = useQueueWarning(host.id, workspaceId);
   const [composer] = useComposers!({ agentId });
   const list = clientSDK.useRpc(listVariables);
   const [search, filter] = useState("");
@@ -103,6 +108,7 @@ export function SecretPicker({ theme, agentId, workspaceId, host, close }: Popov
   );
   return (
     <View style={style.body}>
+      {warning && <Text style={style.detail}>{warningText}</Text>}
       <Field
         label={"Secrets · " + host.label}
         placeholder="Search names or operations"

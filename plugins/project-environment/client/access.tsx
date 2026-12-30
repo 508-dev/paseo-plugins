@@ -147,7 +147,7 @@ function ScopedApprovalQueue({ theme, workspaceId, hostId, approvalId, footer }:
     footer ? entry.state === "pending" : !approvalId || entry.id === approvalId,
   );
   if (!entries?.length) {
-    if (warning) return warning;
+    if (warning && !footer) return warning;
     if (!approvalId) return null;
     return (
       <Text style={styles.detail}>
@@ -158,7 +158,11 @@ function ScopedApprovalQueue({ theme, workspaceId, hostId, approvalId, footer }:
   }
   return (
     <View style={styles.group}>
-      {warning}
+      {footer && showWarning ? (
+        <Text style={styles.detail}>Couldn’t refresh permissions. Retrying automatically.</Text>
+      ) : (
+        warning
+      )}
       {entries.map((request) => (
         <ApprovalCard
           key={request.id}
@@ -235,7 +239,18 @@ function ApprovalCard({
   const error = failed && (
     <Text style={styles.error}>Could not confirm this decision. Check the request and retry.</Text>
   );
-  if (stale) return error || null;
+  if (stale)
+    return request.state === "pending" ? (
+      <View style={styles.card}>
+        {details}
+        <Text style={styles.detail}>
+          Request {request.id.slice(0, 8)} · Expires {expiry}
+        </Text>
+        {error}
+      </View>
+    ) : (
+      error || null
+    );
   if (request.state !== "pending") {
     const status = request.state === "once" ? t("grantOnce") : t("grantUntil", { time: expiry });
     return (
