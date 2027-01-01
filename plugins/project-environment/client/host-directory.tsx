@@ -1,3 +1,4 @@
+import { sorted } from "./sorted";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
@@ -69,13 +70,14 @@ export function HostDirectory({
     queryFn: () => hostWorkspaces(getPaseoClient(host.serverId)),
   });
   const matches = catalogueMatcher(query);
-  const rows = results.data
-    ?.filter((w) => matches(host.label, w.projectDisplayName ?? "", w.name ?? ""))
-    .toSorted(
-      (a, b) =>
-        Number(Boolean(repository && b.repository === repository)) -
-        Number(Boolean(repository && a.repository === repository)),
-    );
+  const rows = sorted(
+    (results.data ?? []).filter((w) =>
+      matches(host.label, w.projectDisplayName ?? "", w.name ?? ""),
+    ),
+    (a, b) =>
+      Number(Boolean(repository && b.repository === repository)) -
+      Number(Boolean(repository && a.repository === repository)),
+  );
   const choose = useCallback(
     (entry: Entry) => {
       if (onChoose) onChoose(entry);

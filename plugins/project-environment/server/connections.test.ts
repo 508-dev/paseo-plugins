@@ -298,3 +298,32 @@ test("composer respects inheritance and only inserts validated names and operati
   ]);
   expect(secretChoices({ ...data, workspaceVariables: [v] }, "")[0].policy).toBe("Ask first");
 });
+
+test("the composer works without Array.prototype.toSorted and preserves cached input order", () => {
+  const variables = [
+    { name: "Z_KEY", description: "" },
+    { name: "A_KEY", description: "" },
+  ];
+  const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, "toSorted");
+  let names: string[];
+  try {
+    Reflect.deleteProperty(Array.prototype, "toSorted");
+    names = secretChoices(
+      {
+        scopeId: "fixture",
+        variables,
+        workspaceVariables: [],
+        hostVariables: [],
+        disabledHost: [],
+        allowedDefaults: [],
+      },
+      "",
+    ).map((option) => option.name);
+  } finally {
+    // Restore the original descriptor after simulating an older runtime.
+    // oxlint-disable-next-line no-extend-native
+    if (descriptor) Object.defineProperty(Array.prototype, "toSorted", descriptor);
+  }
+  expect(names).toEqual(["A_KEY", "Z_KEY"]);
+  expect(variables.map((v) => v.name)).toEqual(["Z_KEY", "A_KEY"]);
+});

@@ -1,3 +1,4 @@
+import { sorted } from "./sorted";
 import type { z } from "zod";
 import type { listVariables, variableMetadata } from "../shared/environment";
 type Metadata = z.infer<typeof variableMetadata>;
@@ -13,8 +14,7 @@ export function secretChoices(data: z.infer<typeof listVariables.output>, search
   for (const variable of data.workspaceVariables)
     available.set(variable.name, { scope: "Workspace", variable });
   const query = search.trim().toLowerCase();
-  return [...available.values()]
-    .toSorted((a, b) => a.variable.name.localeCompare(b.variable.name))
+  return sorted(available.values(), (a, b) => a.variable.name.localeCompare(b.variable.name))
     .flatMap(({ scope, variable }) => {
       const { name, proxyUrl, proxyMethod, askFirst, requests } = variable;
       const automatic = !askFirst || (scope !== "Workspace" && data.allowedDefaults.includes(name));
