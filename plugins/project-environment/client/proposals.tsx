@@ -126,7 +126,7 @@ type ProposalQueueProps = Context & { proposalId?: string; footer?: boolean };
 export function ProposalQueue(props: ProposalQueueProps) {
   return <ScopedProposalQueue key={JSON.stringify([props.hostId, props.workspaceId])} {...props} />;
 }
-function ScopedProposalQueue({ proposalId, ...ctx }: ProposalQueueProps) {
+function ScopedProposalQueue({ proposalId, footer, ...ctx }: ProposalQueueProps) {
   const { workspaceId, hostId, theme } = ctx;
   const styles = useStyles(theme);
   const list = useRpc(pendingVariables);
@@ -140,8 +140,10 @@ function ScopedProposalQueue({ proposalId, ...ctx }: ProposalQueueProps) {
   });
   const [receipt, setReceipt] = useState("");
   const entries = query.data?.entries.filter((p) => !proposalId || proposalId === p.id);
-  const expired = query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
-  const warning = showWarning && (
+  const expired = footer
+    ? undefined
+    : query.data?.expired?.filter((p) => !proposalId || proposalId === p.id);
+  const warning = showWarning && (!footer || !!entries?.length) && (
     <Text style={styles.danger}>
       {entries?.length
         ? "Project Environment couldn’t refresh these changes. Your edits are here while it checks again."

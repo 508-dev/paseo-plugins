@@ -7,6 +7,7 @@ import {
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useQueueWarning } from "../client/queue-read";
 import { ApprovalQueue } from "../client/access";
 import { ProposalQueue } from "../client/proposals";
 import { ActionButton } from "../client/action-button";
@@ -182,6 +183,7 @@ test("a failed refresh cannot offer stale approval actions during grace", async 
   await mount();
   expect(text()).toContain(request.command);
   await advance(2000);
+  expect(text()).toContain(request.command);
   expect(root?.root.findAllByType(ActionButton)).toHaveLength(0);
   expect(text()).not.toContain(warning);
   read.mockResolvedValue({ entries: [] });
@@ -190,7 +192,7 @@ test("a failed refresh cannot offer stale approval actions during grace", async 
   expect(decide).not.toHaveBeenCalled();
 });
 
-function proposals(hostId = "host", timeline = false) {
+function proposals(hostId = "host", timeline = false, footer = !timeline) {
   return (
     <QueryClientProvider client={client}>
       <ProposalQueue
@@ -198,7 +200,7 @@ function proposals(hostId = "host", timeline = false) {
         hostId={hostId}
         workspaceId="workspace"
         proposalId={timeline ? request.id : undefined}
-        footer={!timeline}
+        footer={footer}
       />
     </QueryClientProvider>
   );
@@ -222,10 +224,10 @@ test.each([true, false])(
 );
 test("proposal warnings reset on host switch, persist through polls and clear on success", async () => {
   await act(async () => {
-    root = create(proposals());
+    root = create(proposals("host", false, false));
   });
   await advance(800);
-  await act(async () => root?.update(proposals("other")));
+  await act(async () => root?.update(proposals("other", false, false)));
   await advance(999);
   expect(text()).not.toContain(proposalWarning);
   await advance(1);
@@ -247,7 +249,7 @@ test("late timeline shares the footer failure clock", async () => {
       </>,
     ),
   );
-  expect(text().split(warning)).toHaveLength(3);
+  expect(text().split(warning)).toHaveLength(2);
 });
 test("decision error survives a failed refresh and its retry", async () => {
   read.mockResolvedValueOnce({ entries: [request] });
@@ -286,11 +288,55 @@ test("expired history stays visible alongside a sustained read warning", async (
     expired: [{ id: request.id, names: ["EXAMPLE"], expiresAt: 1 }],
   });
   await act(async () => {
-    root = create(proposals());
+    root = create(proposals("host", false, false));
   });
   await advance(4000);
   expect(text()).not.toContain(proposalWarning);
   await advance(1000);
   expect(text()).toContain(proposalWarning);
   expect(text()).toContain("EXAMPLE");
+});
+
+function Indicator({ host = "host" }: { host?: string }) {
+  return useQueueWarning(host, "workspace") ? "warning icon" : null;
+}
+test("both footer queues stay silent, share one delayed indicator and recover without extra reads", async () => {
+  await act(async () => {
+    root = create(
+      <>
+        {ui()}
+        {proposals()}
+        <QueryClientProvider client={client}>
+          <Indicator />
+          <Indicator host="other" />
+        </QueryClientProvider>
+      </>,
+    );
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  await advance(9999);
+  expect(text()).toBe("null");
+  await advance(1);
+  expect(text()).toBe('"warning icon"');
+  read.mockResolvedValue({ entries: [] });
+  await advance(5000);
+  expect(text()).toBe("null");
+});
+test("stale requests keep the command visible without allowing a decision", async () => {
+  read.mockResolvedValueOnce({ entries: [request] });
+  await mount();
+  await advance(3100);
+  expect(text()).toContain(request.command);
+  expect(text()).toContain("Retrying automatically");
+  expect(root?.root.findAllByType(ActionButton)).toHaveLength(0);
+});
+test("expired proposals stay out of the composer", async () => {
+  read.mockResolvedValue({
+    entries: [],
+    expired: [{ id: request.id, names: ["EXAMPLE"], expiresAt: 1 }],
+  });
+  await act(async () => {
+    root = create(proposals());
+  });
+  expect(text()).toBe("null");
 });

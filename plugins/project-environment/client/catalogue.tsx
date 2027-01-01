@@ -1,3 +1,4 @@
+import { sorted } from "./sorted";
 import { StorageSettings } from "./security";
 import { HostDefaults } from "./host-defaults";
 import { HostNavigation } from "./host-directory";
@@ -59,7 +60,8 @@ function ProjectResults({
   }, []);
   const workspaces = useMemo(
     () =>
-      project.workspaces.toSorted(
+      sorted(
+        project.workspaces,
         (left, right) => Number(right.variables.length > 0) - Number(left.variables.length > 0),
       ),
     [project.workspaces],
