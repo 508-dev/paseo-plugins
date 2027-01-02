@@ -1130,6 +1130,10 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 );
               const { pr, completion } = item;
               const open = () => openPr(pr);
+              const statusText = pr.issues.length
+                ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
+                : t(statusKeys[pr.status]);
+              const quietNote = quietReady(pr, Date.now()) ? t("quietReady") : null;
               const workspaceStyle = {
                 color: theme.colors.foreground,
                 fontWeight: "600" as const,
@@ -1213,14 +1217,20 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                   </View>
                   <Pressable
                     accessibilityRole="link"
-                    accessibilityLabel={
-                      t("prOpenLink") + " · " + pr.repository + "#" + pr.number + " · " + pr.title
-                    }
+                    accessibilityLabel={[
+                      t("prOpenLink"),
+                      pr.repository + "#" + pr.number,
+                      pr.title,
+                      statusText,
+                      quietNote,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     onPress={open}
                     style={({ pressed }) => ({ gap: 4, opacity: pressed ? 0.65 : 1 })}
                   >
                     <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
-                    {quietReady(pr, Date.now()) && <Text style={muted}>{t("quietReady")}</Text>}
+                    {quietNote && <Text style={muted}>{quietNote}</Text>}
                     <Text style={muted}>
                       {pr.repository}#{pr.number}
                     </Text>
@@ -1231,9 +1241,7 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                           : muted
                       }
                     >
-                      {pr.issues.length
-                        ? pr.issues.map((issue) => t(issueKeys[issue])).join(" · ")
-                        : t(statusKeys[pr.status])}
+                      {statusText}
                     </Text>
                   </Pressable>
                   {completion && <CompletionSummary card={completion} {...props} />}
