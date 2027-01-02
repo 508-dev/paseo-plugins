@@ -110,6 +110,7 @@
   "prFix": "Fix this PR",
   "prWatch": "Watch PR",
   "prStopWatch": "Stop watch",
+  "openWorkspace": "Open workspace {{name}} on {{host}}",
   "prOpenLink": "Open PR",
   "prFixHint": "Send a one-time request to address the current PR issues.",
   "prWatchHint": "Send this agent follow-ups when the PR changes. Current issues won't trigger a follow-up.",

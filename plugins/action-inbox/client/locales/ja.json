@@ -105,6 +105,7 @@
   "prFix": "この PR を修正",
   "prWatch": "PR を監視",
   "prStopWatch": "監視を停止",
+  "openWorkspace": "{{host}} のワークスペース {{name}} を開く",
   "prOpenLink": "PR を開く",
   "prFixHint": "現在の PR の問題について一度だけ修正を依頼します。",
   "prWatchHint": "PR に変更があるとこのエージェントに通知します。既存の問題については通知しません。",

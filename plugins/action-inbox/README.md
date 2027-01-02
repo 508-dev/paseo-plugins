@@ -7,6 +7,8 @@
 - **Running** shows active workers grouped by project. Tap a worker to open the thread. Use **Queue → Projects** for idle projects, managers and the full worker list.
 - **Review** lists finished work awaiting review.
 
+On a pull request card, select a workspace name to open it on the listed host. If several workspaces match, each has its own link. Select the PR title to open GitHub.
+
 Use **Queue** to switch to **Agents** or **Pull requests**. Host and project filters apply throughout. When a host disconnects, cached rows stay visible with their last refresh time. The counts exclude these read-only rows until a successful refresh.
 
 ### Catch up and triage
