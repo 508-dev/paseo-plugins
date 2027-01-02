@@ -115,6 +115,7 @@
   "prFix": "Corregir esta PR",
   "prWatch": "Seguir PR",
   "prStopWatch": "Dejar de seguir",
+  "openWorkspace": "Abrir el espacio de trabajo {{name}} en {{host}}",
   "prOpenLink": "Abrir PR",
   "prFixHint": "Envía una solicitud para corregir los problemas actuales del PR.",
   "prWatchHint": "Envía avisos a este agente cuando cambie la PR. Los problemas actuales no generan avisos.",

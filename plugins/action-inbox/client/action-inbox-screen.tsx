@@ -1130,7 +1130,11 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                 );
               const { pr, completion } = item;
               const open = () => openPr(pr);
-              const rowLink = layout.compact || layout.platform !== "web";
+              const workspaceStyle = {
+                color: theme.colors.foreground,
+                fontWeight: "600" as const,
+                fontSize: 15,
+              };
               return (
                 <View
                   style={{
@@ -1142,37 +1146,79 @@ export function ActionInboxScreen(props: PluginScreenProps) {
                     backgroundColor: theme.colors.surface1,
                   }}
                 >
-                  <Pressable
-                    accessibilityRole={rowLink ? "link" : undefined}
-                    disabled={!rowLink}
-                    onPress={open}
-                    style={{ gap: 4 }}
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
                   >
-                    <View
+                    {pr.targets.length ? (
+                      pr.targets.map(({ workspaceId, workspaceName }) =>
+                        navigation?.openWorkspace && workspaceId ? (
+                          <Pressable
+                            key={workspaceId}
+                            accessibilityRole="link"
+                            accessibilityLabel={t("openWorkspace", {
+                              name: workspaceName,
+                              host: pr.hostLabel,
+                            })}
+                            onPress={() =>
+                              navigation.openWorkspace({
+                                serverId: pr.hostId,
+                                workspaceId,
+                                ...("supportsFocusHost" in navigation &&
+                                navigation.supportsFocusHost === true
+                                  ? { focusHost: true }
+                                  : {}),
+                              })
+                            }
+                            style={({ pressed }) => ({
+                              maxWidth: "100%",
+                              minHeight: layout.compact ? 44 : 32,
+                              justifyContent: "center",
+                              opacity: pressed ? 0.65 : 1,
+                            })}
+                          >
+                            <Text
+                              style={{
+                                ...workspaceStyle,
+                                color: theme.colors.accent,
+                                textDecorationLine: "underline",
+                              }}
+                            >
+                              {workspaceName}
+                            </Text>
+                          </Pressable>
+                        ) : (
+                          <Text key={workspaceId} style={workspaceStyle}>
+                            {workspaceName}
+                          </Text>
+                        ),
+                      )
+                    ) : (
+                      <Text style={workspaceStyle}>{pr.repository}</Text>
+                    )}
+                    <Text
                       style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 8,
+                        ...muted,
+                        backgroundColor: theme.colors.surface2,
+                        paddingHorizontal: 6,
+                        borderRadius: 4,
                       }}
                     >
-                      <Text
-                        style={{ color: theme.colors.foreground, fontWeight: "600", fontSize: 15 }}
-                      >
-                        {pr.targets.map((target) => target.workspaceName).join(", ") ||
-                          pr.repository}
-                      </Text>
-                      <Text
-                        style={{
-                          ...muted,
-                          backgroundColor: theme.colors.surface2,
-                          paddingHorizontal: 6,
-                          borderRadius: 4,
-                        }}
-                      >
-                        {pr.hostLabel}
-                      </Text>
-                    </View>
+                      {pr.hostLabel}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={
+                      t("prOpenLink") + " · " + pr.repository + "#" + pr.number + " · " + pr.title
+                    }
+                    onPress={open}
+                    style={({ pressed }) => ({ gap: 4, opacity: pressed ? 0.65 : 1 })}
+                  >
                     <Text style={{ color: theme.colors.foreground }}>{pr.title}</Text>
                     {quietReady(pr, Date.now()) && <Text style={muted}>{t("quietReady")}</Text>}
                     <Text style={muted}>

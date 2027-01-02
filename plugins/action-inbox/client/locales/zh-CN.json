@@ -105,6 +105,7 @@
   "prFix": "修复此 PR",
   "prWatch": "关注 PR",
   "prStopWatch": "停止关注",
+  "openWorkspace": "打开 {{host}} 上的工作区 {{name}}",
   "prOpenLink": "打开 PR",
   "prFixHint": "发送一次请求以处理当前 PR 的问题。",
   "prWatchHint": "PR 发生变化时向此代理发送后续请求。当前问题不会触发后续请求。",
